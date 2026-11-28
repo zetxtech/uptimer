@@ -19,7 +19,7 @@ interface UptimeBar30dProps {
   density?: 'default' | 'compact';
   fillMode?: 'pad' | 'stretch';
   /** `bars` draws hairline chart bars; `block` draws the solid day blocks used by the status pages. */
-  variant?: 'bars' | 'block';
+  variant?: 'bars' | 'block' | 'status';
   /** Block variant only: lets compact hosts (e.g. a monitor row) render a shorter strip. */
   blockClassName?: string;
 }
@@ -30,7 +30,7 @@ type DisplaySlot = {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-function decodeUptimeDayStrip(strip: HomepageUptimeDayStrip | undefined): UptimeDayPreview[] {
+export function decodeUptimeDayStrip(strip: HomepageUptimeDayStrip | undefined): UptimeDayPreview[] {
   if (!strip) return [];
 
   const count = Math.min(
@@ -257,7 +257,45 @@ export function UptimeBar30d({
 
   return (
     <>
-      {variant === 'block' ? (
+      {variant === 'status' ? (
+        <div
+          data-bar-chart
+          data-bar-count={slotCount}
+          className={cn('flex w-full min-w-0 items-stretch gap-[3px]', blockClassName ?? 'h-[18px]')}
+        >
+          {slots.map((slot, index) => {
+            const day = slot.day;
+            const segmentClass = cn(
+              'ui-robot-bar h-full min-w-0 flex-1 rounded-[2px] transition-opacity duration-150',
+              !day || day.uptime_pct === null
+                ? 'ui-robot-bar-unknown'
+                : day.downtime_sec > 0 || day.uptime_pct < 99.999
+                  ? 'ui-robot-bar-down'
+                  : 'ui-robot-bar-up',
+            );
+
+            return day ? (
+              <button
+                key={'status-day-' + day.day_start_at + '-' + index}
+                type="button"
+                aria-label={t('uptime.aria_prefix') + ': ' + formatDay(day.day_start_at, timeZone, locale)}
+                className={cn(segmentClass, 'hover:opacity-75 focus-visible:relative focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink')}
+                onMouseEnter={(event) => showTooltip(day, index, event.currentTarget)}
+                onFocus={(event) => showTooltip(day, index, event.currentTarget)}
+                onBlur={() => setTooltip((current) => (current?.index === index ? null : current))}
+                onMouseLeave={() => setTooltip((current) => (current?.index === index ? null : current))}
+                onClick={(event) => {
+                  if (!onDayClick) return;
+                  event.stopPropagation();
+                  onDayClick(day.day_start_at);
+                }}
+              />
+            ) : (
+              <span key={'status-empty-' + index} aria-hidden="true" className={segmentClass} />
+            );
+          })}
+        </div>
+      ) : variant === 'block' ? (
         <div
           data-bar-chart
           data-bar-count={slotCount}

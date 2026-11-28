@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { useI18n } from '../app/I18nContext';
@@ -10,16 +10,22 @@ import {
   fetchPublicDayContext,
   fetchPublicIncidentDetail,
   fetchPublicMonitorOutages,
+  fetchPublicIncidents,
+  fetchPublicUptimeOverview,
+  fetchUptime,
 } from '../api/client';
-import type { Incident, IncidentSummary, Outage, PublicHomepageResponse } from '../api/types';
+import type { Incident, IncidentSummary, Outage, PublicHomepageResponse, UptimeResponse } from '../api/types';
 import { DayDowntimeModal } from '../components/DayDowntimeModal';
 import { Markdown } from '../components/Markdown';
-import { MonitorCard } from '../components/MonitorCard';
 import { PublicDialog } from '../components/PublicDialog';
-import { PublicStatusHeader } from '../components/PublicStatusHeader';
-import { incidentImpactLabel, incidentStatusLabel, statusLabel } from '../i18n/labels';
+import { incidentImpactLabel, incidentStatusLabel } from '../i18n/labels';
 import { formatDateTime, getBrowserTimeZone } from '../utils/datetime';
-import { Badge, Card } from '../components/ui';
+import { Badge, ThemeToggle } from '../components/ui';
+import { UptimeRobotHeader } from '../components/UptimeRobotHeader';
+import { UptimeRobotServiceRow } from '../components/UptimeRobotServiceRow';
+import { UptimeRobotCalendarDialog } from '../components/UptimeRobotCalendarDialog';
+import { UptimeRobotSubscribeDialog } from '../components/UptimeRobotSubscribeDialog';
+import { formatPct } from '../utils/uptime';
 
 type BannerStatus = PublicHomepageResponse['banner']['status'];
 type IncidentCardData = IncidentSummary | Incident;
@@ -48,11 +54,6 @@ function getBannerConfig(status: BannerStatus, t: ReturnType<typeof useI18n>['t'
     },
   };
   return configs[status] || configs.unknown;
-}
-
-function monitorGroupLabel(groupName: string | null | undefined, ungroupedLabel: string): string {
-  const trimmed = groupName?.trim() ?? '';
-  return trimmed.length > 0 ? trimmed : ungroupedLabel;
 }
 
 function MonitorDetail({ monitorId, onClose }: { monitorId: number; onClose: () => void }) {
@@ -286,48 +287,144 @@ function IncidentDetail({
   );
 }
 
+
 function StatusPageSkeleton() {
+  const { t } = useI18n();
+
   return (
-    <div className="min-h-screen bg-surface">
-      <PublicStatusHeader />
-      <main className="ui-public-container break-words pb-12 sm:pb-16" aria-busy="true">
-        <section className="flex flex-col items-center pb-12 pt-16 text-center sm:pt-20">
-          <div className="ui-skeleton h-10 w-10 rounded-full" />
-          <div className="ui-skeleton mt-2 h-[34px] w-64 max-w-[85%] rounded" />
-          <div className="ui-skeleton mt-3 h-[16px] w-48 max-w-[70%] rounded" />
+    <div className="ui-robot-page" aria-busy="true">
+      <UptimeRobotHeader siteTitle="Uptimer" lastUpdatedAt={null} nextUpdateInSec={null} timeZone="UTC" onSubscribe={() => {}} />
+      <div className="ui-robot-container ui-robot-summary-wrap">
+        <div className="ui-robot-summary-card">
+          <div className="ui-skeleton h-9 w-9 shrink-0 rounded-full" />
+          <div className="ui-skeleton h-9 w-72 max-w-full rounded" />
+        </div>
+      </div>
+
+      <main className="ui-robot-container ui-robot-main">
+        <section>
+          <div className="ui-robot-section-heading">
+            <h2>{t('status_page.uptime')} <span>{t('status_page.last_90_days')}</span></h2>
+            <div className="ui-skeleton h-5 w-24 rounded" />
+          </div>
+          <div className="ui-robot-service-list">
+            {Array.from({ length: 7 }).map((_, index) => (
+              <div key={index} className="ui-robot-service-row">
+                <div className="ui-skeleton h-4 w-32 max-w-full rounded" />
+                <div className="ui-skeleton h-4 w-16 rounded" />
+                <div className="ui-skeleton h-[18px] w-full rounded" />
+                <div className="ui-skeleton h-4 w-12 rounded" />
+              </div>
+            ))}
+          </div>
         </section>
 
-        <section className="rounded-xl border border-line bg-surface px-3 py-2">
-          <div className="flex items-center justify-between gap-3 rounded px-3 py-3 sm:px-4">
-            <div className="ui-skeleton h-4 w-32 rounded" />
-            <div className="ui-skeleton h-4 w-16 rounded-full" />
+        <section>
+          <div className="ui-robot-section-heading">
+            <h2>{t('status_page.overall_uptime')}</h2>
           </div>
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div
-              key={index}
-              className="min-w-0 border-b border-line-soft px-2 py-5 last:border-b-0 sm:px-3 sm:py-6"
-            >
-              <div className="mb-3 flex items-center justify-between gap-4">
-                <div className="ui-skeleton h-4 w-40 max-w-[65%] rounded" />
-                <div className="ui-skeleton h-4 w-16 rounded" />
+          <div className="ui-robot-overall-card">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div key={index} className="ui-robot-overall-stat">
+                <div className="ui-skeleton h-7 w-24 rounded" />
+                <div className="ui-skeleton mt-2 h-4 w-24 rounded" />
               </div>
-              <div data-bar-count="60" className="ui-public-uptime-history flex h-[19px] gap-[2px] sm:h-[20px]">
-                {Array.from({ length: 60 }).map((_, bar) => (
-                  <div key={bar} className="ui-skeleton h-full min-w-0 flex-1 rounded-[2px]" />
-                ))}
-              </div>
-              <div className="mt-2 flex items-center justify-between">
-                <div className="ui-skeleton h-3 w-16 rounded" />
-                <div className="ui-skeleton h-3 w-10 rounded" />
-              </div>
-              <div className="ui-skeleton mt-3 h-3 w-12 rounded" />
-            </div>
-          ))}
+            ))}
+          </div>
+        </section>
+
+        <section>
+          <div className="ui-robot-section-heading">
+            <h2>{t('status_page.status_updates')} <span>{t('status_page.last_7_days')}</span></h2>
+          </div>
+          <div className="ui-robot-updates-card">
+            <div className="ui-skeleton h-4 w-72 max-w-full rounded" />
+          </div>
         </section>
       </main>
     </div>
   );
 }
+
+type ShortRangeOverview = {
+  day: number | null;
+  week: number | null;
+};
+
+type StatusUpdateItem =
+  | {
+      kind: 'incident';
+      id: number;
+      timestamp: number;
+      incident: IncidentCardData;
+      resolvedOnly: boolean;
+    }
+  | {
+      kind: 'maintenance';
+      id: number;
+      timestamp: number;
+      window: PublicHomepageResponse['maintenance_windows']['active'][number];
+    };
+
+function aggregateUptimePercent(rows: Array<UptimeResponse | null>): number | null {
+  let totalSec = 0;
+  let uptimeSec = 0;
+  for (const row of rows) {
+    if (!row || row.total_sec <= 0) continue;
+    totalSec += row.total_sec;
+    uptimeSec += row.uptime_sec;
+  }
+  return totalSec > 0 ? (uptimeSec / totalSec) * 100 : null;
+}
+
+async function fetchShortRangeOverview(monitorIds: number[]): Promise<ShortRangeOverview> {
+  const rows = await Promise.all(
+    monitorIds.map(async (monitorId) => {
+      const [dayResult, weekResult] = await Promise.allSettled([
+        fetchUptime(monitorId, '24h'),
+        fetchUptime(monitorId, '7d'),
+      ]);
+      return {
+        day: dayResult.status === 'fulfilled' ? dayResult.value : null,
+        week: weekResult.status === 'fulfilled' ? weekResult.value : null,
+      };
+    }),
+  );
+
+  return {
+    day: aggregateUptimePercent(rows.map((row) => row.day)),
+    week: aggregateUptimePercent(rows.map((row) => row.week)),
+  };
+}
+
+function playStatusAlertSound(): void {
+  if (typeof window === 'undefined') return;
+  const AudioContextConstructor =
+    window.AudioContext ??
+    (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioContextConstructor) return;
+
+  try {
+    const context = new AudioContextConstructor();
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(880, context.currentTime);
+    gain.gain.setValueAtTime(0.0001, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.12, context.currentTime + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.28);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.3);
+    oscillator.onended = () => void context.close();
+  } catch {
+    // Audio is optional; the status page remains fully functional without it.
+  }
+}
+
+const BROWSER_NOTIFICATIONS_KEY = 'uptimer-status-browser-notifications-v1';
+const ALERT_SOUND_KEY = 'uptimer-status-alert-sound-v1';
 
 export function StatusPage() {
   const { locale, t } = useI18n();
@@ -339,32 +436,110 @@ export function StatusPage() {
   const [selectedDay, setSelectedDay] = useState<{ monitorId: number; dayStartAt: number } | null>(
     null,
   );
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [subscribeOpen, setSubscribeOpen] = useState(false);
+  const [notificationMessage, setNotificationMessage] = useState<string | null>(null);
+  const [notificationPermission, setNotificationPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return Notification.permission;
+  });
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return false;
+    return (
+      window.localStorage.getItem(BROWSER_NOTIFICATIONS_KEY) === '1' &&
+      Notification.permission === 'granted'
+    );
+  });
+  const [alertSoundEnabled, setAlertSoundEnabled] = useState(
+    () => typeof window !== 'undefined' && window.localStorage.getItem(ALERT_SOUND_KEY) === '1',
+  );
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const previousBannerStatus = useRef<BannerStatus | null>(null);
 
   const homepageQuery = useQuery({
     queryKey: ['homepage'],
     queryFn: fetchHomepage,
     staleTime: 30_000,
     refetchInterval: 30_000,
-    // Keep a recent injected homepage bootstrap stable through the current monitor window.
-    // Immediate mount refetch can temporarily downgrade recent artifact data to UNKNOWN
-    // before the next scheduled check has refreshed monitor_state/snapshots.
     refetchOnMount: (query) => {
       const data = query.state.data as PublicHomepageResponse | undefined;
-      if (!data || typeof data.generated_at !== 'number') {
-        return true;
-      }
+      if (!data || typeof data.generated_at !== 'number') return true;
       return Date.now() - data.generated_at * 1000 > 60_000;
     },
   });
 
-  const derivedTitle = homepageQuery.data?.site_title || 'Uptimer';
-  const derivedTimeZone = getBrowserTimeZone() || homepageQuery.data?.site_timezone || 'UTC';
+  const data = homepageQuery.data;
+  const derivedTitle = data?.site_title || 'Uptimer';
+  const derivedTimeZone = getBrowserTimeZone() || data?.site_timezone || 'UTC';
+  const timeZone = data?.site_timezone || derivedTimeZone;
+  const monitorIds = useMemo(() => (data?.monitors ?? []).map((monitor) => monitor.id), [data?.monitors]);
 
-  useApplyServerLocaleSetting(homepageQuery.data?.site_locale);
+  useApplyServerLocaleSetting(data?.site_locale);
 
   useEffect(() => {
     document.title = derivedTitle;
   }, [derivedTitle]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const updateFullscreen = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', updateFullscreen);
+    return () => document.removeEventListener('fullscreenchange', updateFullscreen);
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem(ALERT_SOUND_KEY, alertSoundEnabled ? '1' : '0');
+  }, [alertSoundEnabled]);
+
+  const uptime30Query = useQuery({
+    queryKey: ['public-uptime-overview', '30d'],
+    queryFn: () => fetchPublicUptimeOverview('30d'),
+    enabled: Boolean(data),
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
+  });
+
+  const uptime90Query = useQuery({
+    queryKey: ['public-uptime-overview', '90d'],
+    queryFn: () => fetchPublicUptimeOverview('90d'),
+    enabled: Boolean(data),
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
+  });
+
+  const shortRangeQuery = useQuery({
+    queryKey: ['public-uptime-short-ranges', monitorIds],
+    queryFn: () => fetchShortRangeOverview(monitorIds),
+    enabled: monitorIds.length > 0,
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+  });
+
+  const incidentsFeedQuery = useQuery({
+    queryKey: ['public-incidents', 'status-page'],
+    queryFn: () => fetchPublicIncidents(20),
+    enabled: Boolean(data),
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+  });
+
+  const uptime90ById = useMemo(
+    () =>
+      new Map(
+        (uptime90Query.data?.monitors ?? []).map((monitor) => [
+          monitor.id,
+          monitor.total_sec > 0 ? monitor.uptime_pct : null,
+        ]),
+      ),
+    [uptime90Query.data?.monitors],
+  );
 
   const outagesQuery = useQuery({
     queryKey: ['public-monitor-outages', selectedDay?.monitorId, selectedDay?.dayStartAt],
@@ -385,7 +560,7 @@ export function StatusPage() {
     const all = outagesQuery.data?.outages ?? [];
     const dayStart = selectedDay.dayStartAt;
     const dayEnd = dayStart + 86400;
-    return all.filter((o) => o.started_at < dayEnd && (o.ended_at ?? dayEnd) > dayStart);
+    return all.filter((outage) => outage.started_at < dayEnd && (outage.ended_at ?? dayEnd) > dayStart);
   }, [outagesQuery.data?.outages, selectedDay]);
 
   const incidentDetailQuery = useQuery({
@@ -414,350 +589,379 @@ export function StatusPage() {
         }
       : null);
 
-  const resolvedIncidentPreview = homepageQuery.data?.resolved_incident_preview ?? null;
-  const maintenanceHistoryPreview = homepageQuery.data?.maintenance_history_preview ?? null;
+  const nowSec = Math.floor(nowMs / 1000);
+  const statusUpdates = useMemo<StatusUpdateItem[]>(() => {
+    if (!data) return [];
+    const cutoff = nowSec - 7 * 86400;
+    const incidentRows = incidentsFeedQuery.data?.incidents ?? data.active_incidents;
+    const incidents: StatusUpdateItem[] = incidentRows
+      .filter((incident) => incident.status !== 'resolved' || (incident.resolved_at ?? incident.started_at) >= cutoff)
+      .map((incident) => ({
+        kind: 'incident' as const,
+        id: incident.id,
+        timestamp: incident.resolved_at ?? incident.started_at,
+        incident,
+        resolvedOnly: incident.status === 'resolved',
+      }));
+    const maintenance: StatusUpdateItem[] = [
+      ...data.maintenance_windows.active,
+      ...data.maintenance_windows.upcoming,
+    ]
+      .filter((window) => window.ends_at >= cutoff && window.starts_at <= nowSec + 7 * 86400)
+      .map((window) => ({
+        kind: 'maintenance' as const,
+        id: window.id,
+        timestamp: window.starts_at,
+        window,
+      }));
+    return [...incidents, ...maintenance].sort((a, b) => b.timestamp - a.timestamp).slice(0, 6);
+  }, [data, incidentsFeedQuery.data?.incidents, nowSec]);
 
-  const groupedMonitors = useMemo(() => {
-    const groups = new Map<string, PublicHomepageResponse['monitors']>();
-    for (const monitor of homepageQuery.data?.monitors ?? []) {
-      const key = monitorGroupLabel(monitor.group_name, t('status_page.group_ungrouped'));
-      const list = groups.get(key) ?? [];
-      list.push(monitor);
-      groups.set(key, list);
+  const bannerConfig = getBannerConfig(data?.banner.status ?? 'unknown', t);
+  const nextUpdateInSec = data
+    ? Math.max(0, 30 - (Math.max(0, nowSec - data.generated_at) % 30))
+    : null;
+
+  useEffect(() => {
+    const current = data?.banner.status ?? null;
+    if (!current) return;
+    const previous = previousBannerStatus.current;
+    previousBannerStatus.current = current;
+    if (!previous || previous === current) return;
+
+    const message = getBannerConfig(current, t).text;
+    if (notificationsEnabled && notificationPermission === 'granted' && 'Notification' in window) {
+      try {
+        new Notification(derivedTitle, { body: message, tag: 'uptimer-status-change' });
+      } catch {
+        // Browser notification delivery is best-effort.
+      }
     }
+    if (alertSoundEnabled && current !== 'operational' && current !== 'maintenance') {
+      playStatusAlertSound();
+    }
+  }, [alertSoundEnabled, data?.banner.status, derivedTitle, notificationPermission, notificationsEnabled, t]);
 
-    return [...groups.entries()].map(([name, monitors]) => ({ name, monitors }));
-  }, [homepageQuery.data?.monitors, t]);
-  const monitorNames = useMemo(
-    () => new Map((homepageQuery.data?.monitors ?? []).map((m) => [m.id, m.name] as const)),
-    [homepageQuery.data?.monitors],
-  );
+  const enableBrowserNotifications = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotificationPermission('unsupported');
+      setNotificationMessage(t('status_page.notifications_unsupported'));
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    setNotificationPermission(permission);
+    if (permission === 'granted') {
+      setNotificationsEnabled(true);
+      window.localStorage.setItem(BROWSER_NOTIFICATIONS_KEY, '1');
+      setNotificationMessage(t('status_page.notifications_enabled'));
+    } else {
+      setNotificationsEnabled(false);
+      window.localStorage.removeItem(BROWSER_NOTIFICATIONS_KEY);
+      setNotificationMessage(t('status_page.notifications_blocked'));
+    }
+  };
 
-  if (homepageQuery.isLoading && !homepageQuery.data) {
+  const disableBrowserNotifications = () => {
+    setNotificationsEnabled(false);
+    window.localStorage.removeItem(BROWSER_NOTIFICATIONS_KEY);
+    setNotificationMessage(t('status_page.notifications_disabled'));
+  };
+
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Fullscreen is optional and may be unavailable in embedded browsers.
+    }
+  };
+
+  if (homepageQuery.isLoading && !data) {
     return <StatusPageSkeleton />;
   }
 
-  if (!homepageQuery.data) {
+  if (!data) {
     return (
-      <div className="min-h-screen bg-surface">
-        <PublicStatusHeader siteTitle={derivedTitle} />
-        <main className="ui-public-container py-12">
-          <h1 className="mb-3 text-[20px] font-semibold text-ink">
-            {t('status_page.unable_to_load_status')}
-          </h1>
-          <p className="text-sm text-ink-3">{t('status_page.check_connection')}</p>
+      <div className="ui-robot-page">
+        <UptimeRobotHeader siteTitle={derivedTitle} lastUpdatedAt={null} nextUpdateInSec={null} timeZone={timeZone} onSubscribe={() => setSubscribeOpen(true)} />
+        <main className="ui-robot-container ui-robot-error">
+          <div className="ui-robot-summary-card" data-status="unknown">
+            <span className="ui-robot-summary-mark" />
+            <h1>{t('status_page.unable_to_load_status')}</h1>
+          </div>
+          <div className="ui-robot-updates-card mt-8">
+            <p>{t('status_page.check_connection')}</p>
+            <button type="button" onClick={() => void homepageQuery.refetch()} className="mt-4 rounded-lg bg-status-up px-4 py-2 text-sm font-semibold text-white">
+              {t('common.retry')}
+            </button>
+          </div>
         </main>
+        {subscribeOpen && (
+          <UptimeRobotSubscribeDialog
+            enabled={notificationsEnabled}
+            permission={notificationPermission}
+            message={notificationMessage}
+            onEnable={() => void enableBrowserNotifications()}
+            onDisable={disableBrowserNotifications}
+            onClose={() => setSubscribeOpen(false)}
+          />
+        )}
       </div>
     );
   }
 
-  const data = homepageQuery.data;
-  const bannerConfig = getBannerConfig(data.banner.status, t);
-  const activeIncidents = data.active_incidents;
-
-  const siteTitle = derivedTitle;
-  const timeZone = derivedTimeZone;
+  const isOperational = data.banner.status === 'operational';
+  const summaryStats = [
+    { label: t('status_page.last_24_hours'), value: shortRangeQuery.data?.day ?? null },
+    { label: t('status_page.last_7_days'), value: shortRangeQuery.data?.week ?? null },
+    { label: t('status_page.last_30_days'), value: uptime30Query.data?.overall.uptime_pct ?? null },
+    { label: t('status_page.last_90_days'), value: uptime90Query.data?.overall.uptime_pct ?? null },
+  ];
+  const monitorNames = new Map(data.monitors.map((monitor) => [monitor.id, monitor.name] as const));
 
   return (
-    <div className="min-h-screen bg-surface">
-      <PublicStatusHeader siteTitle={siteTitle} />
+    <div className="ui-robot-page">
+      <UptimeRobotHeader
+        siteTitle={derivedTitle}
+        lastUpdatedAt={data.generated_at}
+        nextUpdateInSec={nextUpdateInSec}
+        timeZone={timeZone}
+        onSubscribe={() => {
+          setNotificationMessage(null);
+          setSubscribeOpen(true);
+        }}
+      />
 
-      <main className="ui-public-container break-words pb-12 sm:pb-16">
-        <section className="flex flex-col items-center pb-12 pt-16 text-center sm:pt-20">
-          <span className="ui-public-banner-mark" data-status={data.banner.status} aria-hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7}>
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d={data.banner.status === 'operational' ? 'm7 12 3 3 7-8' : 'M12 7v6m0 4h.01'}
-              />
-            </svg>
+      <div className="ui-robot-container ui-robot-summary-wrap">
+        <section className="ui-robot-summary-card" data-status={data.banner.status}>
+          <span className="ui-robot-summary-mark" aria-hidden="true">
+            {isOperational ? (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                <path strokeLinecap="round" strokeLinejoin="round" d="m6 12 4 4 8-9" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" d="M12 7v6m0 4h.01" />
+              </svg>
+            )}
           </span>
-          <h1 className="ui-public-title mt-2">{bannerConfig.text}</h1>
-          {data.banner.source === 'incident' && data.banner.incident && (
-            <p className="mt-3 text-sm text-ink-2">
-              {t('status_page.incident_prefix', { value: data.banner.incident.title })}
-            </p>
-          )}
-          {data.banner.source === 'maintenance' && data.banner.maintenance_window && (
-            <p className="mt-3 text-sm text-ink-2">
-              {t('status_page.maintenance_prefix', { value: data.banner.maintenance_window.title })}
-            </p>
-          )}
-          <p className="mt-3 text-[13px] font-medium text-ink-3">
-            {t('common.last_updated', {
-              value: formatDateTime(data.generated_at, timeZone, locale),
-            })}
-          </p>
-          {data.site_description && (
-            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-2">
-              {data.site_description}
-            </p>
-          )}
+          <h1 className="ui-robot-summary-title">
+            {isOperational ? (
+              <>
+                <span>{t('status_page.all_systems')}</span>
+                <strong>{t('status_page.operational')}</strong>
+              </>
+            ) : (
+              <strong>{bannerConfig.text}</strong>
+            )}
+          </h1>
+        </section>
+      </div>
+
+      <main className="ui-robot-container ui-robot-main">
+        <section>
+          <div className="ui-robot-section-heading">
+            <h2>
+              {t('status_page.uptime')} <span>{t('status_page.last_90_days')}</span>
+            </h2>
+            <button type="button" onClick={() => setCalendarOpen(true)} className="ui-robot-calendar-link">
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                <rect x="3.5" y="5" width="17" height="16" rx="2" />
+                <path strokeLinecap="round" d="M7.5 3v4M16.5 3v4M4 9.5h16" />
+              </svg>
+              {t('status_page.calendar')}
+            </button>
+          </div>
+
+          <div className="ui-robot-service-list">
+            {data.monitors.length === 0 ? (
+              <div className="px-5 py-10 text-center text-sm text-ink-3">{t('status_page.no_monitors')}</div>
+            ) : (
+              data.monitors.map((monitor) => (
+                <UptimeRobotServiceRow
+                  key={monitor.id}
+                  monitor={monitor}
+                  uptimePct={uptime90ById.get(monitor.id) ?? null}
+                  ratingLevel={data.uptime_rating_level}
+                  timeZone={timeZone}
+                  onSelect={() => setSelectedMonitorId(monitor.id)}
+                  onDayClick={(dayStartAt) => setSelectedDay({ monitorId: monitor.id, dayStartAt })}
+                />
+              ))
+            )}
+          </div>
         </section>
 
-        {/* Maintenance Windows */}
-        {(data.maintenance_windows.active.length > 0 ||
-          data.maintenance_windows.upcoming.length > 0) && (
-          <section className="mb-10 sm:mb-12">
-            <h2 className="mb-5 text-[16px] font-semibold text-ink">
-              {t('status_page.scheduled_maintenance')}
-            </h2>
-
-            {data.maintenance_windows.active.length > 0 && (
-              <div className="mb-4">
-                <div className="mb-3 text-xs text-ink-3">{t('common.active')}</div>
-                <div className="space-y-3">
-                  {data.maintenance_windows.active.map((w) => (
-                    <article
-                      key={w.id}
-                      className="min-w-0 border-l-2 border-status-maintenance py-1 pl-5"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-4 mb-2">
-                        <h3 className="min-w-0 break-words text-[14px] font-semibold text-ink">
-                          {w.title}
-                        </h3>
-                        <span className="text-xs text-ink-3">
-                          {formatDateTime(w.starts_at, timeZone, locale)} –{' '}
-                          {formatDateTime(w.ends_at, timeZone, locale)}
-                        </span>
-                      </div>
-                      <div className="text-sm text-ink-2 mb-2">
-                        {t('common.affected')}:{' '}
-                        {w.monitor_ids.map((id) => monitorNames.get(id) ?? `#${id}`).join(', ')}
-                      </div>
-                      {w.message && <Markdown text={w.message} />}
-                    </article>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {data.maintenance_windows.upcoming.length > 0 && (
-              <div>
-                <div className="mb-3 text-xs text-ink-3">{t('common.upcoming')}</div>
-                <div className="space-y-3">
-                  {data.maintenance_windows.upcoming.map((w) => (
-                    <article key={w.id} className="min-w-0 border-l-2 border-line py-1 pl-5">
-                      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2 sm:gap-4 mb-2">
-                        <h3 className="min-w-0 break-words text-[14px] font-semibold text-ink">
-                          {w.title}
-                        </h3>
-                        <span className="text-xs text-ink-3">
-                          {formatDateTime(w.starts_at, timeZone, locale)} –{' '}
-                          {formatDateTime(w.ends_at, timeZone, locale)}
-                        </span>
-                      </div>
-                      <div className="text-sm text-ink-2">
-                        {t('common.affected')}:{' '}
-                        {w.monitor_ids.map((id) => monitorNames.get(id) ?? `#${id}`).join(', ')}
-                      </div>
-                      {w.message && (
-                        <div className="mt-2">
-                          <Markdown text={w.message} />
-                        </div>
-                      )}
-                    </article>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* Active Incidents */}
-        {activeIncidents.length > 0 && (
-          <section className="mb-10 sm:mb-12">
-            <h2 className="mb-5 text-[16px] font-semibold text-ink">
-              {t('status_page.active_incidents')}
-            </h2>
-            <div className="space-y-6">
-              {activeIncidents.map((it) => (
-                <IncidentCard
-                  key={it.id}
-                  incident={it}
-                  timeZone={timeZone}
-                  onClick={() =>
-                    setSelectedIncidentRequest({
-                      incident: it,
-                      resolvedOnly: false,
-                    })
-                  }
-                />
-              ))}
-            </div>
-          </section>
-        )}
-
-        {/* Monitors */}
         <section>
-          <h2 className="sr-only">{t('status_page.services')}</h2>
-          <div className="rounded-xl border border-line bg-surface px-3 py-2">
-            {groupedMonitors.map((group) => {
-              const groupStatus =
-                (['down', 'maintenance', 'unknown', 'paused', 'up'] as const).find((status) =>
-                  group.monitors.some((monitor) => monitor.status === status),
-                ) ?? 'unknown';
-              return (
-                <details
-                  key={group.name}
-                  open
-                  className="ui-public-group border-t border-line-soft first:border-t-0"
-                >
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded px-3 py-3 text-[13px] font-medium text-ink hover:bg-surface-2 sm:px-4 [&::-webkit-details-marker]:hidden">
-                    <span className="min-w-0 truncate">
-                      {group.name === t('status_page.group_ungrouped') ? siteTitle : group.name}
-                    </span>
-                    <span className="flex shrink-0 items-center gap-3">
-                      <Badge variant={groupStatus}>{statusLabel(groupStatus, t)}</Badge>
-                      <svg
-                        className="ui-public-group-chevron h-4 w-4 text-ink-3"
-                        viewBox="0 0 20 20"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth={1.5}
-                        aria-hidden
-                      >
-                        <path d="m6 8 4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </span>
-                  </summary>
-                  <div className="min-w-0 px-2 sm:px-3">
-                    {group.monitors.map((monitor) => (
-                      <MonitorCard
-                        key={monitor.id}
-                        monitor={monitor}
-                        ratingLevel={data.uptime_rating_level}
+          <div className="ui-robot-section-heading">
+            <h2>{t('status_page.overall_uptime')}</h2>
+          </div>
+          <div className="ui-robot-overall-card">
+            {summaryStats.map((stat) => (
+              <div key={stat.label} className="ui-robot-overall-stat">
+                <div className="ui-robot-overall-value">
+                  {stat.value === null ? '—' : formatPct(stat.value)}
+                </div>
+                <div className="ui-robot-overall-label">{stat.label}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section>
+          <div className="ui-robot-section-heading">
+            <h2>
+              {t('status_page.status_updates')} <span>{t('status_page.last_7_days')}</span>
+            </h2>
+            <Link to="/history/incidents" className="ui-robot-history-link">
+              {t('status_page.status_update_history')}
+            </Link>
+          </div>
+
+          <div className="ui-robot-updates-card">
+            {statusUpdates.length === 0 ? (
+              <p className="ui-robot-empty-updates">{t('status_page.no_updates_last_7_days')}</p>
+            ) : (
+              <div className="divide-y divide-line-soft">
+                {statusUpdates.map((update) =>
+                  update.kind === 'incident' ? (
+                    <div key={'incident-' + update.id} className="py-4 first:pt-0 last:pb-0">
+                      <IncidentCard
+                        incident={update.incident}
                         timeZone={timeZone}
-                        onSelect={() => setSelectedMonitorId(monitor.id)}
-                        onDayClick={(dayStartAt) =>
-                          setSelectedDay({ monitorId: monitor.id, dayStartAt })
+                        onClick={() =>
+                          setSelectedIncidentRequest({
+                            incident: update.incident,
+                            resolvedOnly: update.resolvedOnly,
+                          })
                         }
                       />
-                    ))}
-                  </div>
-                </details>
-              );
-            })}
-          </div>
-          {data.monitors.length === 0 && (
-            <Card className="p-8 text-center">
-              <p className="text-ink-2 dark:text-ink-3">{t('status_page.no_monitors')}</p>
-            </Card>
-          )}
-        </section>
-
-        <section className="mt-10 space-y-10 border-t border-line pt-8 sm:mt-12 sm:space-y-12 sm:pt-10">
-          <div>
-            <div className="mb-6 flex items-center justify-between gap-4">
-              <h2 className="text-[20px] font-semibold text-ink">
-                {t('status_page.incident_history')}
-              </h2>
-              <Link to="/history/incidents" className="shrink-0 text-sm text-ink-3 hover:text-ink">
-                {t('common.view_more')}
-              </Link>
-            </div>
-
-            {resolvedIncidentPreview ? (
-              <IncidentCard
-                incident={resolvedIncidentPreview}
-                timeZone={timeZone}
-                onClick={() =>
-                  setSelectedIncidentRequest({
-                    incident: resolvedIncidentPreview,
-                    resolvedOnly: true,
-                  })
-                }
-              />
-            ) : (
-              <p className="text-sm text-ink-3">{t('status_page.no_past_incidents')}</p>
-            )}
-          </div>
-
-          <div>
-            <div className="mb-6 flex items-center justify-between gap-4">
-              <h2 className="text-[20px] font-semibold text-ink">
-                {t('status_page.maintenance_history')}
-              </h2>
-              <Link
-                to="/history/maintenance"
-                className="shrink-0 text-sm text-ink-3 hover:text-ink"
-              >
-                {t('common.view_more')}
-              </Link>
-            </div>
-
-            {maintenanceHistoryPreview ? (
-              <article className="min-w-0 border-l-2 border-line py-1 pl-5">
-                <div className="mb-2 text-xs text-ink-3">
-                  <span>
-                    {formatDateTime(maintenanceHistoryPreview.starts_at, timeZone, locale)} –{' '}
-                    {formatDateTime(maintenanceHistoryPreview.ends_at, timeZone, locale)}
-                  </span>
-                </div>
-                <h3 className="mb-2 break-words text-[14px] font-semibold text-ink">
-                  {maintenanceHistoryPreview.title}
-                </h3>
-                <div className="text-sm text-ink-2 mb-2">
-                  {t('common.affected')}:{' '}
-                  {maintenanceHistoryPreview.monitor_ids
-                    .map((id) => monitorNames.get(id) ?? `#${id}`)
-                    .join(', ')}
-                </div>
-                {maintenanceHistoryPreview.message && (
-                  <Markdown text={maintenanceHistoryPreview.message} />
+                    </div>
+                  ) : (
+                    <Link key={'maintenance-' + update.id} to="/history/maintenance" className="block py-4 first:pt-0 last:pb-0">
+                      <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-ink-3">
+                        <time>{formatDateTime(update.timestamp, timeZone, locale)}</time>
+                        <span className="text-status-maintenance">{t('status_page.scheduled_maintenance')}</span>
+                      </div>
+                      <h3 className="text-sm font-semibold text-ink">{update.window.title}</h3>
+                      {update.window.message && <p className="mt-1 text-sm text-ink-2">{update.window.message}</p>}
+                    </Link>
+                  ),
                 )}
-              </article>
-            ) : (
-              <p className="text-sm text-ink-3">{t('status_page.no_past_maintenance')}</p>
+              </div>
             )}
           </div>
         </section>
+
+        <footer className="ui-robot-footer">
+          <div className="ui-robot-footer-controls">
+            <button type="button" onClick={() => void toggleFullscreen()} aria-pressed={isFullscreen} className="ui-robot-footer-control">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4" />
+              </svg>
+              {t('status_page.fullscreen_mode')}
+            </button>
+            <button type="button" onClick={() => setAlertSoundEnabled((value) => !value)} className="ui-robot-footer-control">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 8v4h3l4 3V5L6 8H3Z" />
+                {alertSoundEnabled ? (
+                  <path strokeLinecap="round" d="M13 7a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />
+                ) : (
+                  <path strokeLinecap="round" d="m13 8 4 4m0-4-4 4" />
+                )}
+              </svg>
+              {t('status_page.alert_sound')} <span>{alertSoundEnabled ? t('status_page.on') : t('status_page.off')}</span>
+            </button>
+            {notificationsEnabled && (
+              <button type="button" onClick={disableBrowserNotifications} className="ui-robot-footer-control">
+                {t('status_page.unsubscribe')}
+              </button>
+            )}
+          </div>
+
+          <div className="ui-robot-footer-links">
+            <Link to="/history/incidents">{t('status_page.incident_history')}</Link>
+            <Link to="/history/maintenance">{t('status_page.maintenance_history')}</Link>
+            <ThemeToggle />
+          </div>
+          <div className="ui-robot-powered">
+            {t('status_page.powered_by', { value: 'Uptimer' })}
+          </div>
+        </footer>
       </main>
 
-      {/* Footer */}
-      <footer className="ui-public-container">
-        <div className="py-10 text-center text-xs text-ink-3">
-          {t('status_page.powered_by', { value: siteTitle })}
+      <div className="ui-robot-bottom-bar">
+        <div className="ui-robot-container ui-robot-bottom-inner">
+          <div className="ui-robot-bottom-brand">
+            <span className="ui-robot-brand-dot" />
+            {derivedTitle}
+          </div>
+          <div className="ui-robot-bottom-stats">
+            <span>{t('common.total')} <strong>{data.monitor_count_total}</strong></span>
+            <span><i className="bg-status-up" />{t('status.up')} <strong>{data.summary.up}</strong></span>
+            <span><i className="bg-status-down" />{t('status.down')} <strong>{data.summary.down}</strong></span>
+            <span><i className="bg-status-paused" />{t('status.paused')} <strong>{data.summary.paused}</strong></span>
+            {data.summary.maintenance > 0 && <span><i className="bg-status-maintenance" />{t('status.maintenance')} <strong>{data.summary.maintenance}</strong></span>}
+            {data.summary.unknown > 0 && <span><i className="bg-status-unknown" />{t('status.unknown')} <strong>{data.summary.unknown}</strong></span>}
+          </div>
         </div>
-      </footer>
+      </div>
 
-      {/* Modals */}
+      {calendarOpen && (
+        <UptimeRobotCalendarDialog
+          monitors={data.monitors}
+          timeZone={timeZone}
+          onClose={() => setCalendarOpen(false)}
+          onSelectDay={(monitorId, dayStartAt) => {
+            setCalendarOpen(false);
+            setSelectedDay({ monitorId, dayStartAt });
+          }}
+        />
+      )}
+
+      {subscribeOpen && (
+        <UptimeRobotSubscribeDialog
+          enabled={notificationsEnabled}
+          permission={notificationPermission}
+          message={notificationMessage}
+          onEnable={() => void enableBrowserNotifications()}
+          onDisable={disableBrowserNotifications}
+          onClose={() => setSubscribeOpen(false)}
+        />
+      )}
+
       {selectedMonitorId !== null && (
         <MonitorDetail monitorId={selectedMonitorId} onClose={() => setSelectedMonitorId(null)} />
+      )}
+
+      {selectedDay && (
+        <DayDowntimeModal
+          dayStartAt={selectedDay.dayStartAt}
+          timeZone={timeZone}
+          outages={currentDayOutages}
+          incidents={dayContextQuery.data?.incidents ?? []}
+          maintenanceWindows={dayContextQuery.data?.maintenance_windows ?? []}
+          isLoading={outagesQuery.isLoading || dayContextQuery.isLoading}
+          error={outagesQuery.isError || dayContextQuery.isError ? t('status_page.failed_load_data') : undefined}
+          onRetry={() => {
+            void outagesQuery.refetch();
+            void dayContextQuery.refetch();
+          }}
+          onClose={() => setSelectedDay(null)}
+        />
       )}
 
       {selectedIncident && (
         <IncidentDetail
           incident={selectedIncident}
           monitorNames={monitorNames}
+          onClose={() => setSelectedIncidentRequest(null)}
           timeZone={timeZone}
           isLoadingDetails={incidentDetailQuery.isLoading}
           hasDetailsError={incidentDetailQuery.isError}
-          onClose={() => setSelectedIncidentRequest(null)}
-        />
-      )}
-
-      {selectedDay && (
-        <DayDowntimeModal
-          dayStartAt={selectedDay.dayStartAt}
-          outages={currentDayOutages}
-          maintenanceWindows={dayContextQuery.data?.maintenance_windows ?? []}
-          incidents={dayContextQuery.data?.incidents ?? []}
-          isLoading={outagesQuery.isLoading || dayContextQuery.isLoading}
-          error={
-            outagesQuery.isError
-              ? t('status_page.failed_load_outages')
-              : dayContextQuery.isError
-                ? t('status_page.failed_load_context')
-                : undefined
-          }
-          onRetry={() => {
-            void outagesQuery.refetch();
-            void dayContextQuery.refetch();
-          }}
-          timeZone={timeZone}
-          onClose={() => setSelectedDay(null)}
         />
       )}
     </div>
