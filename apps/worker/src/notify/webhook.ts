@@ -10,6 +10,8 @@ import { claimNotificationDelivery, finalizeNotificationDelivery } from './dedup
 import { decryptTelegramBotToken } from './telegram-token';
 import { defaultMessageForEvent, renderJsonTemplate, renderStringTemplate } from './template';
 import { dispatchProvider } from './providers';
+import { validateHttpTarget } from '../monitor/targets';
+import { assertPublicDnsHostname } from '../monitor/dns-guard';
 
 export type WebhookChannel = {
   id: number;
@@ -288,6 +290,21 @@ async function dispatchCustomWebhookRequest(args: {
     }
   }
 
+  const targetError = validateHttpTarget(url);
+  if (targetError) {
+    return { status: 'failed', httpStatus: null, error: targetError };
+  }
+
+  try {
+    await assertPublicDnsHostname(new URL(url).hostname);
+  } catch (error) {
+    return {
+      status: 'failed',
+      httpStatus: null,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+
   if (config.signing?.enabled) {
     const secret = readEnvSecret(args.env, config.signing.secret_ref);
     if (!secret) {
@@ -314,6 +331,7 @@ async function dispatchCustomWebhookRequest(args: {
       headers,
       signal: controller.signal,
       cache: 'no-store',
+      redirect: 'error',
     };
 
     if (canHaveBody && rawBody) {

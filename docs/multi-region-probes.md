@@ -73,6 +73,20 @@ Add these events to `enabled_events` when a channel uses an explicit event white
 are retried after at least 120 seconds for up to 24 hours; delivery may be repeated after network or
 process failures, so consumers should deduplicate by `event_id`.
 
+## Outbound DNS safety checks
+
+Before network connections, the Cloudflare Worker checks public A and AAAA answers via
+`https://cloudflare-dns.com/dns-query`. The mainland EdgeOne HTTP probe uses the JSON API at
+`https://dns.alidns.com/resolve`. A hostname is rejected if any returned address is private,
+loopback, link-local, or otherwise reserved, or if DNS verification fails. Redirect destinations
+are checked again; a DNS rejection returns `unknown` rather than a confirmed outage.
+
+The checks increase DNS requests and are a preflight defense, not DNS pinning: the subsequent
+`fetch()` and TCP connection still use the platform's own resolver. Cloudflare Workers
+`resolveOverride` cannot pin arbitrary third-party hosts outside the Worker's zone. A separate
+outbound transport capable of connecting to validated IPs is required for complete rebinding
+protection.
+
 ## Overseas Durable Object shards
 
 Enabled by `UPTIMER_DO_PROBES = "1"` plus a registered probe (default id `cf-do`,

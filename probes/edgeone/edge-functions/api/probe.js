@@ -17,7 +17,7 @@
 const USER_AGENT = 'Uptimer-Probe/1.0';
 const MAX_BODY_BYTES = 1024 * 1024;
 const RETRY_DELAYS_MS = [300, 800];
-const DEFAULT_SLICE_SECONDS = 5 * 60;
+const SCHEDULE_SLOT_SECONDS = 60;
 
 function readEnv(context, name) {
   const sources = [
@@ -226,6 +226,198 @@ async function readBodyUpTo(res, maxBytes) {
   return { text, truncated };
 }
 
+const MAX_REDIRECT_HOPS = 10;
+
+function isBlockedIpv4(hostname) {
+  const parts = hostname.split('.').map(Number);
+  if (
+    parts.length !== 4 ||
+    parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)
+  ) {
+    return false;
+  }
+  const [a, b, c] = parts;
+  return (
+    a === 0 ||
+    a === 10 ||
+    a === 127 ||
+    a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && (b === 168 || (b === 0 && c === 0) || (b === 0 && c === 2))) ||
+    (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+    (a === 203 && b === 0 && c === 113)
+  );
+}
+
+class DnsSafetyError extends Error {}
+
+function parseIpv6Address(hostname) {
+  const parts = hostname
+    .replace(/^\[|\]$/g, '')
+    .toLowerCase()
+    .split('::');
+  if (parts.length > 2) return null;
+  const left = parts[0] ? parts[0].split(':') : [];
+  const right = parts[1] ? parts[1].split(':') : [];
+  const omitted = 8 - left.length - right.length;
+  if (parts.length === 1 ? omitted !== 0 : omitted < 1) return null;
+  const segments = [...left, ...Array(omitted).fill('0'), ...right];
+  if (segments.length !== 8 || segments.some((part) => !/^[0-9a-f]{1,4}$/.test(part))) {
+    return null;
+  }
+  return segments.reduce((value, part) => (value << 16n) | BigInt(`0x${part}`), 0n);
+}
+
+function isPublicProbeIp(address) {
+  const host = address.replace(/^\[|\]$/g, '');
+  if (/^\d+(?:\.\d+){3}$/.test(host)) {
+    return (
+      host.split('.').every((part) => Number(part) >= 0 && Number(part) <= 255) &&
+      !isBlockedIpv4(host)
+    );
+  }
+  const ip = parseIpv6Address(host);
+  if (ip === null) return false;
+  return (
+    ip >> 125n === 1n &&
+    ip >> 105n !== parseIpv6Address('2001::') >> 105n &&
+    ip >> 96n !== parseIpv6Address('2001:db8::') >> 96n &&
+    ip >> 108n !== parseIpv6Address('3fff::') >> 108n
+  );
+}
+
+async function assertSafeProbeDns(hostname, signal) {
+  const host = hostname
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '')
+    .toLowerCase();
+  if (host.includes(':') || /^\d+(?:\.\d+){3}$/.test(host)) {
+    if (!isPublicProbeIp(host)) throw new DnsSafetyError('DNS target IP is not public');
+    return;
+  }
+
+  let responses;
+  try {
+    responses = await Promise.all(
+      [1, 28].map(async (type) => {
+        const url = `https://dns.alidns.com/resolve?name=${encodeURIComponent(host)}&type=${type}`;
+        const response = await fetch(url, {
+          headers: { Accept: 'application/dns-json' },
+          cache: 'no-store',
+          redirect: 'error',
+          signal,
+        });
+        if (!response.ok) throw new Error(`DNS resolver returned HTTP ${response.status}`);
+        return response.json();
+      }),
+    );
+  } catch {
+    throw new DnsSafetyError('DNS safety lookup failed');
+  }
+
+  let foundPublicIp = false;
+  for (const response of responses) {
+    if (
+      response.Status !== 0 ||
+      (response.Answer !== undefined && !Array.isArray(response.Answer))
+    ) {
+      throw new DnsSafetyError('DNS safety lookup failed');
+    }
+    for (const answer of response.Answer || []) {
+      if (answer.type !== 1 && answer.type !== 28) continue;
+      if (typeof answer.data !== 'string' || !isPublicProbeIp(answer.data)) {
+        throw new DnsSafetyError('DNS target resolves to a private or reserved address');
+      }
+      foundPublicIp = true;
+    }
+  }
+  if (!foundPublicIp) throw new DnsSafetyError('DNS target has no public addresses');
+}
+
+function validateProbeUrl(target) {
+  const url = new URL(target);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('Probe target must use HTTP or HTTPS');
+  }
+  if (url.username || url.password) {
+    throw new Error('Probe target URL must not contain credentials');
+  }
+  const host = url.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '');
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    isBlockedIpv4(host)
+  ) {
+    throw new Error('Probe target hostname is not allowed');
+  }
+  if (host.includes(':') && !isPublicProbeIp(host)) {
+    throw new Error('Probe target hostname is not allowed');
+  }
+  return url;
+}
+
+async function performHttpRequest(monitor, signal) {
+  let current = validateProbeUrl(monitor.target);
+  let method = typeof monitor.http_method === 'string' ? monitor.http_method : 'GET';
+  let body = monitor.http_body;
+  let includeOriginalHeaders = true;
+  let hops = 0;
+  let dnsGuardMs = 0;
+
+  for (;;) {
+    const headers = new Headers(
+      includeOriginalHeaders ? monitor.http_headers || undefined : undefined,
+    );
+    if (!headers.has('user-agent')) headers.set('user-agent', USER_AGENT);
+    const init = { method, headers, redirect: 'manual', cache: 'no-store', signal };
+    if (body !== null && body !== undefined && method !== 'GET' && method !== 'HEAD') {
+      init.body = body;
+    }
+    const dnsStarted = Date.now();
+    await assertSafeProbeDns(current.hostname, signal);
+    dnsGuardMs += Date.now() - dnsStarted;
+    const res = await fetch(current.toString(), init);
+    const location = res.headers.get('location');
+    if (monitor.follow_redirects === false || res.status < 300 || res.status >= 400 || !location) {
+      return { res, dnsGuardMs };
+    }
+    let next;
+    try {
+      next = validateProbeUrl(new URL(location, current).toString());
+    } catch (error) {
+      cancelBody(res);
+      throw error;
+    }
+    hops += 1;
+    if (hops > MAX_REDIRECT_HOPS) {
+      cancelBody(res);
+      throw new Error(`Too many redirects (> ${MAX_REDIRECT_HOPS})`);
+    }
+    if (
+      res.status === 303 ||
+      ((res.status === 301 || res.status === 302) && method !== 'GET' && method !== 'HEAD')
+    ) {
+      method = 'GET';
+      body = null;
+    }
+    if (current.origin !== next.origin) {
+      if (method !== 'GET' && method !== 'HEAD') {
+        cancelBody(res);
+        throw new Error('Cross-origin redirect with unsafe method is not allowed');
+      }
+      includeOriginalHeaders = false;
+    }
+    cancelBody(res);
+    current = next;
+  }
+}
+
 async function attemptHttpCheck(monitor) {
   const started = Date.now();
   const timeoutMs = Number.isFinite(monitor.timeout_ms) ? monitor.timeout_ms : 10000;
@@ -233,24 +425,8 @@ async function attemptHttpCheck(monitor) {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const headers = new Headers(monitor.http_headers || undefined);
-    if (!headers.has('user-agent')) {
-      headers.set('user-agent', USER_AGENT);
-    }
-
-    const init = {
-      method: typeof monitor.http_method === 'string' ? monitor.http_method : 'GET',
-      headers,
-      redirect: monitor.follow_redirects === false ? 'manual' : 'follow',
-      cache: 'no-store',
-      signal: controller.signal,
-    };
-    if (monitor.http_body !== null && monitor.http_body !== undefined) {
-      init.body = monitor.http_body;
-    }
-
-    const res = await fetch(monitor.target, init);
-    const latencyMs = Date.now() - started;
+    const { res, dnsGuardMs } = await performHttpRequest(monitor, controller.signal);
+    const latencyMs = Math.max(0, Date.now() - started - dnsGuardMs);
     const statusEval = evaluateStatus(
       res.status,
       monitor.expected_status,
@@ -297,8 +473,8 @@ async function attemptHttpCheck(monitor) {
     };
   } catch (err) {
     return {
-      status: 'down',
-      latency_ms: Date.now() - started,
+      status: err instanceof DnsSafetyError ? 'unknown' : 'down',
+      latency_ms: err instanceof DnsSafetyError ? null : Date.now() - started,
       http_status: null,
       error: isTimeoutError(err) ? `Timeout after ${timeoutMs}ms` : toErrorMessage(err),
     };
@@ -352,19 +528,26 @@ async function mapWithConcurrency(items, concurrency, fn) {
   return results;
 }
 
-/**
- * Rotates through the monitor list when it exceeds one invocation's budget, so a large
- * account does not exceed the edge function duration limit.
- */
+/** Select one batch per minute and respect each monitor's configured interval. */
 function selectSlice(monitors, maxPerRun, nowMs) {
-  if (monitors.length <= maxPerRun) {
-    return { monitors, index: 0, total: 1 };
-  }
+  const total = Math.max(1, Math.ceil(monitors.length / maxPerRun));
+  const slot = Math.floor(nowMs / (SCHEDULE_SLOT_SECONDS * 1000));
+  const index = slot % total;
+  const round = Math.floor(slot / total);
+  const candidates = monitors.slice(index * maxPerRun, (index + 1) * maxPerRun);
 
-  const total = Math.ceil(monitors.length / maxPerRun);
-  const index = Math.floor(nowMs / (DEFAULT_SLICE_SECONDS * 1000)) % total;
   return {
-    monitors: monitors.slice(index * maxPerRun, (index + 1) * maxPerRun),
+    monitors: candidates.filter((monitor) => {
+      const intervalSec = Number.isFinite(monitor.interval_sec)
+        ? Math.max(SCHEDULE_SLOT_SECONDS, monitor.interval_sec)
+        : SCHEDULE_SLOT_SECONDS;
+      const roundsBetweenChecks = Math.max(
+        1,
+        Math.ceil(intervalSec / (SCHEDULE_SLOT_SECONDS * total)),
+      );
+      const phase = Number.isSafeInteger(monitor.id) ? monitor.id % roundsBetweenChecks : 0;
+      return round % roundsBetweenChecks === phase;
+    }),
     index,
     total,
   };
@@ -385,17 +568,23 @@ export default async function onRequest(context) {
   }
 
   if (request.method !== 'POST') {
-    return new Response(JSON.stringify({ error: { code: 'METHOD_NOT_ALLOWED', message: 'Use POST' } }), {
-      status: 405,
-      headers: { 'content-type': 'application/json; charset=utf-8', allow: 'POST' },
-    });
+    return new Response(
+      JSON.stringify({ error: { code: 'METHOD_NOT_ALLOWED', message: 'Use POST' } }),
+      {
+        status: 405,
+        headers: { 'content-type': 'application/json; charset=utf-8', allow: 'POST' },
+      },
+    );
   }
 
   const triggerSecret = readEnv(context, 'UPTIMER_PROBE_TRIGGER_SECRET');
   if (!triggerSecret) {
-    return jsonResponse({
-      error: { code: 'NOT_CONFIGURED', message: 'UPTIMER_PROBE_TRIGGER_SECRET is required' },
-    }, 500);
+    return jsonResponse(
+      {
+        error: { code: 'NOT_CONFIGURED', message: 'UPTIMER_PROBE_TRIGGER_SECRET is required' },
+      },
+      500,
+    );
   }
   const provided = request.headers.get('x-uptimer-trigger') || '';
   if (provided !== triggerSecret) {
@@ -427,6 +616,7 @@ export default async function onRequest(context) {
     const configRes = await fetch(`${apiBaseUrl}/api/v1/probe/config`, {
       headers: { authorization: `Bearer ${probeToken}` },
       cache: 'no-store',
+      redirect: 'error',
     });
     if (!configRes.ok) {
       return jsonResponse(
@@ -492,6 +682,7 @@ export default async function onRequest(context) {
       },
       body: JSON.stringify(payload),
       cache: 'no-store',
+      redirect: 'error',
     });
     ingestStatus = ingestRes.status;
     ingestBody = await ingestRes.json().catch(() => null);

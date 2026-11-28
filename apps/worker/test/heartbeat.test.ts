@@ -4,6 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/monitor/http', () => ({ runHttpCheck: vi.fn() }));
 vi.mock('../src/monitor/tcp', () => ({ runTcpCheck: vi.fn() }));
+vi.mock('../src/monitor/dns-guard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/monitor/dns-guard')>()),
+  assertPublicDnsHostname: vi.fn(async () => undefined),
+}));
 vi.mock('../src/snapshots', () => ({
   refreshPublicHomepageSnapshotIfNeeded: vi.fn().mockResolvedValue(false),
 }));
@@ -30,7 +34,9 @@ function createApp() {
 
   const env = { DB: sqliteD1(database), ADMIN_TOKEN: 'test-admin' } as unknown as Env;
   const pending: Promise<unknown>[] = [];
-  const waitUntil = (promise: Promise<unknown>) => { pending.push(promise); };
+  const waitUntil = (promise: Promise<unknown>) => {
+    pending.push(promise);
+  };
   const flushSideEffects = async () => {
     for (let count = 0; count < 10 && pending.length; count++) {
       await Promise.allSettled(pending.splice(0));
@@ -152,27 +158,45 @@ describe('heartbeat monitors', () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     try {
       const created = await adminRequest('/api/v1/admin/monitors', 'POST', {
-        name: 'Backup recovery', type: 'heartbeat', interval_sec: 300,
+        name: 'Backup recovery',
+        type: 'heartbeat',
+        interval_sec: 300,
       });
       const { monitor } = (await created.json()) as HeartbeatPayload;
       const now = Math.floor(Date.now() / 1000);
-      database.prepare(
-        "INSERT INTO monitor_state (monitor_id, status, last_checked_at, last_changed_at) VALUES (?, 'down', ?, ?)",
-      ).run(monitor.id, now - 360, now - 360);
-      database.prepare(
-        "INSERT INTO notification_channels (name, type, config_json) VALUES (?, 'webhook', ?)",
-      ).run('Ops', JSON.stringify({ preset: 'custom', url: 'https://hooks.example.org/ops', method: 'POST', payload_type: 'json' }));
-      database.prepare(
-        "INSERT INTO outages (monitor_id, started_at, initial_error) VALUES (?, ?, 'No heartbeat')",
-      ).run(monitor.id, now - 360);
+      database
+        .prepare(
+          "INSERT INTO monitor_state (monitor_id, status, last_checked_at, last_changed_at) VALUES (?, 'down', ?, ?)",
+        )
+        .run(monitor.id, now - 360, now - 360);
+      database
+        .prepare(
+          "INSERT INTO notification_channels (name, type, config_json) VALUES (?, 'webhook', ?)",
+        )
+        .run(
+          'Ops',
+          JSON.stringify({
+            preset: 'custom',
+            url: 'https://hooks.example.org/ops',
+            method: 'POST',
+            payload_type: 'json',
+          }),
+        );
+      database
+        .prepare(
+          "INSERT INTO outages (monitor_id, started_at, initial_error) VALUES (?, ?, 'No heartbeat')",
+        )
+        .run(monitor.id, now - 360);
 
       const result = await publicRequest(`/api/v1/heartbeat/${monitor.heartbeat_token}`, 'POST');
       expect(result.status).toBe(202);
       await flushSideEffects();
 
-      const delivery = database.prepare(
-        "SELECT event_type, status FROM notification_deliveries WHERE event_type = 'monitor.up'",
-      ).get() as { event_type: string; status: string } | undefined;
+      const delivery = database
+        .prepare(
+          "SELECT event_type, status FROM notification_deliveries WHERE event_type = 'monitor.up'",
+        )
+        .get() as { event_type: string; status: string } | undefined;
       expect(delivery).toMatchObject({ event_type: 'monitor.up', status: 'success' });
       expect(fetchMock).toHaveBeenCalled();
     } finally {
@@ -197,7 +221,9 @@ describe('heartbeat monitors', () => {
         "INSERT INTO monitor_state (monitor_id, status, last_checked_at, last_changed_at, consecutive_failures, consecutive_successes) VALUES (?, 'up', ?, ?, 0, 5)",
       )
       .run(monitor.id, now - 4000, now - 4000);
-    database.prepare('UPDATE monitors SET last_heartbeat_at = ? WHERE id = ?').run(now - 4000, monitor.id);
+    database
+      .prepare('UPDATE monitors SET last_heartbeat_at = ? WHERE id = ?')
+      .run(now - 4000, monitor.id);
 
     // Heartbeats ignore consecutive-count thresholds: the grace window already covers lateness.
     await runExclusivePersistedMonitorBatch({
@@ -212,9 +238,7 @@ describe('heartbeat monitors', () => {
     expect(vi.mocked(runHttpCheck)).not.toHaveBeenCalled();
     expect(vi.mocked(runTcpCheck)).not.toHaveBeenCalled();
 
-    const recovered = await publicRequest(
-      `/api/v1/heartbeat/${monitor.heartbeat_token}`, 'POST',
-    );
+    const recovered = await publicRequest(`/api/v1/heartbeat/${monitor.heartbeat_token}`, 'POST');
     expect(recovered.status).toBe(202);
     expect(readState(database, monitor.id)?.status).toBe('up');
   });
@@ -239,7 +263,9 @@ describe('heartbeat monitors', () => {
         "INSERT INTO monitor_state (monitor_id, status, last_checked_at, last_changed_at, consecutive_failures, consecutive_successes) VALUES (?, 'up', ?, ?, 0, 1)",
       )
       .run(monitor.id, now - 400, now - 400);
-    database.prepare('UPDATE monitors SET last_heartbeat_at = ? WHERE id = ?').run(now - 400, monitor.id);
+    database
+      .prepare('UPDATE monitors SET last_heartbeat_at = ? WHERE id = ?')
+      .run(now - 400, monitor.id);
 
     // 400s of silence is inside 300s + 120s of grace.
     await runExclusivePersistedMonitorBatch({
@@ -253,7 +279,9 @@ describe('heartbeat monitors', () => {
     database
       .prepare('UPDATE monitor_state SET last_checked_at = ? WHERE monitor_id = ?')
       .run(now - 500, monitor.id);
-    database.prepare('UPDATE monitors SET last_heartbeat_at = ? WHERE id = ?').run(now - 500, monitor.id);
+    database
+      .prepare('UPDATE monitors SET last_heartbeat_at = ? WHERE id = ?')
+      .run(now - 500, monitor.id);
 
     await runExclusivePersistedMonitorBatch({
       db: sqliteD1(database),
@@ -281,11 +309,15 @@ describe('heartbeat monitors', () => {
       stateMachineConfig: { failuresToDownFromUp: 1, successesToUpFromDown: 1 },
     });
     expect(readState(database, monitor.id)?.status).toBe('unknown');
-    expect(database.prepare('SELECT COUNT(*) AS n FROM outages WHERE monitor_id=?').get(monitor.id)).toMatchObject({n: 0});
+    expect(
+      database.prepare('SELECT COUNT(*) AS n FROM outages WHERE monitor_id=?').get(monitor.id),
+    ).toMatchObject({ n: 0 });
 
     const response = await publicRequest(`/api/v1/heartbeat/${monitor.heartbeat_token}`);
     expect(response.status, await response.clone().text()).toBe(202);
-    const started = database.prepare('SELECT last_heartbeat_at FROM monitors WHERE id=?').get(monitor.id) as { last_heartbeat_at: number };
+    const started = database
+      .prepare('SELECT last_heartbeat_at FROM monitors WHERE id=?')
+      .get(monitor.id) as { last_heartbeat_at: number };
     expect(started.last_heartbeat_at).toBeGreaterThan(0);
     await runExclusivePersistedMonitorBatch({
       db: sqliteD1(database),
@@ -301,25 +333,33 @@ describe('heartbeat monitors', () => {
       stateMachineConfig: { failuresToDownFromUp: 1, successesToUpFromDown: 1 },
     });
     expect(readState(database, monitor.id)?.status).toBe('down');
-    const final = database.prepare('SELECT last_heartbeat_at FROM monitors WHERE id=?').get(monitor.id) as { last_heartbeat_at: number };
+    const final = database
+      .prepare('SELECT last_heartbeat_at FROM monitors WHERE id=?')
+      .get(monitor.id) as { last_heartbeat_at: number };
     expect(final.last_heartbeat_at).toBe(started.last_heartbeat_at);
   });
 
   it('does not resume a paused heartbeat when its job continues to ping', async () => {
     const { database, adminRequest, publicRequest } = createApp();
     const created = await adminRequest('/api/v1/admin/monitors', 'POST', {
-      name: 'Pause safely', type: 'heartbeat', interval_sec: 60,
+      name: 'Pause safely',
+      type: 'heartbeat',
+      interval_sec: 60,
     });
     const { monitor } = (await created.json()) as HeartbeatPayload;
     await publicRequest(`/api/v1/heartbeat/${monitor.heartbeat_token}`);
-    const previous = database.prepare('SELECT last_heartbeat_at FROM monitors WHERE id=?').get(monitor.id) as { last_heartbeat_at: number };
+    const previous = database
+      .prepare('SELECT last_heartbeat_at FROM monitors WHERE id=?')
+      .get(monitor.id) as { last_heartbeat_at: number };
     const paused = await adminRequest(`/api/v1/admin/monitors/${monitor.id}/pause`, 'POST');
     expect(paused.status).toBe(200);
     const ping = await publicRequest(`/api/v1/heartbeat/${monitor.heartbeat_token}`);
     expect(ping.status, await ping.clone().text()).toBe(202);
-    expect((await ping.json()) as {ignored:boolean}).toMatchObject({ignored:true});
+    expect((await ping.json()) as { ignored: boolean }).toMatchObject({ ignored: true });
     expect(readState(database, monitor.id)?.status).toBe('paused');
-    const after = database.prepare('SELECT last_heartbeat_at FROM monitors WHERE id=?').get(monitor.id) as { last_heartbeat_at: number };
+    const after = database
+      .prepare('SELECT last_heartbeat_at FROM monitors WHERE id=?')
+      .get(monitor.id) as { last_heartbeat_at: number };
     expect(after.last_heartbeat_at).toBe(previous.last_heartbeat_at);
   });
 

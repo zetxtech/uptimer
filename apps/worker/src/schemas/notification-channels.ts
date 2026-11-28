@@ -97,11 +97,16 @@ export const createNotificationChannelInputSchema = z
         ? validateTcpTarget(`${config.host}:${config.port}`)
         : config.preset === 'bark'
           ? validateHttpTarget(config.server_url)
-          : null;
+          : config.preset === 'custom'
+            ? validateHttpTarget(config.url)
+            : null;
     if (error)
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['config_json', config.preset === 'bark' ? 'server_url' : 'host'],
+        path: [
+          'config_json',
+          config.preset === 'bark' ? 'server_url' : config.preset === 'custom' ? 'url' : 'host',
+        ],
         message: error,
       });
   });
@@ -129,11 +134,16 @@ export const patchNotificationChannelInputSchema = z
         ? validateTcpTarget(`${config.host}:${config.port}`)
         : config?.preset === 'bark'
           ? validateHttpTarget(config.server_url)
-          : null;
+          : config?.preset === 'custom'
+            ? validateHttpTarget(config.url)
+            : null;
     if (error)
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['config_json', config?.preset === 'bark' ? 'server_url' : 'host'],
+        path: [
+          'config_json',
+          config?.preset === 'bark' ? 'server_url' : config?.preset === 'custom' ? 'url' : 'host',
+        ],
         message: error,
       });
   })

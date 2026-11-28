@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../src/monitor/dns-guard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/monitor/dns-guard')>()),
+  assertPublicDnsHostname: vi.fn(async () => undefined),
+}));
+
 import { runHttpCheck } from '../src/monitor/http';
+import { assertPublicDnsHostname, DnsSafetyError } from '../src/monitor/dns-guard';
 
 const BASE_CONFIG = {
   url: 'https://example.com/health',
@@ -37,6 +43,23 @@ describe('monitor/http', () => {
     expect(outcome.httpStatus).toBeNull();
     expect(outcome.error).toMatch(/protocol/i);
     expect(outcome.attempts).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not fetch the target if DNS resolves to a private address', async () => {
+    vi.mocked(assertPublicDnsHostname).mockRejectedValueOnce(
+      new DnsSafetyError('DNS target resolves to a private or reserved address'),
+    );
+    const fetchMock = vi.fn();
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const outcome = await runHttpCheck(BASE_CONFIG);
+    expect(outcome).toMatchObject({
+      status: 'unknown',
+      latencyMs: null,
+      attempts: 1,
+      error: expect.stringContaining('private or reserved'),
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

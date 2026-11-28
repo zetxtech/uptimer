@@ -197,6 +197,9 @@ describe('scheduler/scheduled regression', () => {
     vi.mocked(acquireLease).mockResolvedValue(true);
     vi.mocked(releaseLease).mockResolvedValue(undefined);
     vi.mocked(renewLease).mockResolvedValue(true);
+    vi.mocked(findOutageAwaitingScreenshot).mockResolvedValue(null);
+    vi.mocked(markScreenshotAttempt).mockResolvedValue(undefined);
+    vi.mocked(captureOutageScreenshot).mockResolvedValue(null);
     vi.mocked(readSettings).mockResolvedValue({
       site_title: 'Uptimer',
       site_description: '',
@@ -253,9 +256,6 @@ describe('scheduler/scheduled regression', () => {
       error: null,
       attempts: 1,
     });
-    vi.mocked(findOutageAwaitingScreenshot).mockResolvedValue(null);
-    vi.mocked(markScreenshotAttempt).mockResolvedValue(undefined);
-    vi.mocked(captureOutageScreenshot).mockResolvedValue(null);
     vi.mocked(runTcpCheck).mockResolvedValue({
       status: 'up',
       latencyMs: 12,
@@ -2129,54 +2129,6 @@ describe('scheduler/scheduled regression', () => {
     }
   });
 
-  it('captures a pending outage screenshot when Browser Rendering is configured', async () => {
-    const env = createEnv({
-      dueRows: [
-        {
-          id: 314,
-          name: 'Screenshot target',
-          type: 'http',
-          target: 'https://example.com/health',
-          interval_sec: 60,
-          timeout_ms: 5000,
-          http_method: 'GET',
-          http_headers_json: null,
-          http_body: null,
-          expected_status_json: null,
-          forbidden_status_json: null,
-          response_keyword: null,
-          response_keyword_mode: null,
-          response_forbidden_keyword: null,
-          response_forbidden_keyword_mode: null,
-          state_status: 'up',
-          last_changed_at: 1700000000,
-          consecutive_failures: 0,
-          consecutive_successes: 3,
-        },
-      ],
-    });
-    Object.assign(env, { BROWSER: {} });
-    const pending = { outageId: 98, target: 'https://example.com/health' };
-    vi.mocked(findOutageAwaitingScreenshot).mockResolvedValue(pending);
-    vi.mocked(captureOutageScreenshot).mockResolvedValue({
-      outageId: pending.outageId,
-      contentType: 'image/jpeg',
-      width: 1280,
-      height: 800,
-      bytes: new Uint8Array([1]),
-      capturedAt: Math.floor(Date.now() / 1000),
-    });
-    const waitUntil = vi.fn();
-
-    await runScheduledTick(env, { waitUntil } as unknown as ExecutionContext);
-    expect(waitUntil).toHaveBeenCalledTimes(2);
-    await Promise.all(waitUntil.mock.calls.map(([promise]) => promise as Promise<unknown>));
-
-    expect(findOutageAwaitingScreenshot).toHaveBeenCalledWith(env);
-    expect(markScreenshotAttempt).toHaveBeenCalledWith(env, pending.outageId);
-    expect(captureOutageScreenshot).toHaveBeenCalledWith(env, pending);
-  });
-
   it('processes due HTTP monitors and writes check/state rows', async () => {
     const runSql: string[] = [];
     const runArgs: unknown[][] = [];
@@ -2260,6 +2212,53 @@ describe('scheduler/scheduled regression', () => {
     expect(waitUntil).toHaveBeenCalledTimes(1);
     await Promise.all(waitUntil.mock.calls.map((call) => call[0] as Promise<unknown>));
     expect(refreshPublicHomepageSnapshotIfNeeded).toHaveBeenCalledTimes(1);
+  });
+
+  it('captures a pending outage screenshot when Browser Rendering is configured', async () => {
+    const env = createEnv({
+      dueRows: [
+        {
+          id: 201,
+          name: 'Screen capture target',
+          type: 'http',
+          target: 'https://example.com/health',
+          interval_sec: 60,
+          timeout_ms: 5000,
+          http_method: 'GET',
+          http_headers_json: null,
+          http_body: null,
+          expected_status_json: null,
+          forbidden_status_json: null,
+          response_keyword: null,
+          response_keyword_mode: null,
+          response_forbidden_keyword: null,
+          response_forbidden_keyword_mode: null,
+          state_status: 'up',
+          state_last_error: null,
+          last_checked_at: 1_700_000_000,
+          last_changed_at: 1_700_000_000,
+          consecutive_failures: 0,
+          consecutive_successes: 1,
+        },
+      ],
+    });
+    env.BROWSER = {};
+    vi.mocked(findOutageAwaitingScreenshot).mockResolvedValue({
+      outageId: 42,
+      target: 'https://example.com/health',
+    });
+    const waitUntil = vi.fn();
+
+    await runScheduledTick(env, { waitUntil } as unknown as ExecutionContext);
+    await Promise.all(waitUntil.mock.calls.map((call) => call[0] as Promise<unknown>));
+
+    expect(waitUntil).toHaveBeenCalledTimes(2);
+    expect(findOutageAwaitingScreenshot).toHaveBeenCalledWith(env);
+    expect(markScreenshotAttempt).toHaveBeenCalledWith(env, 42);
+    expect(captureOutageScreenshot).toHaveBeenCalledWith(env, {
+      outageId: 42,
+      target: 'https://example.com/health',
+    });
   });
 
   it('passes explicit response assertion modes through scheduled HTTP checks', async () => {

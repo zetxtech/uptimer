@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+vi.mock('../src/monitor/dns-guard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/monitor/dns-guard')>()),
+  assertPublicDnsHostname: vi.fn(async () => undefined),
+}));
 
 const smtp = vi.hoisted(() => ({ send: vi.fn(), close: vi.fn(), connect: vi.fn() }));
 vi.mock('worker-mailer', () => ({
@@ -93,6 +97,29 @@ describe('notification provider configuration', () => {
         },
       }).success,
     ).toBe(false);
+  });
+
+  it('blocks loopback and private destinations in custom webhook configurations', () => {
+    for (const url of [
+      'http://localhost/hook',
+      'https://127.0.0.1/hook',
+      'http://10.4.0.1/alert',
+      'http://[::1]/alert',
+    ]) {
+      const config = { preset: 'custom', url, method: 'POST', payload_type: 'json' };
+      expect(
+        createNotificationChannelInputSchema.safeParse({
+          name: 'Blocked hook',
+          config_json: config,
+        }).success,
+      ).toBe(false);
+    }
+    expect(
+      createNotificationChannelInputSchema.safeParse({
+        name: 'Public hook',
+        config_json: { preset: 'custom', url: 'https://hooks.example.com/alert' },
+      }).success,
+    ).toBe(true);
   });
 
   it('sends the Bark device key in the body rather than the URL', async () => {

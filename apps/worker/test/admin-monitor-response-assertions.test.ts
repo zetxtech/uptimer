@@ -7,6 +7,10 @@ vi.mock('../src/snapshots', () => ({
 vi.mock('../src/monitor/tcp', () => ({
   runTcpCheck: vi.fn(),
 }));
+vi.mock('../src/monitor/dns-guard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/monitor/dns-guard')>()),
+  assertPublicDnsHostname: vi.fn(async () => undefined),
+}));
 
 import type { Env } from '../src/env';
 import { handleError, handleNotFound } from '../src/middleware/errors';

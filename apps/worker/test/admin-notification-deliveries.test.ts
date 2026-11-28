@@ -2,10 +2,15 @@ import { Hono } from 'hono';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/monitor/tcp', () => ({ runTcpCheck: vi.fn() }));
+vi.mock('../src/monitor/dns-guard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/monitor/dns-guard')>()),
+  assertPublicDnsHostname: vi.fn(async () => undefined),
+}));
 
 import type { Env } from '../src/env';
 import { handleError } from '../src/middleware/errors';
 import { adminRoutes } from '../src/routes/admin';
+import { assertPublicDnsHostname, DnsSafetyError } from '../src/monitor/dns-guard';
 import { DatabaseSync, sqliteD1 } from './helpers/sqlite-d1';
 
 function createApp() {
@@ -129,6 +134,88 @@ describe('admin notification deliveries', () => {
       expect(row.http_status).toBe(200);
       expect(row.error).toBeNull();
       expect(row.attempts).toBe(2);
+    } finally {
+      database.close();
+    }
+  });
+
+  it('blocks unsafe stored webhook URLs before sending a retry', async () => {
+    const fetchMock = vi.fn(async () => new Response('ok', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { database, request } = createApp();
+    try {
+      database.prepare('UPDATE notification_channels SET config_json = ? WHERE id = 10').run(
+        JSON.stringify({
+          preset: 'custom',
+          url: 'http://127.0.0.1/internal',
+          method: 'POST',
+          payload_type: 'json',
+        }),
+      );
+      const res = await request('/api/v1/admin/notification-deliveries/1/retry', 'POST');
+      expect(res.status).toBe(200);
+      expect(fetchMock).not.toHaveBeenCalled();
+      const result = database
+        .prepare('SELECT status, error FROM notification_deliveries WHERE id = 1')
+        .get() as { status: string; error: string };
+      expect(result.status).toBe('failed');
+      expect(result.error).toContain('not allowed');
+    } finally {
+      database.close();
+    }
+  });
+
+  it('blocks a public-looking webhook URL whose DNS answers are private', async () => {
+    vi.mocked(assertPublicDnsHostname).mockRejectedValueOnce(
+      new DnsSafetyError('DNS target resolves to a private or reserved address'),
+    );
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const { database, request } = createApp();
+    try {
+      const response = await request('/api/v1/admin/notification-deliveries/1/retry', 'POST');
+      expect(response.status).toBe(200);
+      expect(fetchMock).not.toHaveBeenCalled();
+      const result = database
+        .prepare('SELECT status, error FROM notification_deliveries WHERE id = 1')
+        .get() as { status: string; error: string };
+      expect(result.status).toBe('failed');
+      expect(result.error).toContain('private or reserved');
+    } finally {
+      database.close();
+    }
+  });
+
+  it('prevents custom webhook credentials from following redirects', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 302,
+          headers: { Location: 'https://other.example.com/collect' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { database, request } = createApp();
+    try {
+      database.prepare('UPDATE notification_channels SET config_json = ? WHERE id = 10').run(
+        JSON.stringify({
+          preset: 'custom',
+          url: 'https://hooks.example.test/ops',
+          method: 'POST',
+          payload_type: 'json',
+          headers: { 'X-API-Key': 'sensitive-token' },
+        }),
+      );
+      const res = await request('/api/v1/admin/notification-deliveries/1/retry', 'POST');
+      expect(res.status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
+      expect(init.redirect).toBe('error');
+      const result = database
+        .prepare('SELECT status, error FROM notification_deliveries WHERE id = 1')
+        .get() as { status: string; error: string };
+      expect(result.status).toBe('failed');
+      expect(result.error).toContain('HTTP 302');
     } finally {
       database.close();
     }

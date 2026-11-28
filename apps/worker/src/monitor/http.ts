@@ -7,6 +7,7 @@ import {
   type PreparedHttpResponseAssertion,
 } from './http-assertions';
 import { validateHttpTarget } from './targets';
+import { assertPublicDnsHostname, DnsSafetyError } from './dns-guard';
 import type { CheckOutcome } from './types';
 
 export type HttpCheckConfig = {
@@ -194,7 +195,12 @@ async function resolveHostIpsWithTiming(
   };
 }
 
-type PerformedRequest = { res: Response; effectiveUrl: string; redirectCount: number };
+type PerformedRequest = {
+  res: Response;
+  effectiveUrl: string;
+  redirectCount: number;
+  dnsGuardMs: number;
+};
 
 /** Set-Cookie values of a response; falls back to a best-effort split when getSetCookie is absent. */
 function readSetCookieHeaders(res: Response): string[] {
@@ -208,7 +214,7 @@ function readSetCookieHeaders(res: Response): string[] {
   return single.split(/,(?=\s*[^;,=\s]+=)/);
 }
 
-type ParsedCookie = { name: string; value: string; removed: boolean };
+type ParsedCookie = { name: string; value: string; removed: boolean; secure: boolean };
 
 function parseSetCookie(raw: string): ParsedCookie | null {
   const [pair, ...attributes] = raw.split(';');
@@ -221,7 +227,9 @@ function parseSetCookie(raw: string): ParsedCookie | null {
   if (name.length === 0) return null;
 
   let removed = false;
+  let secure = false;
   for (const attribute of attributes) {
+    if (attribute.trim().toLowerCase() === 'secure') secure = true;
     const [key, ...rest] = attribute.split('=');
     const normalized = key?.trim().toLowerCase();
     const attributeValue = rest.join('=').trim();
@@ -235,7 +243,7 @@ function parseSetCookie(raw: string): ParsedCookie | null {
     }
   }
 
-  return { name, value, removed };
+  return { name, value, removed, secure };
 }
 
 function toHttpInit(
@@ -262,25 +270,30 @@ function toHttpInit(
 
 /** Resolve every redirect explicitly so each destination and its credentials are independently checked. */
 async function performRequest(config: HttpCheckConfig): Promise<PerformedRequest> {
-  const jar = new Map<string, { value: string; host: string }>();
+  const jar = new Map<string, { name: string; value: string; origin: string }>();
   let currentUrl = config.url;
   let method = config.method;
   let body = config.body;
   let hops = 0;
   let includeOriginalHeaders = true;
   const started = performance.now();
+  let dnsGuardMs = 0;
 
   for (;;) {
-    const host = new URL(currentUrl).hostname;
+    const current = new URL(currentUrl);
+    const host = current.hostname;
     const cookieHeader =
       config.keepCookies && jar.size > 0
         ? [...jar.entries()]
-            .filter(([, cookie]) => cookie.host === host)
-            .map(([name, cookie]) => `${name}=${cookie.value}`)
+            .filter(([, cookie]) => cookie.origin === current.origin)
+            .map(([, cookie]) => `${cookie.name}=${cookie.value}`)
             .join('; ')
         : null;
 
-    const remainingMs = Math.ceil(config.timeoutMs - (performance.now() - started));
+    const dnsStarted = performance.now();
+    await assertPublicDnsHostname(host, config.timeoutMs);
+    dnsGuardMs += performance.now() - dnsStarted;
+    const remainingMs = Math.ceil(config.timeoutMs - (performance.now() - started - dnsGuardMs));
     if (remainingMs <= 0) {
       throw new DOMException('Request timed out', 'AbortError');
     }
@@ -291,14 +304,17 @@ async function performRequest(config: HttpCheckConfig): Promise<PerformedRequest
       for (const raw of readSetCookieHeaders(res)) {
         const cookie = parseSetCookie(raw);
         if (!cookie) continue;
-        if (cookie.removed) jar.delete(cookie.name);
-        else jar.set(cookie.name, { value: cookie.value, host });
+        const key = `${current.origin}:${cookie.name}`;
+        if (cookie.removed) jar.delete(key);
+        else if (!cookie.secure || current.protocol === 'https:') {
+          jar.set(key, { name: cookie.name, value: cookie.value, origin: current.origin });
+        }
       }
     }
 
     const location = res.headers.get('location');
     if (!config.followRedirects || res.status < 300 || res.status >= 400 || !location) {
-      return { res, effectiveUrl: currentUrl, redirectCount: hops };
+      return { res, effectiveUrl: currentUrl, redirectCount: hops, dnsGuardMs };
     }
 
     let nextUrl: URL;
@@ -333,7 +349,9 @@ async function performRequest(config: HttpCheckConfig): Promise<PerformedRequest
       // to another origin, including when it redirects back to the original origin.
       if (method !== 'GET' && method !== 'HEAD') {
         void res.body?.cancel().catch(() => undefined);
-        throw new Error('Cross-origin redirect with a request body or unsafe method is not allowed');
+        throw new Error(
+          'Cross-origin redirect with a request body or unsafe method is not allowed',
+        );
       }
       includeOriginalHeaders = false;
     }
@@ -353,7 +371,7 @@ async function attemptHttpCheck(
     const performed = await performRequest(config);
     const res = performed.res;
 
-    const ttfbMs = Math.round(performance.now() - started);
+    const ttfbMs = Math.round(performance.now() - started - performed.dnsGuardMs);
     const latencyMs = ttfbMs;
     const httpStatus = res.status;
     const responseHeaders = captureResponseHeaders(res);
@@ -408,7 +426,10 @@ async function attemptHttpCheck(
     }
 
     const { text, truncated } = await readTextUpTo(res.body, MAX_ASSERTION_BODY_BYTES);
-    const readMs = Math.round(performance.now() - started) - ttfbMs;
+    const readMs = Math.max(
+      0,
+      Math.round(performance.now() - started - performed.dnsGuardMs) - ttfbMs,
+    );
     const assertionResult = evaluateHttpResponseAssertions({
       assertions,
       text,
@@ -432,6 +453,14 @@ async function attemptHttpCheck(
     };
   } catch (err) {
     const latencyMs = Math.round(performance.now() - started);
+    if (err instanceof DnsSafetyError) {
+      return {
+        status: 'unknown',
+        latencyMs: null,
+        httpStatus: null,
+        error: err.message,
+      };
+    }
     if (isAbortError(err)) {
       return {
         status: 'down',

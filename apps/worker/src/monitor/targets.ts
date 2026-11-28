@@ -164,6 +164,21 @@ function isBlockedIpLiteral(host: string): boolean {
   return isBlockedIpv4Int(ipv4ToInt(normalized));
 }
 
+export function isPublicResolvedIp(address: string): boolean {
+  const normalized = normalizeLiteralHost(address.trim());
+  if (isIpv4Literal(normalized)) return !isBlockedIpLiteral(normalized);
+  if (!normalized.includes(':')) return false;
+  const canonical = normalizeHostForValidation(normalized);
+  return canonical !== null && ipv6ToInt(canonical) !== null && !isBlockedIpLiteral(canonical);
+}
+
+function isLocalHostname(hostname: string): boolean {
+  const normalized = normalizeLiteralHost(hostname).toLowerCase().replace(/\.$/, '');
+  return (
+    normalized === 'localhost' || normalized.endsWith('.localhost') || normalized.endsWith('.local')
+  );
+}
+
 function normalizeHostForValidation(host: string): string | null {
   const trimmed = normalizeLiteralHost(host.trim());
   if (!trimmed) return trimmed;
@@ -196,10 +211,11 @@ export function validateHttpTarget(target: string): string | null {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     return 'target protocol must be http or https';
   }
+  if (url.username || url.password) return 'target URL must not contain credentials';
 
   const hostname = url.hostname;
   if (!hostname) return 'target must include a hostname';
-  if (hostname.toLowerCase() === 'localhost') return 'target hostname is not allowed';
+  if (isLocalHostname(hostname)) return 'target hostname is not allowed';
   if (isBlockedIpLiteral(hostname)) return 'target hostname is not allowed';
 
   const port = url.port ? Number(url.port) : url.protocol === 'http:' ? 80 : 443;
@@ -241,7 +257,7 @@ export function validateTcpTarget(target: string): string | null {
   const host = normalizeHostForValidation(parsed.host);
   if (host === null) return 'target host is not allowed';
   if (host.length === 0) return 'target host is required';
-  if (host.toLowerCase() === 'localhost') return 'target host is not allowed';
+  if (isLocalHostname(host)) return 'target host is not allowed';
   if (isBlockedIpLiteral(host)) return 'target host is not allowed';
 
   if (!isAllowedPort(parsed.port)) return 'target port is not allowed';

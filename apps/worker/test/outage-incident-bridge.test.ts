@@ -1,6 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { DatabaseSync } from './helpers/sqlite-d1';
+import { Hono } from 'hono';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../src/monitor/tcp', () => ({ runTcpCheck: vi.fn() }));
+
+import type { Env } from '../src/env';
+import { handleError } from '../src/middleware/errors';
+import { adminRoutes } from '../src/routes/admin';
+import { DatabaseSync, sqliteD1 } from './helpers/sqlite-d1';
 
 type TestDatabase = InstanceType<typeof DatabaseSync>;
 
@@ -74,6 +81,48 @@ describe('outage to incident lifecycle', () => {
       const count = db.prepare('SELECT COUNT(*) AS count FROM incidents WHERE outage_id = ?')
         .get(outageId) as { count: number };
       expect(count.count).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  it('protects linked outage incidents from independent resolution and deletion', async () => {
+    const db = createDatabase(true);
+    try {
+      db.prepare("INSERT INTO monitors (name, type, target) VALUES ('App', 'http', 'https://example.com')").run();
+      const outageId = Number(db.prepare(
+        "INSERT INTO outages (monitor_id, started_at, initial_error) VALUES (1, 1700000000, 'Down')",
+      ).run().lastInsertRowid);
+      const incident = readIncident(db, outageId);
+      expect(incident).toBeDefined();
+
+      db.prepare("INSERT INTO incidents (title, status, impact, started_at) VALUES ('Manual', 'investigating', 'minor', 1700000000)").run();
+      const manual = db.prepare("SELECT id FROM incidents WHERE title = 'Manual'").get() as { id: number };
+      db.prepare('UPDATE incidents SET similar_group_id = ? WHERE id IN (?, ?)')
+        .run(incident!.id, incident!.id, manual.id);
+
+      const env = { DB: sqliteD1(db), ADMIN_TOKEN: 'test-admin' } as Env;
+      const app = new Hono<{ Bindings: Env }>();
+      app.onError(handleError);
+      app.route('/api/v1/admin', adminRoutes);
+      const request = (path: string, method: string, body?: unknown) => app.fetch(
+        new Request(`https://status.example.com/api/v1/admin${path}`, {
+          method,
+          headers: { Authorization: 'Bearer test-admin', 'Content-Type': 'application/json' },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        }),
+        env,
+        { waitUntil: () => undefined } as unknown as ExecutionContext,
+      );
+
+      const resolve = await request(`/incidents/${incident!.id}/resolve`, 'PATCH', {});
+      expect(resolve.status).toBe(409);
+      const deleted = await request(`/incidents/${incident!.id}`, 'DELETE');
+      expect(deleted.status).toBe(409);
+      const groupDeleted = await request(`/incidents/similar-groups/${incident!.id}`, 'DELETE');
+      expect(groupDeleted.status).toBe(409);
+      expect(readIncident(db, outageId)).toMatchObject({ status: 'investigating' });
+      expect(db.prepare('SELECT id FROM incidents WHERE id = ?').get(manual.id)).toBeDefined();
     } finally {
       db.close();
     }

@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('../src/monitor/dns-guard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/monitor/dns-guard')>()),
+  assertPublicDnsHostname: vi.fn(async () => undefined),
+}));
+
 import { runHttpCheck } from '../src/monitor/http';
 
 const BASE_CONFIG = {
@@ -58,7 +63,7 @@ describe('monitor/http cookie handling', () => {
     expect(outcome.detail?.redirectCount).toBe(1);
   });
 
-  it('drops cookies cleared by the server and never sends them to another host', async () => {
+  it('isolates cookies and deletion across different hosts', async () => {
     const seen: Array<{ url: string; cookie: string | null }> = [];
     globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
       seen.push({ url, cookie: new Headers(init?.headers).get('cookie') });
@@ -83,7 +88,60 @@ describe('monitor/http cookie handling', () => {
     expect(outcome.status).toBe('up');
     // The cookie belongs to example.com, so the cross-host hop must not receive it.
     expect(seen[1]?.cookie).toBeNull();
-    // Coming back to example.com after Max-Age=0 must also be clean.
+    // A different host cannot delete the original host's cookie.
+    expect(seen[2]?.cookie).toBe('sid=gone');
+  });
+
+  it('removes a cookie when the originating host expires it', async () => {
+    const seen: Array<string | null> = [];
+    globalThis.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      seen.push(new Headers(init?.headers).get('cookie'));
+      if (seen.length === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: '/expired', 'set-cookie': 'sid=issued' },
+        });
+      }
+      if (seen.length === 2) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: '/final', 'set-cookie': 'sid=; Max-Age=0' },
+        });
+      }
+      return new Response('ok', { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const result = await runHttpCheck(BASE_CONFIG);
+    expect(result.status).toBe('up');
+    expect(seen).toEqual([null, 'sid=issued', null]);
+  });
+
+  it('does not forward host cookies to a different scheme or port', async () => {
+    const seen: Array<{ url: string; cookie: string | null }> = [];
+    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      seen.push({ url, cookie: new Headers(init?.headers).get('cookie') });
+      if (seen.length === 1) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location: 'http://example.com/plain',
+            'set-cookie': 'sid=secure-value; Secure; HttpOnly',
+          },
+        });
+      }
+      if (seen.length === 2) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://example.com:8443/alternate' },
+        });
+      }
+      return new Response('ok', { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const result = await runHttpCheck(BASE_CONFIG);
+    expect(result.status).toBe('up');
+    expect(seen).toHaveLength(3);
+    expect(seen[1]?.cookie).toBeNull();
     expect(seen[2]?.cookie).toBeNull();
   });
 
@@ -138,11 +196,12 @@ describe('monitor/http cookie handling', () => {
   });
 
   it('rejects redirects to local or reserved IP addresses', async () => {
-    const fetchMock = vi.fn(async () =>
-      new Response(null, {
-        status: 302,
-        headers: { location: 'http://127.0.0.1/admin' },
-      }),
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: 'http://127.0.0.1/admin' },
+        }),
     );
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     const outcome = await runHttpCheck(BASE_CONFIG);
@@ -152,11 +211,12 @@ describe('monitor/http cookie handling', () => {
   });
 
   it('rejects preserving a POST body on a cross-origin 307 redirect', async () => {
-    const fetchMock = vi.fn(async () =>
-      new Response(null, {
-        status: 307,
-        headers: { location: 'https://other.example.net/collect' },
-      }),
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 307,
+          headers: { location: 'https://other.example.net/collect' },
+        }),
     );
     globalThis.fetch = fetchMock as unknown as typeof fetch;
     const outcome = await runHttpCheck({ ...BASE_CONFIG, method: 'POST', body: 'sensitive=yes' });

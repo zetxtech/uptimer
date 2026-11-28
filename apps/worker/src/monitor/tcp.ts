@@ -1,6 +1,7 @@
 import { connect } from 'cloudflare:sockets';
 
 import { parseTcpTarget, validateTcpTarget } from './targets';
+import { assertPublicDnsHostname } from './dns-guard';
 import type { CheckOutcome } from './types';
 
 export type TcpCheckConfig = {
@@ -82,6 +83,18 @@ export async function runTcpCheck(config: TcpCheckConfig): Promise<CheckOutcome>
   const targetErr = validateTcpTarget(config.target);
   if (targetErr) {
     return { status: 'unknown', latencyMs: null, httpStatus: null, error: targetErr, attempts: 1 };
+  }
+  try {
+    const target = parseTcpTarget(config.target);
+    if (target) await assertPublicDnsHostname(target.host, config.timeoutMs);
+  } catch (error) {
+    return {
+      status: 'unknown',
+      latencyMs: null,
+      httpStatus: null,
+      error: error instanceof Error ? error.message : String(error),
+      attempts: 1,
+    };
   }
 
   const maxAttempts = 1 + RETRY_DELAYS_MS.length;

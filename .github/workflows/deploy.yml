@@ -72,6 +72,17 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      - name: Validate source before changing remote resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm lint
+          pnpm typecheck
+          pnpm --filter @uptimer/worker test:cron
+          pnpm test
+          npm --prefix probes/edgeone test
+          pnpm --filter @uptimer/web build
+
       # ---------------------------------------------------------------------
       # Configuration model (important for fork sync compatibility / idempotence)
       #

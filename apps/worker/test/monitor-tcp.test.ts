@@ -3,9 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('cloudflare:sockets', () => ({
   connect: vi.fn(),
 }));
+vi.mock('../src/monitor/dns-guard', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/monitor/dns-guard')>()),
+  assertPublicDnsHostname: vi.fn(async () => undefined),
+}));
 
 import { connect } from 'cloudflare:sockets';
 import { runTcpCheck } from '../src/monitor/tcp';
+import { assertPublicDnsHostname, DnsSafetyError } from '../src/monitor/dns-guard';
 
 function createSocket(opened: Promise<unknown>) {
   return {
@@ -28,6 +33,17 @@ describe('monitor/tcp', () => {
     expect(result.error).toMatch(/host:port format/i);
     expect(result.attempts).toBe(1);
     expect(vi.mocked(connect)).not.toHaveBeenCalled();
+  });
+
+  it('does not open a socket for a private DNS response', async () => {
+    vi.mocked(assertPublicDnsHostname).mockRejectedValueOnce(
+      new DnsSafetyError('DNS target resolves to a private or reserved address'),
+    );
+    const outcome = await runTcpCheck({ target: 'rebind.example.com:443', timeoutMs: 500 });
+    expect(outcome.status).toBe('unknown');
+    expect(outcome.attempts).toBe(1);
+    expect(outcome.error).toContain('private or reserved');
+    expect(connect).not.toHaveBeenCalled();
   });
 
   it('reports up when TCP handshake succeeds', async () => {

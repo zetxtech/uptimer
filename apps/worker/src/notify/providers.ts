@@ -1,6 +1,7 @@
 import type { BarkChannelConfig, ResendChannelConfig, SmtpChannelConfig } from '@uptimer/db';
 
 import { validateHttpTarget, validateTcpTarget } from '../monitor/targets';
+import { assertPublicDnsHostname } from '../monitor/dns-guard';
 import type { WebhookDispatchResult } from './webhook';
 
 type ProviderConfig = BarkChannelConfig | ResendChannelConfig | SmtpChannelConfig;
@@ -40,6 +41,11 @@ export async function dispatchProvider(args: {
   if (config.preset === 'smtp') {
     const targetError = validateTcpTarget(`${config.host}:${config.port}`);
     if (targetError) return failure(targetError);
+    try {
+      await assertPublicDnsHostname(config.host);
+    } catch (error) {
+      return failure(error instanceof Error ? error.message : String(error));
+    }
     try {
       const { WorkerMailer, LogLevel } = await import('worker-mailer');
       const mailer = await WorkerMailer.connect({
@@ -81,6 +87,7 @@ export async function dispatchProvider(args: {
       const targetError = validateHttpTarget(config.server_url);
       if (targetError) return failure(targetError);
       const target = new URL(config.server_url);
+      await assertPublicDnsHostname(new URL(config.server_url).hostname);
       target.pathname = `${target.pathname.replace(/\/+$/, '')}/push`;
       url = target.toString();
       headers = { 'Content-Type': 'application/json' };

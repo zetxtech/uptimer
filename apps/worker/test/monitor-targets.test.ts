@@ -11,10 +11,20 @@ describe('validateHttpTarget', () => {
   it('rejects invalid URL and unsupported protocols', () => {
     expect(validateHttpTarget('not-a-url')).toBe('target must be a valid URL');
     expect(validateHttpTarget('ftp://example.com')).toBe('target protocol must be http or https');
+    expect(validateHttpTarget('https://admin:password@example.com/health')).toBe(
+      'target URL must not contain credentials',
+    );
   });
 
   it('rejects blocked hosts and reserved addresses', () => {
     expect(validateHttpTarget('https://localhost/health')).toBe('target hostname is not allowed');
+    expect(validateHttpTarget('https://localhost./health')).toBe('target hostname is not allowed');
+    expect(validateHttpTarget('https://instance.localhost/health')).toBe(
+      'target hostname is not allowed',
+    );
+    expect(validateHttpTarget('https://printer.local/health')).toBe(
+      'target hostname is not allowed',
+    );
     expect(validateHttpTarget('https://10.0.1.2/health')).toBe('target hostname is not allowed');
     expect(validateHttpTarget('https://127.0.0.1/health')).toBe('target hostname is not allowed');
     expect(validateHttpTarget('https://[::1]/health')).toBe('target hostname is not allowed');
@@ -67,6 +77,8 @@ describe('validateTcpTarget', () => {
 
   it('rejects blocked hosts and reserved IP ranges', () => {
     expect(validateTcpTarget('localhost:5432')).toBe('target host is not allowed');
+    expect(validateTcpTarget('localhost.:5432')).toBe('target host is not allowed');
+    expect(validateTcpTarget('service.localhost:80')).toBe('target host is not allowed');
     expect(validateTcpTarget('192.168.1.2:5432')).toBe('target host is not allowed');
     expect(validateTcpTarget('127.0.0.1:80')).toBe('target host is not allowed');
     expect(validateTcpTarget('127.1:80')).toBe('target host is not allowed');
