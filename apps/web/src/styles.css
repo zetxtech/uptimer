@@ -84,19 +84,19 @@
   --color-unknown: #8a91a5;
 
   /* UI colors - Dark mode */
-  --color-bg: #151c28;
-  --color-bg-secondary: #283547;
-  --color-card: #202b3b;
-  --color-card-hover: #2a384c;
-  --color-border: #354359;
-  --color-border-light: #303d50;
-  --color-text-primary: #f0f4fa;
-  --color-text-secondary: #b8c4d5;
-  --color-text-muted: #98a7bc;
-  --color-text-tertiary: #8292a8;
-  --color-input-bg: #192333;
-  --color-input-border: #42516a;
-  --color-table-head: #192333;
+  --color-bg: #1f2433;
+  --color-bg-secondary: #293040;
+  --color-card: #222838;
+  --color-card-hover: #293040;
+  --color-border: #2f3647;
+  --color-border-light: #2f3647;
+  --color-text-primary: #ffffff;
+  --color-text-secondary: #939db8;
+  --color-text-muted: #77829f;
+  --color-text-tertiary: #646e87;
+  --color-input-bg: #222838;
+  --color-input-border: #3b4254;
+  --color-table-head: #222838;
 
   --color-accent: #5b63d3;
   --color-accent-hover: #6873e0;
@@ -113,9 +113,9 @@
   --shadow-card-hover: 0 6px 16px rgba(7, 10, 20, 0.22);
   --shadow-panel: 0 20px 44px -16px rgba(7, 10, 20, 0.62);
   --shadow-inner-top: none;
-  --color-admin-sidebar: #111923;
-  --color-checkbox-border: #53647b;
-  --color-admin-workspace: #151c28;
+  --color-admin-sidebar: #222838;
+  --color-checkbox-border: #4b5468;
+  --color-admin-workspace: #1f2433;
   --shadow-admin-sidebar: 2px 0 6px -4px rgba(0, 0, 0, 0.45);
   --overlay-bg: rgba(11, 14, 24, 0.72);
 }
@@ -3884,6 +3884,22 @@ button,
   border-radius: 50%;
 }
 
+:root.dark:has(.ui-robot-page) {
+  --color-bg: #151c28;
+  --color-bg-secondary: #283547;
+  --color-card: #202b3b;
+  --color-card-hover: #2a384c;
+  --color-border: #354359;
+  --color-border-light: #303d50;
+  --color-text-primary: #f0f4fa;
+  --color-text-secondary: #b8c4d5;
+  --color-text-muted: #98a7bc;
+  --color-text-tertiary: #8292a8;
+  --color-input-bg: #192333;
+  --color-input-border: #42516a;
+  --color-table-head: #192333;
+}
+
 .dark .ui-robot-page {
   background: var(--color-bg);
 }
@@ -3917,11 +3933,7 @@ button,
   box-shadow: inset 0 1px 0 #303d50;
 }
 
-.dark .ui-admin-workspace-topbar {
-  background: var(--color-card);
-}
-
-.dark .ui-modal-panel {
+.dark .ui-robot-page .ui-modal-panel {
   background: #263345;
 }
 
