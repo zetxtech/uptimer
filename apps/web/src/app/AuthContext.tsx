@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 
-import { verifyAdminToken } from '../api/client';
+import { ApiError, verifyAdminToken } from '../api/client';
 import { queryClient } from './queryClient';
 
 const LS_ADMIN_TOKEN_KEY = 'admin_token';
@@ -86,11 +86,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus('authenticated');
         return true;
       })
-      .catch(() => {
-        // Token might have been rotated/invalidated. Clear it to avoid letting the
-        // user into the admin UI with a broken session.
-        logout();
-        return false;
+      .catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 401) {
+          logout();
+          return false;
+        }
+        throw error;
       })
       .finally(() => {
         verifyInFlight.current = null;
@@ -111,7 +112,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         await verifyAdminToken(trimmed);
       } catch (err) {
-        logout();
+        if (err instanceof ApiError && err.status === 401) {
+          logout();
+        } else {
+          setStatus(token ? 'checking' : 'unauthenticated');
+        }
         throw err;
       }
 
@@ -119,7 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setToken(trimmed);
       setStatus('authenticated');
     },
-    [logout],
+    [logout, token],
   );
 
   const value = useMemo<AuthContextValue>(() => {

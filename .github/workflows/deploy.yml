@@ -580,7 +580,7 @@ jobs:
           echo "$output"
           exit "$code"
 
-      - name: Upsert Pages secret for HTML preload (best-effort)
+      - name: Configure Pages API origins
         if: ${{ steps.names.outputs.deploy_mode != 'single_worker' }}
         shell: bash
         run: |
@@ -592,7 +592,13 @@ jobs:
             exit 0
           fi
 
+          trusted_origin="${UPTIMER_API_SENSITIVE_ORIGIN:-$api_origin}"
+          node -e 'const u = new URL(process.argv[1]); if (u.protocol !== "https:" || u.username || u.password || u.search || u.hash) throw new Error("Invalid trusted API origin");' "$trusted_origin"
+
           printf %s "$api_origin" | pnpm -C apps/worker exec wrangler --cwd ../.. pages secret put UPTIMER_API_ORIGIN --project-name "$PAGES_PROJECT"
+          printf %s "$trusted_origin" | pnpm -C apps/worker exec wrangler --cwd ../.. pages secret put UPTIMER_API_SENSITIVE_ORIGIN --project-name "$PAGES_PROJECT"
+        env:
+          UPTIMER_API_SENSITIVE_ORIGIN: ${{ vars.UPTIMER_API_SENSITIVE_ORIGIN }}
 
       - name: Deploy Pages (idempotent)
         if: ${{ steps.names.outputs.deploy_mode != 'single_worker' }}

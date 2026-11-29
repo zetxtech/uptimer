@@ -5,6 +5,7 @@ import { RouterProvider } from 'react-router-dom';
 
 import { AuthProvider } from './app/AuthContext';
 import { I18nProvider } from './app/I18nContext';
+import { PageLoading } from './app/PageLoading';
 import { queryClient } from './app/queryClient';
 import { router } from './app/router';
 import { ThemeProvider } from './app/ThemeContext';
@@ -206,10 +207,7 @@ ReactDOM.createRoot(rootEl).render(
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
             <PreloadCleanup />
-            <RouterProvider
-              router={router}
-              fallbackElement={<div className="min-h-screen bg-surface-2 dark:bg-surface" />}
-            />
+            <RouterProvider router={router} fallbackElement={<PageLoading />} />
           </AuthProvider>
         </QueryClientProvider>
       </ThemeProvider>

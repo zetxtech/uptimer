@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { useI18n } from '../app/I18nContext';
 import { useApplyServerLocaleSetting } from '../app/useApplyServerLocaleSetting';
-import { fetchStatus } from '../api/client';
+import { ApiError, fetchStatus } from '../api/client';
 import { useAuth } from '../app/AuthContext';
 import { ADMIN_PATH } from '../app/adminPaths';
 import { Button, INPUT_CLASS } from '../components/ui';
@@ -47,8 +47,14 @@ export function AdminLogin() {
     try {
       await login(trimmed);
       navigate(from, { replace: true });
-    } catch {
-      setError(t('admin_login.error_invalid_token'));
+    } catch (error) {
+      setError(
+        t(
+          error instanceof ApiError && error.status === 401
+            ? 'admin_login.error_invalid_token'
+            : 'common.loading_failed',
+        ),
+      );
     } finally {
       setIsSubmitting(false);
     }

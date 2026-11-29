@@ -16,6 +16,7 @@ import {
   ADMIN_REPORTING_PATH,
 } from './adminPaths';
 import { ProtectedRoute } from './ProtectedRoute';
+import { PageLoading } from './PageLoading';
 
 const AdminDashboard = lazy(async () => {
   const mod = await import('../pages/AdminDashboard');
@@ -83,7 +84,7 @@ const AdminLogin = lazy(async () => {
 });
 
 function PageFallback() {
-  return <div className="min-h-screen bg-surface-2 dark:bg-surface" />;
+  return <PageLoading />;
 }
 
 export const router = createBrowserRouter([

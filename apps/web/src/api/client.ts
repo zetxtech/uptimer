@@ -390,6 +390,7 @@ export { ApiError };
 export async function verifyAdminToken(token: string): Promise<void> {
   const res = await fetch(`${API_BASE}/admin/auth/verify`, {
     headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(15_000),
   });
   await handleResponse<{ ok: true }>(res);
 }
