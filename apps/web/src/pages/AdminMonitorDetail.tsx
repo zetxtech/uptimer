@@ -17,6 +17,7 @@ import {
   fetchAdminMonitor,
   fetchAdminMonitorAnalytics,
   fetchAdminMonitorOutages,
+  fetchAdminProbeHistory,
   fetchAllAdminMonitors,
   fetchAdminSettings,
   pauseMonitor,
@@ -29,6 +30,7 @@ import { AdminBreadcrumbs, AdminShell } from '../components/AdminShell';
 import { DailyLatencyChart } from '../components/DailyLatencyChart';
 import { DateField } from '../components/DateField';
 import { LatencyChart } from '../components/LatencyChart';
+import { ProbeHistoryChart } from '../components/ProbeHistoryChart';
 import { MonitorForm } from '../components/MonitorForm';
 import { Button, Toast, ToastStack, cn, SELECT_CLASS } from '../components/ui';
 import { incidentStatusLabel, statusLabel } from '../i18n/labels';
@@ -231,11 +233,22 @@ export function AdminMonitorDetail() {
     else if (notFound) document.title = `${siteTitle} · ${t('monitor_detail.not_found')}`;
   }, [monitor, notFound, siteTitle, t]);
 
+  const multiRegion = monitor?.probe_mode === 'multi_region';
   const analyticsQuery = useQuery({
-    queryKey: ['admin-monitor-analytics', monitorId, chartRange, chartRegion],
-    queryFn: () => fetchAdminMonitorAnalytics(monitorId, chartRange, chartRegion || undefined),
-    enabled: !!monitor,
+    queryKey: ['admin-monitor-analytics', monitorId, chartRange],
+    queryFn: () => fetchAdminMonitorAnalytics(monitorId, chartRange),
+    enabled: !!monitor && !multiRegion,
   });
+  const probeHistoryQuery = useQuery({
+    queryKey: ['admin-probe-history', monitorId, chartRange],
+    queryFn: () => fetchAdminProbeHistory(monitorId, chartRange),
+    enabled: !!monitor && multiRegion,
+  });
+  const responseTimeQuery = multiRegion ? probeHistoryQuery : analyticsQuery;
+
+  useEffect(() => {
+    setChartRegion('');
+  }, [monitorId, multiRegion]);
 
   const windowsQuery = useQuery({
     queryKey: ['admin-monitor-analytics', monitorId, '90d', 'windows'],
@@ -412,12 +425,23 @@ export function AdminMonitorDetail() {
     ]),
   ].filter(Boolean);
 
-  const statusWord = monitor.type === 'heartbeat' && monitor.last_heartbeat_at === null && monitor.status !== 'paused'
-    ? t('heartbeats.pending')
-    : statusLabel(monitor.status, t);
+  const statusWord =
+    monitor.type === 'heartbeat' &&
+    monitor.last_heartbeat_at === null &&
+    monitor.status !== 'paused'
+      ? t('heartbeats.pending')
+      : statusLabel(monitor.status, t);
   const analytics = analyticsQuery.data;
-  const chartRegions = analytics?.regions ?? [];
-  const chartRegionFlag = locationFlag(chartRegion);
+  const chartRegions = multiRegion
+    ? [
+        ...new Set(
+          probeHistoryQuery.data?.probes.flatMap((probe) => (probe.region ? [probe.region] : [])) ??
+            [],
+        ),
+      ]
+    : [];
+  const selectedChartRegion = chartRegions.includes(chartRegion) ? chartRegion : '';
+  const chartRegionFlag = locationFlag(selectedChartRegion);
   const rowLoading = windowsQuery.isLoading || outagesQuery.isLoading;
   const rowError = windowsQuery.isError || outagesQuery.isError;
 
@@ -624,7 +648,7 @@ export function AdminMonitorDetail() {
                       'ui-native-select ui-chart-region-select ui-compact',
                       chartRegionFlag ? 'pl-[30px]' : 'pl-3',
                     )}
-                    value={chartRegion}
+                    value={selectedChartRegion}
                     aria-label={t('monitor_detail.chart_region')}
                     onChange={(event) => setChartRegion(event.target.value)}
                   >
@@ -657,9 +681,9 @@ export function AdminMonitorDetail() {
           </div>
 
           <div className="px-4 pb-4">
-            {analyticsQuery.isLoading ? (
+            {responseTimeQuery.isLoading ? (
               <div className="ui-skeleton h-[466px] w-full" />
-            ) : analyticsQuery.isError ? (
+            ) : responseTimeQuery.isError ? (
               <div
                 role="alert"
                 className="flex h-[466px] flex-wrap items-center justify-center gap-3 text-[13px] text-status-down"
@@ -668,12 +692,23 @@ export function AdminMonitorDetail() {
                 <Button
                   size="sm"
                   variant="secondary"
-                  disabled={analyticsQuery.isFetching}
-                  onClick={() => void analyticsQuery.refetch()}
+                  disabled={responseTimeQuery.isFetching}
+                  onClick={() => void responseTimeQuery.refetch()}
                 >
                   {t('common.retry')}
                 </Button>
               </div>
+            ) : multiRegion ? (
+              probeHistoryQuery.data ? (
+                <ProbeHistoryChart
+                  key={monitorId}
+                  history={probeHistoryQuery.data}
+                  timeZone={settings?.site_timezone ?? 'UTC'}
+                  latencyOnly
+                  height={466}
+                  region={selectedChartRegion}
+                />
+              ) : null
             ) : !analytics ? null : chartRange === '1h' || chartRange === '24h' ? (
               <LatencyChart points={analytics.points} height={466} />
             ) : (

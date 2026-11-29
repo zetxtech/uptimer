@@ -469,7 +469,34 @@ export function AdminAnalytics() {
                   <div className="mb-2 text-sm font-medium text-ink">
                     {t('admin_analytics.latency')}
                   </div>
-                  {monitorRange === '24h' ? (
+                  {selectedMonitor.probe_mode === 'multi_region' ? (
+                    probeHistoryQuery.isError ? (
+                      <div
+                        role="alert"
+                        className="flex h-[220px] items-center justify-center gap-2 text-sm text-ink-2"
+                      >
+                        {t('probes.history_error')}
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => void probeHistoryQuery.refetch()}
+                          disabled={probeHistoryQuery.isFetching}
+                        >
+                          {t('common.retry')}
+                        </Button>
+                      </div>
+                    ) : probeHistoryQuery.data ? (
+                      <ProbeHistoryChart
+                        key={selectedMonitor.id}
+                        history={probeHistoryQuery.data}
+                        timeZone={timeZone}
+                        latencyOnly
+                        height={220}
+                      />
+                    ) : (
+                      <div className="ui-skeleton h-[220px] w-full" />
+                    )
+                  ) : monitorRange === '24h' ? (
                     <LatencyChart points={monitorAnalyticsQuery.data.points} />
                   ) : (
                     <DailyLatencyChart points={monitorAnalyticsQuery.data.daily} />
@@ -502,6 +529,9 @@ export function AdminAnalytics() {
                     key={`${selectedMonitor.id}:${monitorRange}`}
                     history={probeHistoryQuery.data}
                     timeZone={timeZone}
+                    initialMetric={
+                      selectedMonitor.probe_mode === 'multi_region' ? 'availability' : 'latency'
+                    }
                   />
                 ) : null}
               </section>

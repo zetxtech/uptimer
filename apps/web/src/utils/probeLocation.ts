@@ -1,5 +1,6 @@
 const FLAGS: Record<string, string> = {
   US: '🇺🇸',
+  CN: '🇨🇳',
   EU: '🇪🇺',
   AU: '🇦🇺',
   EUROPE: '🇪🇺',

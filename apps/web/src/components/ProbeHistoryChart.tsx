@@ -4,6 +4,11 @@ import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'rec
 import type { ProbeHistoryResponse } from '../api/types';
 import { useI18n } from '../app/I18nContext';
 import { formatDateTime } from '../utils/datetime';
+import {
+  buildProbeHistoryRows,
+  probeHistoryLabel,
+  type ProbeHistoryMetric,
+} from '../utils/probeHistory';
 
 /** Reference palette: primary, amber, green, violet, blue, red, cyan. */
 const COLORS = ['#5b63d3', '#dd9c51', '#00af79', '#a579e9', '#4bb9e8', '#e0687d', '#55bfc1'];
@@ -11,41 +16,34 @@ const COLORS = ['#5b63d3', '#dd9c51', '#00af79', '#a579e9', '#4bb9e8', '#e0687d'
 export function ProbeHistoryChart({
   history,
   timeZone,
+  latencyOnly = false,
+  height = 240,
+  region = '',
+  initialMetric = 'latency',
 }: {
   history: ProbeHistoryResponse;
   timeZone: string;
+  latencyOnly?: boolean;
+  height?: number;
+  region?: string;
+  initialMetric?: ProbeHistoryMetric;
 }) {
   const { t, locale } = useI18n();
   const [hidden, setHidden] = useState<string[]>([]);
-  const [metric, setMetric] = useState<'latency' | 'availability'>('latency');
+  const [selectedMetric, setMetric] = useState<ProbeHistoryMetric>(initialMetric);
+  const metric = latencyOnly ? 'latency' : selectedMetric;
+  const series = history.probes
+    .map((probe, index) => ({ probe, index }))
+    .filter(({ probe }) => !region || probe.region === region);
   const axisColor = 'var(--color-text-secondary)';
 
-  if (history.probes.length === 0) {
+  if (series.length === 0) {
     return <p className="py-8 text-center text-sm text-ink-2">{t('probes.history_empty')}</p>;
   }
 
-  const times = new Map<number, Record<string, number | null>>();
-  const start = Math.floor(history.start / history.bucket_seconds) * history.bucket_seconds;
-  for (let time = start; time <= history.end; time += history.bucket_seconds) {
-    times.set(time, { time });
-  }
-  history.probes.forEach((probe, index) => {
-    for (const point of probe.points) {
-      const row = times.get(point.checked_at);
-      if (row) {
-        const knownChecks = point.checks_up + point.checks_down;
-        row[`probe_${index}`] =
-          metric === 'latency'
-            ? point.avg_latency_ms
-            : knownChecks > 0
-              ? Math.round((point.checks_up / knownChecks) * 1000) / 10
-              : null;
-      }
-    }
-  });
-  const data = [...times.values()];
-  const hasLatency = history.probes.some(
-    (probe) =>
+  const data = buildProbeHistoryRows(history, metric);
+  const hasLatency = series.some(
+    ({ probe }) =>
       !hidden.includes(probe.probe_id) &&
       probe.points.some((point) =>
         metric === 'latency'
@@ -56,7 +54,7 @@ export function ProbeHistoryChart({
   const formatTick = (timestamp: number) =>
     new Intl.DateTimeFormat(locale, {
       timeZone,
-      ...(history.range === '24h'
+      ...(history.range === '1h' || history.range === '24h'
         ? { hour: '2-digit', minute: '2-digit' }
         : { month: 'short', day: 'numeric' }),
     }).format(new Date(timestamp * 1000));
@@ -68,83 +66,108 @@ export function ProbeHistoryChart({
           {t('probes.history_truncated')}
         </p>
       )}
-      <div
-        className="inline-flex rounded-lg border border-line p-1 dark:border-line"
-        role="group"
-        aria-label={t('probes.history_title')}
-      >
-        {(['latency', 'availability'] as const).map((option) => (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={metric === option}
-            onClick={() => setMetric(option)}
-            className={
-              metric === option
-                ? 'rounded px-3 py-1 text-sm bg-surface text-white dark:bg-surface-2 dark:text-ink'
-                : 'rounded px-3 py-1 text-sm text-ink-2'
-            }
+      {latencyOnly ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-3 text-xs text-ink-2">
+          {series.map(({ probe, index }) => (
+            <label key={probe.probe_id} className="inline-flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={!hidden.includes(probe.probe_id)}
+                onChange={(event) =>
+                  setHidden((previous) =>
+                    event.target.checked
+                      ? previous.filter((id) => id !== probe.probe_id)
+                      : [...previous, probe.probe_id],
+                  )
+                }
+              />
+              <span
+                aria-hidden
+                className="h-2.5 w-2.5 rounded-full"
+                style={{ backgroundColor: COLORS[index % COLORS.length] }}
+              />
+              {probeHistoryLabel(probe)}
+            </label>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div
+            className="inline-flex rounded-lg border border-line p-1 dark:border-line"
+            role="group"
+            aria-label={t('probes.history_title')}
           >
-            {option === 'latency' ? t('probes.history_avg') : t('probes.history_availability')}
-          </button>
-        ))}
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[500px] text-sm">
-          <thead className="text-left text-xs text-ink-2 dark:text-ink-3">
-            <tr>
-              <th className="py-2 pr-4">{t('probes.title')}</th>
-              <th className="py-2 pr-4">{t('probes.history_up')}</th>
-              <th className="py-2 pr-4">{t('probes.history_down')}</th>
-              <th className="py-2">{t('probes.history_unknown')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {history.probes.map((probe, index) => {
-              const counts = probe.points.reduce(
-                (total, point) => ({
-                  up: total.up + point.checks_up,
-                  down: total.down + point.checks_down,
-                  unknown: total.unknown + point.checks_unknown,
-                }),
-                { up: 0, down: 0, unknown: 0 },
-              );
-              return (
-                <tr key={probe.probe_id}>
-                  <td className="py-2 pr-4">
-                    <label className="inline-flex items-center gap-2">
-                      <input
-                        type="checkbox"
-                        checked={!hidden.includes(probe.probe_id)}
-                        onChange={(event) =>
-                          setHidden((previous) =>
-                            event.target.checked
-                              ? previous.filter((id) => id !== probe.probe_id)
-                              : [...previous, probe.probe_id],
-                          )
-                        }
-                      />
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: COLORS[index % COLORS.length] }}
-                      />
-                      <span>
-                        {probe.name}
-                        {probe.region ? ` · ${probe.region}` : ''}
-                      </span>
-                    </label>
-                  </td>
-                  <td className="py-2 pr-4 tabular-nums">{counts.up}</td>
-                  <td className="py-2 pr-4 tabular-nums">{counts.down}</td>
-                  <td className="py-2 tabular-nums">{counts.unknown}</td>
+            {(['latency', 'availability'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={metric === option}
+                onClick={() => setMetric(option)}
+                className={
+                  metric === option
+                    ? 'rounded px-3 py-1 text-sm bg-surface text-white dark:bg-surface-2 dark:text-ink'
+                    : 'rounded px-3 py-1 text-sm text-ink-2'
+                }
+              >
+                {option === 'latency' ? t('probes.history_avg') : t('probes.history_availability')}
+              </button>
+            ))}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[500px] text-sm">
+              <thead className="text-left text-xs text-ink-2 dark:text-ink-3">
+                <tr>
+                  <th className="py-2 pr-4">{t('probes.title')}</th>
+                  <th className="py-2 pr-4">{t('probes.history_up')}</th>
+                  <th className="py-2 pr-4">{t('probes.history_down')}</th>
+                  <th className="py-2">{t('probes.history_unknown')}</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {series.map(({ probe, index }) => {
+                  const counts = probe.points.reduce(
+                    (total, point) => ({
+                      up: total.up + point.checks_up,
+                      down: total.down + point.checks_down,
+                      unknown: total.unknown + point.checks_unknown,
+                    }),
+                    { up: 0, down: 0, unknown: 0 },
+                  );
+                  return (
+                    <tr key={probe.probe_id}>
+                      <td className="py-2 pr-4">
+                        <label className="inline-flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={!hidden.includes(probe.probe_id)}
+                            onChange={(event) =>
+                              setHidden((previous) =>
+                                event.target.checked
+                                  ? previous.filter((id) => id !== probe.probe_id)
+                                  : [...previous, probe.probe_id],
+                              )
+                            }
+                          />
+                          <span
+                            className="h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: COLORS[index % COLORS.length] }}
+                          />
+                          <span>{probeHistoryLabel(probe)}</span>
+                        </label>
+                      </td>
+                      <td className="py-2 pr-4 tabular-nums">{counts.up}</td>
+                      <td className="py-2 pr-4 tabular-nums">{counts.down}</td>
+                      <td className="py-2 tabular-nums">{counts.unknown}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
       {hasLatency ? (
-        <ResponsiveContainer width="100%" height={240}>
+        <ResponsiveContainer width="100%" height={height}>
           <LineChart
             data={data}
             margin={{ top: 8, right: 12, bottom: 4, left: 0 }}
@@ -178,14 +201,21 @@ export function ProbeHistoryChart({
                 color: 'var(--color-text-primary)',
               }}
             />
-            {history.probes.map((probe, index) => (
+            {series.map(({ probe, index }) => (
               <Line
                 key={probe.probe_id}
-                name={`${probe.name}${probe.region ? ` · ${probe.region}` : ''}`}
+                name={probeHistoryLabel(probe)}
                 dataKey={`probe_${index}`}
                 stroke={COLORS[index % COLORS.length]}
                 strokeWidth={2}
-                dot={probe.points.length <= 48 ? { r: 3 } : false}
+                dot={
+                  probe.points.length <= 48 ||
+                  (metric === 'latency' &&
+                    probe.points.filter((point) => point.avg_latency_ms !== null).length <
+                      data.length * 0.75)
+                    ? { r: 2 }
+                    : false
+                }
                 connectNulls={false}
                 hide={hidden.includes(probe.probe_id)}
                 isAnimationActive={false}
@@ -194,7 +224,7 @@ export function ProbeHistoryChart({
           </LineChart>
         </ResponsiveContainer>
       ) : (
-        <p className="flex h-[240px] items-center justify-center text-sm text-ink-2">
+        <p className="flex items-center justify-center text-sm text-ink-2" style={{ height }}>
           {metric === 'latency' ? t('common.no_latency_data') : t('common.no_data')}
         </p>
       )}
