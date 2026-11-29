@@ -93,7 +93,7 @@ export function ProbeHistoryChart({
       ) : (
         <>
           <div
-            className="inline-flex rounded-lg border border-line p-1 dark:border-line"
+            className="ui-admin-metric-switch inline-flex rounded-lg border border-line p-1 dark:border-line"
             role="group"
             aria-label={t('probes.history_title')}
           >

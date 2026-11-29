@@ -82,7 +82,7 @@ function ProbeThresholdEditor({
     >
       <input
         type="number"
-        className={cn(INPUT_CLASS, 'w-24')}
+        className={cn(INPUT_CLASS, 'ui-admin-inline-field w-24')}
         aria-label={`${t('probes.offline_after')}: ${probe.name}`}
         value={value}
         min={60}

@@ -197,7 +197,7 @@ export function AdminHeartbeats() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M2 12h4l3-8 6 16 3-8h4" />
               </svg>
               <div className="min-w-0">
-                <h1 className="ui-page-title">{t('heartbeats.empty_title')}</h1>
+                <h1 className="ui-admin-section-title">{t('heartbeats.empty_title')}</h1>
                 <p className="mt-2 text-[13px] leading-[22px] text-ink-2">
                   {t('heartbeats.subtitle')}
                 </p>

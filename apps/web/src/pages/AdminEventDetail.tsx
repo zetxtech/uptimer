@@ -458,9 +458,7 @@ function EventDetail({ eventId }: { eventId: number }) {
               </span>
             </span>
             <div className="min-w-0">
-              <h1 className="break-words text-[28px] font-semibold leading-[33.6px] text-ink">
-                {eventAiTitle ?? event.monitor_name}
-              </h1>
+              <h1 className="ui-page-title break-words">{eventAiTitle ?? event.monitor_name}</h1>
               <div className="mt-[2px] text-[14px] text-ink-2">
                 <span className={open ? 'text-status-down' : 'text-status-up'}>
                   {open ? t('events.state_open') : t('events.state_resolved')}
@@ -478,10 +476,10 @@ function EventDetail({ eventId }: { eventId: number }) {
           <div className="flex flex-row flex-wrap gap-y-0.5 text-[14px] text-ink-2">
             <Link
               to={adminMonitorDetailPath(event.monitor_id)}
-              className="mr-2 inline-flex items-center whitespace-nowrap rounded px-2 py-1 transition-colors hover:bg-surface-2 hover:text-ink"
+              className="ui-admin-inline-action whitespace-nowrap transition-colors hover:bg-surface-2 hover:text-ink"
             >
               <svg
-                className="mr-[2px] h-5 w-5 shrink-0"
+                className="h-4 w-4 shrink-0"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -502,10 +500,10 @@ function EventDetail({ eventId }: { eventId: number }) {
                 setRenameDraft(eventAiTitle ?? '');
                 setRenaming(true);
               }}
-              className="mr-2 inline-flex items-center whitespace-nowrap rounded px-2 py-1 transition-colors hover:bg-surface-2 hover:text-ink"
+              className="ui-admin-inline-action whitespace-nowrap transition-colors hover:bg-surface-2 hover:text-ink"
             >
               <svg
-                className="mr-[2px] h-5 w-5 shrink-0"
+                className="h-4 w-4 shrink-0"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -533,10 +531,10 @@ function EventDetail({ eventId }: { eventId: number }) {
                     })
                     .catch(() => setActionState('failed'));
                 }}
-                className="mr-2 inline-flex items-center whitespace-nowrap rounded px-2 py-1 transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-60"
+                className="ui-admin-inline-action whitespace-nowrap transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-60"
               >
                 <svg
-                  className="mr-[2px] h-5 w-5 shrink-0"
+                  className="h-4 w-4 shrink-0"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -555,10 +553,10 @@ function EventDetail({ eventId }: { eventId: number }) {
             <button
               type="button"
               onClick={() => setConfirmRemove(true)}
-              className="mr-2 inline-flex items-center whitespace-nowrap rounded px-2 py-1 transition-colors hover:bg-surface-2 hover:text-status-down"
+              className="ui-admin-inline-action whitespace-nowrap transition-colors hover:bg-surface-2 hover:text-status-down"
             >
               <svg
-                className="mr-[2px] h-5 w-5 shrink-0"
+                className="h-4 w-4 shrink-0"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"

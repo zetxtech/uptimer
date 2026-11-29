@@ -2834,9 +2834,7 @@ export function AdminDashboard() {
           {tab === 'settings' && (
             <div className="space-y-10">
               <header className="flex flex-wrap items-center justify-between gap-4">
-                <h1 className="text-[28px] font-semibold leading-[33.6px] tracking-[-0.02em] text-ink">
-                  {t('admin_dashboard.tab.settings')}
-                </h1>
+                <h1 className="ui-page-title">{t('admin_dashboard.tab.settings')}</h1>
                 <div role="status" aria-live="polite">
                   {patchSettingsMut.isPending ? (
                     <span className="text-[12px] text-ink-2 dark:text-ink-3">
@@ -3015,7 +3013,7 @@ export function AdminDashboard() {
                             rows={3}
                             className={cn(
                               TEXTAREA_CLASS,
-                              'resize-y !text-[14px] disabled:opacity-50',
+                              'resize-y text-[13px] disabled:opacity-50',
                             )}
                           />
                         </div>
@@ -3036,7 +3034,7 @@ export function AdminDashboard() {
                               }
                             }}
                             disabled={settingsQuery.isLoading || !settingsDraft}
-                            className="ui-select !h-9 w-full !text-[14px] disabled:opacity-50"
+                            className="ui-select !h-9 w-full text-[13px] disabled:opacity-50"
                           >
                             {localeOptions.map((option) => (
                               <option key={option.value} value={option.value}>
@@ -3069,7 +3067,7 @@ export function AdminDashboard() {
                               patchSettingsMut.mutate({ uptime_rating_level: value });
                             }}
                             disabled={settingsQuery.isLoading || !settingsDraft}
-                            className="ui-select !h-9 w-full !text-[14px] disabled:opacity-50"
+                            className="ui-select !h-9 w-full text-[13px] disabled:opacity-50"
                           >
                             <option value={1}>{t('admin_settings.uptime_rating.level_1')}</option>
                             <option value={2}>{t('admin_settings.uptime_rating.level_2')}</option>

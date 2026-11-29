@@ -4157,3 +4157,223 @@ button,
     font-size: 10px;
   }
 }
+
+/* Admin typography and control sizing. */
+.ui-admin-app {
+  --admin-text: 13px;
+  --admin-text-small: 12px;
+  --admin-control-height: 36px;
+  --admin-control-compact: 32px;
+  --admin-control-radius: 7px;
+  font-size: var(--admin-text);
+  line-height: 20px;
+}
+
+.ui-admin-app .ui-page-title {
+  font-size: 26px;
+  line-height: 32px;
+}
+
+.ui-admin-app .ui-admin-section-title {
+  color: var(--color-text-primary);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.ui-admin-app .ui-admin-description {
+  color: var(--color-text-secondary);
+  font-size: var(--admin-text);
+  line-height: 20px;
+}
+
+.ui-admin-app .ui-admin-field-title,
+.ui-admin-app .ui-label {
+  font-size: var(--admin-text);
+  line-height: 18px;
+  font-weight: 500;
+}
+
+.ui-admin-app .ui-help {
+  font-size: var(--admin-text-small);
+  line-height: 18px;
+}
+
+.ui-admin-app .ui-metric-label {
+  font-size: var(--admin-text-small);
+  line-height: 18px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.ui-admin-app .ui-action-button,
+.ui-admin-app .ui-btn {
+  font-size: var(--admin-text);
+  line-height: 18px;
+}
+
+.ui-admin-app .ui-action-button:not(.ui-monitor-create-button) {
+  border-radius: var(--admin-control-radius);
+}
+
+.ui-admin-app .ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--admin-control-height);
+  padding: 0 14px;
+  border-radius: var(--admin-control-radius);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.ui-admin-app :is(.ui-action-button, .ui-btn, .ui-admin-inline-action) > svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.ui-admin-app .ui-admin-inline-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--admin-control-compact);
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: var(--admin-text);
+  line-height: 18px;
+}
+
+.ui-admin-app :is(.ui-input, .ui-select, .ui-date-field) {
+  font-size: var(--admin-text);
+  line-height: 18px;
+  border-radius: var(--admin-control-radius);
+}
+
+.ui-admin-app :is(.ui-input, .ui-select).ui-compact {
+  padding-block: 0;
+  height: var(--admin-control-height);
+}
+
+.ui-admin-app .ui-admin-inline-field {
+  height: var(--admin-control-compact);
+}
+
+.ui-admin-app .ui-textarea {
+  font-size: var(--admin-text);
+  line-height: 20px;
+  border-radius: var(--admin-control-radius);
+}
+
+.ui-admin-app .ui-icon-btn:not(.ui-monitor-filter-button) {
+  width: var(--admin-control-compact);
+  height: var(--admin-control-compact);
+}
+
+.ui-admin-app .ui-monitor-filter-status-select,
+.ui-admin-app .ui-monitor-filter-apply {
+  height: var(--admin-control-height);
+  font-size: var(--admin-text);
+  line-height: 18px;
+}
+
+.ui-admin-app .ui-monitor-filter-body {
+  height: auto;
+  min-height: 96px;
+  padding-block: 16px;
+}
+
+.ui-admin-app .ui-monitor-filter-footer {
+  height: auto;
+  padding-block: 12px;
+}
+
+.ui-admin-app .ui-monitor-page-header {
+  align-items: center;
+}
+
+.ui-admin-app .ui-monitor-page-actions {
+  gap: 8px;
+}
+
+.ui-admin-app .ui-monitor-page-header .ui-monitor-filter-button {
+  height: var(--admin-control-height);
+  min-width: var(--admin-control-height);
+  font-size: var(--admin-text);
+}
+
+.ui-admin-app .ui-monitor-page-header .ui-monitor-create-button {
+  font-size: var(--admin-text);
+}
+
+.ui-admin-app .ui-range-segment {
+  width: auto;
+  min-width: 52px;
+  height: var(--admin-control-compact);
+  padding-inline: 10px;
+  font-size: var(--admin-text);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.ui-admin-app .ui-chart-region-select.ui-compact {
+  height: var(--admin-control-compact);
+}
+
+.ui-admin-app .ui-admin-metric-switch > button {
+  min-height: 26px;
+  font-size: var(--admin-text-small);
+  line-height: 18px;
+}
+
+.ui-admin-app .ui-table {
+  font-size: var(--admin-text);
+  line-height: 20px;
+}
+
+.ui-admin-app .ui-table thead th {
+  font-size: var(--admin-text-small);
+  line-height: 18px;
+}
+
+.ui-admin-app .ui-table tbody td {
+  font-size: var(--admin-text);
+  padding-block: 10px;
+}
+
+.ui-auth-page .ui-auth-input,
+.ui-auth-page .ui-auth-submit {
+  height: 44px;
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.ui-auth-page .ui-auth-label {
+  font-size: 13px;
+  line-height: 18px;
+}
+
+@media (max-width: 639px) {
+  .ui-admin-app .ui-page-title {
+    font-size: 23px;
+    line-height: 29px;
+  }
+
+  .ui-admin-app .ui-monitor-page-header {
+    align-items: flex-start;
+  }
+
+  .ui-admin-app .ui-monitor-page-actions {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .ui-admin-app .ui-range-segment {
+    min-width: 44px;
+    padding-inline: 8px;
+  }
+}

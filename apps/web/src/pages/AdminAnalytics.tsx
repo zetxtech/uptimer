@@ -26,7 +26,7 @@ import { AdminShell } from '../components/AdminShell';
 import { EmptyState, SectionHeader } from '../components/AdminSection';
 import { KpiCell } from '../components/KpiCell';
 import { Select } from '../components/Select';
-import { Button, Card, Toast, ToastStack, cn } from '../components/ui';
+import { Button, Card, Toast, ToastStack } from '../components/ui';
 import { formatDateTime } from '../utils/datetime';
 import { formatPct } from '../utils/uptime';
 
@@ -56,19 +56,14 @@ function RangeTabs<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="inline-flex rounded-lg border border-line bg-surface p-1 dark:border-line dark:bg-surface/70">
+    <div className="ui-range-segments">
       {values.map((value) => (
         <button
           key={value}
           type="button"
           aria-pressed={current === value}
           onClick={() => onChange(value)}
-          className={cn(
-            'rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors sm:px-3',
-            current === value
-              ? 'bg-surface text-ink dark:bg-surface-2 dark:text-ink'
-              : 'text-ink-2 hover:text-ink dark:text-ink-3 dark:hover:text-ink',
-          )}
+          className="ui-range-segment"
         >
           {value}
         </button>

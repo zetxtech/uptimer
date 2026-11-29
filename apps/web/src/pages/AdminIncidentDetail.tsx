@@ -237,9 +237,7 @@ function IncidentDetail({ incidentId }: { incidentId: number }) {
               </svg>
             </span>
             <div className="min-w-0">
-              <h1 className="break-words text-[28px] font-semibold leading-[1.2] tracking-[-0.02em] text-ink">
-                {incident.title}
-              </h1>
+              <h1 className="ui-page-title break-words">{incident.title}</h1>
               <div className="mt-[2px] flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[14px] text-ink-2">
                 <span className={resolved ? 'text-status-up' : 'text-status-down'}>
                   {incidentStatusLabel(incident.status, t)}

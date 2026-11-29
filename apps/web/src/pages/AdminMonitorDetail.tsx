@@ -84,7 +84,7 @@ function ActionLink({
   pending?: boolean;
 }) {
   const className = cn(
-    'flex items-center gap-2 rounded px-2 py-1 text-[13px] transition-colors',
+    'ui-admin-inline-action transition-colors',
     disabled
       ? 'cursor-not-allowed text-ink-3'
       : danger
@@ -626,9 +626,7 @@ export function AdminMonitorDetail() {
 
         <section className="ui-panel mb-5 overflow-hidden">
           <header className="flex h-[42px] items-center gap-3 border-b border-line-soft px-4">
-            <h2 className="text-[13px] font-medium text-ink-2">
-              {t('monitor_detail.response_times')}
-            </h2>
+            <h2 className="ui-admin-section-title">{t('monitor_detail.response_times')}</h2>
           </header>
 
           {/* Reference chart toolbar: the region selector sits left, the range control right. */}

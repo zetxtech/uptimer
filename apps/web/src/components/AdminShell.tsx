@@ -176,7 +176,7 @@ export function AdminShell({
 
   if (layout === 'sidebar') {
     return (
-      <div className="min-h-screen bg-app text-ink">
+      <div className="ui-admin-app min-h-screen bg-app text-ink">
         <aside className="ui-admin-sidebar fixed inset-y-0 left-0 z-40 hidden w-[17rem] flex-col border-r md:flex">
           {/* Sidebar brand row aligns with the 52 px workspace top bar. */}
           <div className="flex h-[52px] shrink-0 items-center px-5">
@@ -311,7 +311,7 @@ export function AdminShell({
   }
 
   return (
-    <>
+    <div className="ui-admin-app min-h-screen bg-app text-ink">
       <header className="ui-topbar sticky top-0 z-40">
         {/* Reference workspace top bar: 52 px tall. */}
         <div className="mx-auto flex h-[52px] max-w-[90rem] items-center gap-2 px-5 sm:px-8 lg:px-12">
@@ -361,7 +361,7 @@ export function AdminShell({
       <div key={pathname} className="ui-page-enter">
         {children}
       </div>
-    </>
+    </div>
   );
 }
 
@@ -386,7 +386,7 @@ export function AdminPageHeader({
       <div className={`min-w-0 ${search ? 'ui-monitor-page-title' : ''}`}>
         <h1 className="ui-page-title truncate">{title}</h1>
         {description ? (
-          <p className="mt-1 max-w-[46rem] text-[14px] leading-5 text-ink-2">{description}</p>
+          <p className="mt-1 max-w-[46rem] ui-admin-description">{description}</p>
         ) : null}
       </div>
       {search || actions ? (

@@ -31,22 +31,15 @@ export function SectionHeader({
         {size === 'page' ? (
           <h1 className="ui-page-title truncate">{title}</h1>
         ) : (
-          <h2 className="text-[16px] font-semibold leading-tight tracking-[-0.01em] text-ink">
-            {title}
-          </h2>
+          <h2 className="ui-admin-section-title">{title}</h2>
         )}
         {description ? (
-          <p
-            className={cn(
-              'leading-snug text-ink-2 dark:text-ink-3',
-              size === 'page' ? 'mt-1 text-[13px]' : 'mt-0.5 text-[12px]',
-            )}
-          >
+          <p className={cn('ui-admin-description', size === 'page' ? 'mt-1' : 'mt-0.5')}>
             {description}
           </p>
         ) : null}
       </div>
-      {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
   );
 }
@@ -68,10 +61,8 @@ export function SettingsGroup({ title, description, children, className }: Setti
       )}
     >
       <div className="ml-4 min-w-0 xl:ml-0">
-        <h2 className="text-[16px] font-semibold leading-6 text-ink">{title}</h2>
-        {description ? (
-          <p className="mt-3 text-[14px] leading-[21.7px] text-ink-2">{description}</p>
-        ) : null}
+        <h2 className="ui-admin-section-title">{title}</h2>
+        {description ? <p className="mt-2 ui-admin-description">{description}</p> : null}
       </div>
       <div className="ui-panel min-w-0 divide-y divide-line-soft !rounded-[12px] p-6 !shadow-none [&>:first-child]:pt-0 [&>:last-child]:pb-0">
         {children}
@@ -101,8 +92,8 @@ export function SettingsRow({
   return (
     <div className={cn('flex items-center justify-between gap-4 py-4', className)}>
       <div className="min-w-0">
-        <p className="text-[12px] font-medium leading-4 text-ink-2">{label}</p>
-        {help ? <p className="mt-2 text-[13px] leading-[18px] text-ink-2">{help}</p> : null}
+        <p className="ui-admin-field-title">{label}</p>
+        {help ? <p className="mt-1 text-xs leading-[18px] text-ink-2">{help}</p> : null}
       </div>
       <div className={cn('shrink-0', controlWidth)}>{control}</div>
     </div>

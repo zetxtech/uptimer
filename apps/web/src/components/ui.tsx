@@ -261,7 +261,7 @@ export function Button({
       type={type}
       disabled={disabled}
       className={cn(
-        'inline-flex items-center justify-center gap-2 rounded-lg font-medium',
+        'ui-action-button inline-flex items-center justify-center gap-2 rounded-lg font-medium',
         'transition-colors duration-150 focus-visible:outline-none',
         'disabled:opacity-50 disabled:cursor-not-allowed',
         buttonVariants[variant],
