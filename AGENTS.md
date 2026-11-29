@@ -36,7 +36,7 @@ Any new dependency or service (Queues, DO, R2, etc.) requires a written justific
 ## 3. Repository Rules
 
 - **Do not modify** the read-only reference project directory.
-- Dual-repo default: `origin` is Main Repo, `dev` is Dev Repo. Main Repo writes (`push`, PR merge, issue comment/close, release edits) and production Cloudflare writes require explicit user authorization. Never push directly to `origin/master`; Main releases must go through PR.
+- Dual-repo default: `origin` is Main Repo, `dev` is Dev Repo. Main Repo writes (`push`, PR merge, issue comment/close, release edits) and production Cloudflare writes require explicit user authorization. For authorized Main releases, push validated changes directly to `origin/master` to trigger automatic deployment; a PR is not required.
 - All external APIs must follow `Develop/Application.md` conventions (paths, time fields, error format).
 - All input must be validated with Zod at runtime — never trust client or DB JSON fields.
 - All DB writes must use parameterized queries (Drizzle or D1 prepared statements). No SQL concatenation.
