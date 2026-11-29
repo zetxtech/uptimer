@@ -188,8 +188,7 @@ if (seedHomepage) {
 }
 
 function PreloadCleanup() {
-  // Remove the server-rendered preload right before the first paint with React,
-  // avoiding a flash of duplicated content.
+  // Replace the static loading shell at the same paint as the React page.
   React.useLayoutEffect(() => {
     document.getElementById('uptimer-preload')?.remove();
   }, []);

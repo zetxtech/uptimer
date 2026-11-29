@@ -39,7 +39,78 @@
     <title>Uptimer</title>
   </head>
   <body>
+    <template id="uptimer-status-shell">
+      <div id="uptimer-preload" class="ui-robot-page" aria-hidden="true">
+        <header class="ui-robot-hero">
+          <div class="ui-robot-container ui-robot-hero-inner">
+            <div class="ui-robot-brand">
+              <span class="ui-robot-brand-dot"></span>
+              <span class="truncate" data-preload-title>Uptimer</span>
+            </div>
+            <div class="ui-robot-hero-meta">
+              <div class="h-6 w-36 rounded bg-white/10"></div>
+              <div class="ml-auto mt-2 h-3 w-28 rounded bg-white/10"></div>
+            </div>
+            <div class="ui-robot-subscribe-button opacity-50"></div>
+          </div>
+        </header>
+        <div class="ui-robot-container ui-robot-summary-wrap">
+          <div class="ui-robot-summary-card">
+            <div class="ui-skeleton h-9 w-9 shrink-0 rounded-full"></div>
+            <div class="ui-skeleton h-9 w-72 max-w-full rounded"></div>
+          </div>
+        </div>
+        <main class="ui-robot-container ui-robot-main">
+          <section>
+            <div class="ui-robot-section-heading">
+              <div class="ui-skeleton h-6 w-40 rounded"></div>
+              <div class="ui-skeleton h-5 w-24 rounded"></div>
+            </div>
+            <div class="ui-robot-service-list" data-preload-services>
+              <div class="ui-robot-service-row">
+                <div class="ui-skeleton h-4 w-32 max-w-full rounded"></div>
+                <div class="ui-skeleton h-4 w-16 rounded"></div>
+                <div class="ui-skeleton h-[18px] w-full rounded"></div>
+                <div class="ui-skeleton h-4 w-12 rounded"></div>
+              </div>
+            </div>
+          </section>
+          <section>
+            <div class="ui-robot-section-heading">
+              <div class="ui-skeleton h-6 w-40 rounded"></div>
+            </div>
+            <div class="ui-robot-overall-card" data-preload-overall>
+              <div class="ui-robot-overall-stat">
+                <div class="ui-skeleton h-7 w-24 rounded"></div>
+                <div class="ui-skeleton mt-2 h-4 w-24 rounded"></div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </template>
     <div id="root"></div>
+    <script>
+      (function () {
+        if (location.pathname !== '/' && location.pathname !== '/index.html') return;
+        var template = document.getElementById('uptimer-status-shell');
+        var shell = template.content.cloneNode(true);
+        var snapshot = globalThis.__UPTIMER_INITIAL_HOMEPAGE__;
+        var title = snapshot && snapshot.site_title;
+        if (typeof title === 'string' && title.trim()) {
+          shell.querySelector('[data-preload-title]').textContent = title;
+        }
+        var services = shell.querySelector('[data-preload-services]');
+        var monitorCount =
+          snapshot && Array.isArray(snapshot.monitors) ? snapshot.monitors.length : 7;
+        var rows = Math.max(1, Math.min(monitorCount, 7));
+        for (var i = 1; i < rows; i++)
+          services.appendChild(services.firstElementChild.cloneNode(true));
+        var overall = shell.querySelector('[data-preload-overall]');
+        for (var j = 1; j < 4; j++) overall.appendChild(overall.firstElementChild.cloneNode(true));
+        document.getElementById('root').before(shell);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

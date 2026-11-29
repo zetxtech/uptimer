@@ -58,7 +58,7 @@ describe('pages homepage worker', () => {
 
   it('serves cached injected HTML without calling the homepage API', async () => {
     installDefaultCacheMock((request) =>
-      request.url === 'https://status.example.com/'
+      request.url === 'https://status.example.com/?__uptimer_homepage_html=2'
         ? new Response('<html>cached homepage</html>', {
             status: 200,
             headers: { 'Set-Cookie': 'session=1' },
@@ -83,6 +83,37 @@ describe('pages homepage worker', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('ignores HTML cached before the current status-page shell', async () => {
+    installDefaultCacheMock((request) =>
+      request.url === 'https://status.example.com/'
+        ? new Response('<html>legacy cached homepage</html>', { status: 200 })
+        : undefined,
+    );
+    const env = makeEnv();
+    globalThis.fetch = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            generated_at: Math.floor(Date.now() / 1000),
+            snapshot_json: JSON.stringify({ site_title: 'Status Hub' }),
+            meta_title: 'Status Hub',
+          }),
+          { status: 200 },
+        ),
+    ) as never;
+
+    const res = await pageWorker.fetch(
+      new Request('https://status.example.com/', { headers: { Accept: 'text/html' } }),
+      env,
+      { waitUntil: vi.fn((promise) => promise) },
+    );
+
+    const html = await res.text();
+    expect(html).toContain('__UPTIMER_INITIAL_HOMEPAGE__');
+    expect(html).not.toContain('legacy cached homepage');
+    expect(env.ASSETS.fetch).toHaveBeenCalled();
+  });
+
   it('recomputes cache-control on cache hit with generated-at header', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-02-17T00:01:00.000Z'));
@@ -92,7 +123,7 @@ describe('pages homepage worker', () => {
       const generatedAt = nowSec - 10;
 
       installDefaultCacheMock((request) =>
-        request.url === 'https://status.example.com/'
+        request.url === 'https://status.example.com/?__uptimer_homepage_html=2'
           ? new Response('<html>cached homepage</html>', {
               status: 200,
               headers: {
@@ -133,7 +164,7 @@ describe('pages homepage worker', () => {
     try {
       const nowSec = Math.floor(Date.now() / 1000);
       installDefaultCacheMock((request) =>
-        request.url === 'https://status.example.com/'
+        request.url === 'https://status.example.com/?__uptimer_homepage_html=2'
           ? new Response('<html>fallback homepage</html>', {
               status: 200,
               headers: { 'X-Uptimer-Generated-At': String(nowSec - 120) },
@@ -161,7 +192,7 @@ describe('pages homepage worker', () => {
 
   it('does not serve an over-stale cached homepage when snapshot fetch fails', async () => {
     installDefaultCacheMock((request) =>
-      request.url === 'https://status.example.com/'
+      request.url === 'https://status.example.com/?__uptimer_homepage_html=2'
         ? new Response('<html>stale fallback homepage</html>', {
             status: 200,
             headers: { 'X-Uptimer-Generated-At': '0' },
@@ -186,7 +217,7 @@ describe('pages homepage worker', () => {
     expect(html).toContain('<div id="root"></div>');
   });
 
-  it('injects the precomputed homepage artifact and updates the html cache on success', async () => {
+  it('injects homepage data without rendering legacy preload HTML and updates the html cache', async () => {
     const { put } = installDefaultCacheMock(() => undefined);
     const env = makeEnv();
     globalThis.fetch = vi.fn(
@@ -214,7 +245,8 @@ describe('pages homepage worker', () => {
     const html = await res.text();
     expect(html).toContain('__UPTIMER_INITIAL_HOMEPAGE__');
     expect(html).not.toContain('__UPTIMER_INITIAL_STATUS__');
-    expect(html).toContain('artifact preload');
+    expect(html).not.toContain('artifact preload');
+    expect(html).not.toContain('uptimer-preload-style');
     expect(put).toHaveBeenCalledTimes(1);
   });
 
@@ -250,7 +282,7 @@ describe('pages homepage worker', () => {
     expect(html).not.toContain('</script><script>globalThis.pwned=1</script>');
   });
 
-  it('rejects homepage artifacts whose preload_html contains executable markup', async () => {
+  it('discards legacy preload markup even when it contains executable markup', async () => {
     installDefaultCacheMock(() => undefined);
     const env = makeEnv();
     globalThis.fetch = vi.fn(
@@ -277,7 +309,7 @@ describe('pages homepage worker', () => {
     );
 
     const html = await res.text();
-    expect(html).not.toContain('__UPTIMER_INITIAL_HOMEPAGE__');
+    expect(html).toContain('__UPTIMER_INITIAL_HOMEPAGE__');
     expect(html).not.toContain('onerror=');
     expect(html).toContain('<div id="root"></div>');
   });
@@ -328,7 +360,7 @@ describe('pages homepage worker', () => {
     try {
       const nowSec = Math.floor(Date.now() / 1000);
       installDefaultCacheMock((request) =>
-        request.url === 'https://status.example.com/'
+        request.url === 'https://status.example.com/?__uptimer_homepage_html=2'
           ? new Response('<html>future cached homepage</html>', {
               status: 200,
               headers: {
@@ -400,7 +432,8 @@ describe('pages homepage worker', () => {
 
     const html = await res.text();
     expect(html).toContain('__UPTIMER_INITIAL_HOMEPAGE__');
-    expect(html).toContain('artifact preload');
+    expect(html).not.toContain('artifact preload');
+    expect(html).not.toContain('uptimer-preload-style');
     expect(res.headers.get('Set-Cookie')).toBeNull();
     expect(put).toHaveBeenCalledTimes(1);
 
