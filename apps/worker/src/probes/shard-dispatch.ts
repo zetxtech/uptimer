@@ -116,6 +116,7 @@ export async function runProbeShardDispatch(
         accepted: summary.accepted,
         applied: summary.applied,
         failures: summary.failures.length,
+        failure_details: summary.failures,
       })}`,
     );
   }

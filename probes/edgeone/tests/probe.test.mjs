@@ -5,8 +5,10 @@ import onProbeRequest from '../edge-functions/api/probe.js';
 import onHealthRequest from '../edge-functions/api/health.js';
 
 const originalFetch = globalThis.fetch;
+const originalHeaders = globalThis.Headers;
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  globalThis.Headers = originalHeaders;
 });
 
 const baseEnv = {
@@ -74,6 +76,48 @@ test('health endpoint reports configuration readiness without exposing secrets',
   assert.equal((await missing.json()).configured, false);
 });
 
+test('health endpoint checks public API reachability on demand', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return new Response(null, { status: 200 });
+  };
+
+  const result = await onHealthRequest({
+    env: baseEnv,
+    request: new Request('https://probe.example.com/api/health?check=api'),
+  });
+
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), {
+    ok: true,
+    service: 'uptimer-edgeone-probe',
+    configured: true,
+    api: { reachable: true, status: 200 },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://uptimer.example.com/api/v1/public/status');
+  assert.equal(calls[0].init.cache, 'no-store');
+  assert.equal(calls[0].init.redirect, 'error');
+});
+
+test('health endpoint reports public API failures without exposing upstream details', async () => {
+  globalThis.fetch = async () => new Response(null, { status: 503 });
+
+  const result = await onHealthRequest({
+    env: baseEnv,
+    request: new Request('https://probe.example.com/api/health?check=api'),
+  });
+
+  assert.equal(result.status, 502);
+  assert.deepEqual(await result.json(), {
+    ok: false,
+    service: 'uptimer-edgeone-probe',
+    configured: true,
+    api: { reachable: false, status: 503 },
+  });
+});
+
 test('empty assignment avoids target probes and ingest calls', async () => {
   let requests = 0;
   globalThis.fetch = async (url) => {
@@ -87,9 +131,15 @@ test('empty assignment avoids target probes and ingest calls', async () => {
   assert.equal(requests, 1);
 });
 
-test('fetches targets from the edge and ingests the results', async () => {
+test('fetches targets without custom headers and ingests the results', async () => {
   const calls = [];
   let submitted = null;
+  globalThis.Headers = class extends originalHeaders {
+    constructor(init) {
+      assert.notEqual(init, undefined);
+      super(init);
+    }
+  };
   globalThis.fetch = async (url, init = {}) => {
     const path = String(url);
     calls.push(path);
@@ -104,7 +154,7 @@ test('fetches targets from the edge and ingests the results', async () => {
             interval_sec: 60,
             timeout_ms: 2000,
             http_method: 'GET',
-            http_headers: {},
+            http_headers: null,
             follow_redirects: false,
             expected_status: [{ from: 200, to: 299 }],
           },

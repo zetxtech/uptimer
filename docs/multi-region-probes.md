@@ -4,7 +4,7 @@ Uptimer can collect observations from independent network viewpoints while keepi
 **Cloudflare D1 as the single source of truth**.
 
 ```text
-Mainland scheduler (5 min)
+Mainland scheduler (1 min)
   -> EdgeOne Edge Function (mainland edge node)
      -> GET  /api/v1/probe/config
      -> probe targets directly

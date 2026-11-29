@@ -1,3 +1,5 @@
+import { DurableObject } from 'cloudflare:workers';
+
 import type { Env } from '../env';
 import type { ShardRunInput, ShardRunResult } from './shard-task';
 
@@ -9,18 +11,9 @@ import type { ShardRunInput, ShardRunResult } from './shard-task';
  * `locationHint`) and it never moves after creation, so shards are a placement/coordination
  * mechanism rather than a fixed-city probe.
  *
- * This is intentionally a plain class rather than `extends DurableObject`: importing
- * `cloudflare:workers` would break the node-environment unit tests that import the Worker
- * entry module, and nothing here needs the base class helpers. Stub RPC works with any
- * exported class, and the probing logic is loaded lazily so the public request path does not
- * pay for it on cold start.
+ * RPC requires the Cloudflare DurableObject base class.
  */
-export class ProbeShard {
-  constructor(
-    private readonly ctx: DurableObjectState,
-    private readonly env: Env,
-  ) {}
-
+export class ProbeShard extends DurableObject<Env> {
   async runShard(input: ShardRunInput): Promise<ShardRunResult> {
     const { runProbeShard } = await import('./shard-task');
     // DurableObjectState exposes waitUntil, which is all the ingest core needs from the context.

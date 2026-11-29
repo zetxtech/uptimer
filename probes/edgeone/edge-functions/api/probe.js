@@ -372,7 +372,7 @@ async function performHttpRequest(monitor, signal) {
 
   for (;;) {
     const headers = new Headers(
-      includeOriginalHeaders ? monitor.http_headers || undefined : undefined,
+      includeOriginalHeaders && monitor.http_headers ? monitor.http_headers : {},
     );
     if (!headers.has('user-agent')) headers.set('user-agent', USER_AGENT);
     const init = { method, headers, redirect: 'manual', cache: 'no-store', signal };
