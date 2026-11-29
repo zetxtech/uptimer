@@ -36,7 +36,7 @@ export function AdminHeartbeats() {
 
   const settingsQuery = useQuery({ queryKey: ['admin-settings'], queryFn: fetchAdminSettings });
   const monitorsQuery = useQuery({
-    queryKey: ['admin-monitors', 'heartbeats'],
+    queryKey: ['admin-monitors', 'all'],
     queryFn: () => fetchAllAdminMonitors(),
   });
 

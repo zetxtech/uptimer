@@ -15,12 +15,22 @@ import { queryClient } from './queryClient';
 const LS_ADMIN_TOKEN_KEY = 'admin_token';
 const AUTH_SENSITIVE_PUBLIC_QUERY_KEYS = [
   ['status'],
+  ['homepage'],
+  ['public-uptime-overview'],
+  ['public-uptime-short-ranges'],
   ['latency'],
   ['public-incidents'],
   ['public-maintenance-windows'],
   ['public-day-context'],
   ['public-monitor-outages'],
 ] as const;
+
+function clearAdminQueries() {
+  queryClient.removeQueries({
+    predicate: (query) =>
+      typeof query.queryKey[0] === 'string' && query.queryKey[0].startsWith('admin-'),
+  });
+}
 
 function resetAuthSensitivePublicQueries() {
   for (const key of AUTH_SENSITIVE_PUBLIC_QUERY_KEYS) {
@@ -62,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     localStorage.removeItem(LS_ADMIN_TOKEN_KEY);
+    clearAdminQueries();
     setToken(null);
     setStatus('unauthenticated');
     verifyInFlight.current = null;
@@ -120,6 +131,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw err;
       }
 
+      if (trimmed !== token) clearAdminQueries();
       localStorage.setItem(LS_ADMIN_TOKEN_KEY, trimmed);
       setToken(trimmed);
       setStatus('authenticated');

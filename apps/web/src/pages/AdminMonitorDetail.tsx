@@ -214,7 +214,7 @@ export function AdminMonitorDetail() {
     enabled: Number.isFinite(monitorId),
   });
   const groupsQuery = useQuery({
-    queryKey: ['admin-monitors', 'form-groups'],
+    queryKey: ['admin-monitors', 'all'],
     queryFn: () => fetchAllAdminMonitors(),
     enabled: editing,
   });

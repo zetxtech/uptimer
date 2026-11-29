@@ -12,16 +12,15 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
   const location = useLocation();
   const { t } = useI18n();
   const [checked, setChecked] = useState(false);
-  const [valid, setValid] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (isAuthenticated) return;
     let cancelled = false;
     ensureValidToken()
-      .then((ok) => {
+      .then(() => {
         if (cancelled) return;
-        setValid(ok);
         setChecked(true);
       })
       .catch(() => {
@@ -32,7 +31,9 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [ensureValidToken, attempt]);
+  }, [ensureValidToken, isAuthenticated, attempt]);
+
+  if (isAuthenticated) return <>{children}</>;
 
   if (!checked) {
     return <PageLoading />;
@@ -59,9 +60,5 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!isAuthenticated || !valid) {
-    return <Navigate to={ADMIN_LOGIN_PATH} state={{ from: location }} replace />;
-  }
-
-  return <>{children}</>;
+  return <Navigate to={ADMIN_LOGIN_PATH} state={{ from: location }} replace />;
 }

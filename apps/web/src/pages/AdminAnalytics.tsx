@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { queryClient } from '../app/queryClient';
 import { Link } from 'react-router-dom';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 
@@ -79,9 +80,23 @@ function RangeTabs<T extends string>({
 export function AdminAnalytics() {
   const { locale, t } = useI18n();
 
-  const [overviewRange, setOverviewRange] = useState<AnalyticsOverviewRange>('24h');
-  const [monitorRange, setMonitorRange] = useState<AnalyticsRange>('24h');
-  const [selectedMonitorId, setSelectedMonitorId] = useState<number | null>(null);
+  const [overviewRange, setOverviewRange] = useState<AnalyticsOverviewRange>(
+    () =>
+      queryClient.getQueryData<Awaited<ReturnType<typeof fetchAdminSettings>>>(['admin-settings'])
+        ?.settings.admin_default_overview_range ?? '24h',
+  );
+  const [monitorRange, setMonitorRange] = useState<AnalyticsRange>(
+    () =>
+      queryClient.getQueryData<Awaited<ReturnType<typeof fetchAdminSettings>>>(['admin-settings'])
+        ?.settings.admin_default_monitor_range ?? '24h',
+  );
+  const [selectedMonitorId, setSelectedMonitorId] = useState<number | null>(
+    () =>
+      queryClient.getQueryData<Awaited<ReturnType<typeof fetchAllAdminMonitors>>>([
+        'admin-monitors',
+        'all',
+      ])?.monitors[0]?.id ?? null,
+  );
   const [notice, setNotice] = useState<{ tone: 'success' | 'danger'; title: string } | null>(null);
 
   const settingsQuery = useQuery({
@@ -95,7 +110,7 @@ export function AdminAnalytics() {
   });
 
   const monitorsQuery = useQuery({
-    queryKey: ['admin-monitors', 'for-analytics'],
+    queryKey: ['admin-monitors', 'all'],
     queryFn: () => fetchAllAdminMonitors(),
   });
 

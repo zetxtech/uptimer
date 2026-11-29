@@ -51,7 +51,7 @@ type ProbeFormState = {
 };
 
 const PROBES_QUERY_KEY = ['admin-probes'] as const;
-const MONITORS_QUERY_KEY = ['admin-monitors', 'for-probes'] as const;
+const MONITORS_QUERY_KEY = ['admin-monitors', 'all'] as const;
 
 function errorMessage(err: unknown): string | null {
   if (!err) return null;

@@ -100,11 +100,11 @@ export function AdminReporting() {
 
   const settingsQuery = useQuery({ queryKey: ['admin-settings'], queryFn: fetchAdminSettings });
   const monitorsQuery = useQuery({
-    queryKey: ['admin-monitors', 'for-reporting'],
+    queryKey: ['admin-monitors', 'all'],
     queryFn: () => fetchAllAdminMonitors(),
   });
   const incidentsQuery = useQuery({
-    queryKey: ['admin-incidents', 'for-reporting'],
+    queryKey: ['admin-incidents', 'open'],
     queryFn: () => fetchAdminIncidents(200),
   });
   const overviewQuery = useQuery({
