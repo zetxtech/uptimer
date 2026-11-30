@@ -4414,17 +4414,68 @@ button,
 }
 
 .ui-admin-app .ui-monitor-page-actions {
+  --admin-toolbar-height: var(--admin-control-height);
   gap: 8px;
 }
 
-.ui-admin-app .ui-monitor-page-header .ui-monitor-filter-button {
-  height: var(--admin-control-height);
-  min-width: var(--admin-control-height);
+.ui-admin-app .ui-monitor-page-actions .ui-search {
+  height: var(--admin-toolbar-height);
+  border-radius: 8px;
+}
+
+.ui-admin-app .ui-monitor-page-search .ui-search::placeholder {
+  color: var(--color-text-muted);
+}
+
+.ui-admin-app .ui-monitor-page-header .ui-monitor-filter-button,
+.ui-admin-app .ui-monitor-page-header .ui-monitor-page-actions > .relative > .ui-icon-btn {
+  height: var(--admin-toolbar-height);
+  min-height: var(--admin-toolbar-height);
+  min-width: var(--admin-toolbar-height);
+  border-radius: 8px;
   font-size: var(--admin-text);
 }
 
-.ui-admin-app .ui-monitor-page-header .ui-monitor-create-button {
+.ui-admin-app .ui-monitor-page-header .ui-split-button {
+  height: var(--admin-toolbar-height);
+  min-width: 0;
+}
+
+.ui-admin-app .ui-monitor-page-header .ui-split-button > .ui-monitor-create-button {
+  width: auto;
+  min-width: 132px;
+  height: 100%;
+  min-height: 0;
+  padding-inline: 16px;
+  white-space: nowrap;
   font-size: var(--admin-text);
+}
+
+.ui-admin-app .ui-monitor-page-header .ui-split-button-caret {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 100%;
+}
+
+.ui-admin-app .ui-monitor-page-header .ui-split-button-caret svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ui-admin-app .ui-monitor-page-header .ui-monitor-filter-panel,
+.ui-admin-app .ui-monitor-page-header .ui-split-button > [role='menu'],
+.ui-admin-app .ui-monitor-page-actions .ui-sort-menu {
+  top: calc(100% + 6px);
+}
+
+.ui-admin-app .ui-monitor-page-header .ui-split-button > [role='menu'] {
+  min-width: 190px;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+}
+
+.ui-admin-app .ui-monitor-page-actions .ui-sort-menu-item {
+  height: var(--admin-control-height);
 }
 
 .ui-admin-app .ui-range-segment {
