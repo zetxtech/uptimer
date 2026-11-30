@@ -6,6 +6,95 @@
 @tailwind components;
 @tailwind utilities;
 
+/* The admin type scale also applies to menus rendered in portals. */
+:root:has(.ui-admin-app, .ui-auth-page) {
+  --admin-font-step: 2px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-xs, [class~="text-[11px]"]) {
+  font-size: 13px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="text-[10px]"] {
+  font-size: 12px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="text-[12px]"] {
+  font-size: 14px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-sm, .text-base, [class~="text-[13px]"]) {
+  font-size: 15px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="text-[14px]"] {
+  font-size: 16px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-md, [class~="text-[15px]"]) {
+  font-size: 17px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="text-[16px]"] {
+  font-size: 18px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) .text-lg {
+  font-size: 19px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-xl, [class~="text-[20px]"]) {
+  font-size: 22px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) .text-2xl {
+  font-size: 26px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="text-[28px]"] {
+  font-size: 30px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) .text-3xl {
+  font-size: 32px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) .text-4xl {
+  font-size: 34px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) .text-xs:not([class*="leading-"]) {
+  line-height: 18px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-sm, .text-base):not([class*="leading-"]) {
+  line-height: 22px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) .leading-4 {
+  line-height: 18px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) .leading-5 {
+  line-height: 22px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) .leading-6 {
+  line-height: 26px;
+}
+
+:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="leading-[18px]"] {
+  line-height: 20px;
+}
+
+@media (min-width: 640px) {
+  :where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="sm:text-xl"] {
+    font-size: 22px;
+    line-height: 30px;
+  }
+}
+
+
 @font-face {
   font-family: 'Inter';
   font-style: normal;
@@ -144,7 +233,7 @@ body {
     system-ui,
     -apple-system,
     sans-serif;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   background-color: var(--color-bg);
   color: var(--color-text-primary);
   line-height: 1.5;
@@ -399,7 +488,7 @@ a {
   background: var(--color-input-bg);
   color: var(--color-text-primary);
   padding: 0 12px;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   line-height: 1.35;
   transition:
     border-color 0.16s ease,
@@ -533,7 +622,7 @@ a {
   gap: 0.5rem;
   padding: 0.5rem 0.6rem;
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   line-height: 1.35;
   color: var(--color-text-primary);
   cursor: pointer;
@@ -585,7 +674,7 @@ a {
 .ui-label {
   display: block;
   margin-bottom: 0.375rem;
-  font-size: 12px;
+  font-size: calc(12px + var(--admin-font-step, 0px));
   font-weight: 500;
   color: var(--color-text-secondary);
 }
@@ -594,8 +683,8 @@ a {
   /* Reference field pitch: control → help 10 px. */
   margin-top: 0.625rem;
   margin-left: 0.25rem;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: calc(12px + var(--admin-font-step, 0px));
+  line-height: calc(18px + var(--admin-font-step, 0px));
   color: var(--color-text-secondary);
 }
 
@@ -611,8 +700,8 @@ a {
   height: 31px;
   padding: 0 8px;
   border-radius: 8px;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
+  line-height: calc(20px + var(--admin-font-step, 0px));
   color: var(--color-text-secondary);
   transition:
     background-color 0.12s ease,
@@ -672,22 +761,22 @@ a {
 }
 
 .ui-form-banner-title {
-  font-size: 16px;
+  font-size: calc(16px + var(--admin-font-step, 0px));
   font-weight: 600;
-  line-height: 22px;
+  line-height: calc(22px + var(--admin-font-step, 0px));
   color: var(--color-text-primary);
 }
 
 .ui-form-banner-body {
   margin-top: 6px;
-  font-size: 14px;
-  line-height: 21.7px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
+  line-height: calc(21.7px + var(--admin-font-step, 0px));
   color: var(--color-text-secondary);
 }
 
 .ui-error {
   margin-top: 0.375rem;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   color: #dc2626;
 }
 
@@ -731,9 +820,9 @@ a {
   padding: 14px 20px;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-bg-secondary);
-  font-size: 14px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
   font-weight: 500;
-  line-height: 18px;
+  line-height: calc(18px + var(--admin-font-step, 0px));
   color: var(--color-text-primary);
 }
 
@@ -750,9 +839,9 @@ a {
   padding: 14px 20px;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-bg-secondary);
-  font-size: 14px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
   font-weight: 500;
-  line-height: 18px;
+  line-height: calc(18px + var(--admin-font-step, 0px));
   color: var(--color-text-primary);
 }
 
@@ -928,7 +1017,7 @@ button,
   input[type='datetime-local'],
   select,
   textarea {
-    font-size: 16px;
+    font-size: calc(16px + var(--admin-font-step, 0px));
   }
 }
 
@@ -973,7 +1062,7 @@ button,
 .ui-auth-mark {
   display: block;
   color: #fff;
-  font-size: 20px;
+  font-size: calc(20px + var(--admin-font-step, 0px));
   font-weight: 700;
   letter-spacing: -0.08em;
   line-height: 1;
@@ -984,7 +1073,7 @@ button,
   align-items: center;
   gap: 0.5rem;
   color: #939db8;
-  font-size: 12px;
+  font-size: calc(12px + var(--admin-font-step, 0px));
   transition: color 0.15s ease;
 }
 
@@ -996,7 +1085,7 @@ button,
   display: block;
   margin-bottom: 0.5rem;
   color: #939db8;
-  font-size: 12px;
+  font-size: calc(12px + var(--admin-font-step, 0px));
   font-weight: 500;
 }
 
@@ -1007,7 +1096,7 @@ button,
   border-radius: 0.625rem;
   background: #171a25;
   color: #f5f6fb;
-  font-size: 14px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
 }
 
 .ui-auth-page .ui-auth-input::placeholder {
@@ -1028,7 +1117,7 @@ button,
   border-radius: 0.5rem;
   background: #5b63d3;
   color: #fff;
-  font-size: 14px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
   font-weight: 500;
   box-shadow: none;
 }
@@ -1047,7 +1136,7 @@ button,
 }
 
 .ui-metric-label {
-  font-size: 11px;
+  font-size: calc(11px + var(--admin-font-step, 0px));
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1182,7 +1271,7 @@ button,
   border: 1px solid var(--color-input-border);
   background: var(--color-input-bg);
   padding: 0 0.5rem;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   color: var(--color-text-primary);
   transition:
     background-color 0.16s ease,
@@ -1253,7 +1342,7 @@ button,
   height: 2.25rem;
   padding-inline: 0.625rem;
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 500;
   color: var(--color-text-secondary);
   transition:
@@ -1305,7 +1394,7 @@ button,
 .ui-admin-nav-heading {
   padding: 0 0.625rem 0.375rem;
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: calc(11px + var(--admin-font-step, 0px));
   font-weight: 600;
   letter-spacing: 0.025em;
 }
@@ -1326,7 +1415,7 @@ button,
   padding: 0 0.625rem;
   border-radius: 0.5rem;
   color: var(--color-text-primary);
-  font-size: 14px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
   font-weight: 500;
   white-space: nowrap;
   transition:
@@ -1448,7 +1537,7 @@ button,
 }
 
 .ui-monitor-tabs .ui-tab {
-  font-size: 14px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
   font-weight: 400;
   color: var(--color-text-secondary);
 }
@@ -1483,7 +1572,7 @@ button,
 
 .ui-monitor-page-search .ui-search {
   height: 36px;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   border-color: var(--color-input-border);
   background: var(--color-card);
 }
@@ -1531,7 +1620,7 @@ button,
   padding: 0 21px;
   border-bottom: 1px solid var(--color-border);
   color: var(--color-text-primary);
-  font-size: 16px;
+  font-size: calc(16px + var(--admin-font-step, 0px));
   font-weight: 600;
 }
 
@@ -1553,9 +1642,9 @@ button,
 .ui-monitor-filter-label {
   margin: 0 0 6px 6px;
   color: var(--color-text-secondary);
-  font-size: 14px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
   font-weight: 400;
-  line-height: 18px;
+  line-height: calc(18px + var(--admin-font-step, 0px));
 }
 
 .ui-select-trigger.ui-monitor-filter-status-select {
@@ -1566,7 +1655,7 @@ button,
   border-radius: 8px;
   background: var(--color-bg-secondary);
   color: var(--color-text-primary);
-  font-size: 16px;
+  font-size: calc(16px + var(--admin-font-step, 0px));
 }
 
 .ui-monitor-filter-footer {
@@ -1585,7 +1674,7 @@ button,
   border-radius: 10px;
   background: var(--color-bg-secondary);
   color: var(--color-text-secondary);
-  font-size: 14px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
   font-weight: 500;
   transition:
     background-color 0.12s ease,
@@ -1604,7 +1693,7 @@ button,
   border: 1px solid var(--color-btn-primary-border);
   border-right: 0;
   border-radius: 8px 0 0 8px;
-  font-size: 14px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
   font-weight: 500;
   letter-spacing: -0.01em;
 }
@@ -1748,7 +1837,7 @@ button,
 .ui-bulk-bar-count {
   flex: 0 0 70px;
   padding: 0 8px;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 500;
   color: var(--color-text-primary);
   white-space: nowrap;
@@ -1769,7 +1858,7 @@ button,
   height: 32px;
   padding: 0 10px;
   border-radius: 8px;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 500;
   color: var(--color-text-secondary);
   transition:
@@ -1905,7 +1994,7 @@ button,
   gap: 10px;
   padding: 0 10px;
   border-radius: 6px;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   color: var(--color-text-secondary);
   text-align: left;
   transition:
@@ -2019,14 +2108,14 @@ button,
 
 .ui-group-head-count {
   padding-right: 4px;
-  font-size: 12px;
+  font-size: calc(12px + var(--admin-font-step, 0px));
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .ui-group-head-name {
   margin: 0 4px;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 500;
   /* Reference group header title is the muted secondary tone, not the row white. */
   color: var(--color-text-secondary);
@@ -2143,17 +2232,17 @@ button,
 
 .ui-monitor-name {
   color: var(--color-text-primary);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 600;
-  line-height: 18px;
+  line-height: calc(18px + var(--admin-font-step, 0px));
 }
 
 .ui-monitor-meta {
   gap: 10px;
   color: var(--color-text-secondary);
-  font-size: 12px;
+  font-size: calc(12px + var(--admin-font-step, 0px));
   font-weight: 400;
-  line-height: 16px;
+  line-height: calc(16px + var(--admin-font-step, 0px));
 }
 
 /* Reference second line: state word, 10 px gap (from .ui-monitor-meta), a fixed 120 px duration
@@ -2187,7 +2276,7 @@ button,
   border-radius: 8px;
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 500;
   white-space: nowrap;
 }
@@ -2238,7 +2327,7 @@ button,
   align-items: center;
   gap: 6px;
   color: var(--color-paused);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 500;
   white-space: nowrap;
 }
@@ -2264,8 +2353,8 @@ button,
   align-items: center;
   gap: 0.5rem;
   color: var(--color-text-secondary);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
+  line-height: calc(18px + var(--admin-font-step, 0px));
   font-variant-numeric: tabular-nums;
 }
 
@@ -2319,7 +2408,7 @@ button,
 
 .ui-nav-count {
   margin-left: auto;
-  font-size: 12px;
+  font-size: calc(12px + var(--admin-font-step, 0px));
   font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
 }
@@ -2330,7 +2419,7 @@ button,
   gap: 0.375rem;
   height: 2.25rem;
   border-bottom: 2px solid transparent;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 500;
   color: var(--color-text-muted);
   transition:
@@ -2348,7 +2437,7 @@ button,
 }
 
 .ui-page-title {
-  font-size: 28px;
+  font-size: calc(28px + var(--admin-font-step, 0px));
   line-height: 1.2;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -2369,7 +2458,7 @@ button,
   border: 0;
   border-radius: 0.25rem;
   background: var(--color-border);
-  font-size: 11px;
+  font-size: calc(11px + var(--admin-font-step, 0px));
   line-height: 1;
   color: var(--color-text-muted);
 }
@@ -2410,7 +2499,7 @@ button,
   overflow: hidden;
   border: 1px solid var(--color-border);
   border-radius: 2px;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   line-height: 1;
   pointer-events: none;
 }
@@ -2426,7 +2515,7 @@ button,
   height: 32px;
   border: 1px solid var(--color-border);
   background: transparent;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   color: var(--color-text-secondary);
   transition:
     background-color 0.12s ease,
@@ -2496,7 +2585,7 @@ button,
 .ui-compact {
   padding-top: 0.4rem;
   padding-bottom: 0.4rem;
-  font-size: 14px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
   line-height: 1.25rem;
   border-radius: var(--radius-sm);
 }
@@ -2533,7 +2622,7 @@ button,
   padding: 0 1rem;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-table-head);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 500;
   color: var(--color-text-secondary);
 }
@@ -2598,7 +2687,7 @@ button,
   padding-top: 0;
   padding-bottom: 0;
   border-bottom: 1px solid var(--color-border);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   color: var(--color-text-secondary);
 }
 
@@ -2622,7 +2711,7 @@ button,
   border-radius: 4px;
   background: var(--color-bg-secondary);
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   line-height: 1;
 }
 
@@ -2648,15 +2737,15 @@ button,
 }
 
 .ui-incident-name {
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 600;
-  line-height: 19px;
+  line-height: calc(19px + var(--admin-font-step, 0px));
   color: var(--color-text-primary);
 }
 
 .ui-incident-meta {
-  font-size: 13px;
-  line-height: 19px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
+  line-height: calc(19px + var(--admin-font-step, 0px));
   color: var(--color-text-secondary);
 }
 
@@ -2667,7 +2756,7 @@ button,
 
 .ui-incident-row .ui-incident-row-state {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: calc(12px + var(--admin-font-step, 0px));
 }
 
 .ui-incident-row-meta {
@@ -2676,8 +2765,8 @@ button,
   gap: 8px;
   flex-wrap: wrap;
   margin-top: 6px;
-  font-size: 11px;
-  line-height: 17px;
+  font-size: calc(11px + var(--admin-font-step, 0px));
+  line-height: calc(17px + var(--admin-font-step, 0px));
   color: var(--color-text-muted);
 }
 
@@ -2693,8 +2782,8 @@ button,
   align-items: center;
   padding: 0 6px;
   border-radius: 999px;
-  font-size: 11px;
-  line-height: 16px;
+  font-size: calc(11px + var(--admin-font-step, 0px));
+  line-height: calc(16px + var(--admin-font-step, 0px));
   white-space: nowrap;
 }
 
@@ -2709,8 +2798,8 @@ button,
 }
 
 .ui-incident-row-state {
-  font-size: 13px;
-  line-height: 19px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
+  line-height: calc(19px + var(--admin-font-step, 0px));
 }
 
 .ui-incident-row-status {
@@ -2750,20 +2839,20 @@ button,
 }
 
 .ui-incident-monitors {
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   color: var(--color-text-secondary);
 }
 
 .ui-incident-length {
   text-align: right;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-variant-numeric: tabular-nums;
   color: var(--color-text-secondary);
 }
 
 .ui-incident-acknowledged {
   color: var(--color-text-muted);
-  font-size: 12px;
+  font-size: calc(12px + var(--admin-font-step, 0px));
   white-space: nowrap;
 }
 
@@ -2800,7 +2889,7 @@ button,
 .ui-incident-bulk-count {
   padding: 0 10px 0 4px;
   color: var(--color-text-primary);
-  font-size: 14px;
+  font-size: calc(14px + var(--admin-font-step, 0px));
   font-weight: 500;
   white-space: nowrap;
 }
@@ -2813,7 +2902,7 @@ button,
   padding: 0 10px;
   border-radius: 8px;
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 500;
   white-space: nowrap;
   transition:
@@ -2868,7 +2957,7 @@ button,
   justify-content: center;
   border-radius: 6px;
   color: var(--color-text-muted);
-  font-size: 12px;
+  font-size: calc(12px + var(--admin-font-step, 0px));
   font-variant-numeric: tabular-nums;
   transition:
     background-color 0.12s ease,
@@ -2898,7 +2987,7 @@ button,
   align-items: center;
   justify-content: center;
   color: var(--color-text-muted);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
 }
 
 @media (max-width: 767px) {
@@ -2967,7 +3056,7 @@ button,
 .ui-heartbeat-head {
   min-height: 42px;
   border-bottom: 1px solid var(--color-border-light);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   color: var(--color-text-secondary);
 }
 
@@ -2984,7 +3073,7 @@ button,
 }
 
 .ui-heartbeat-state {
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
 }
 
 .ui-resource-grid {
@@ -2999,7 +3088,7 @@ button,
   min-height: 37px;
   border-bottom: 1px solid var(--color-border);
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
 }
 
 .ui-resource-head > *:first-child {
@@ -3068,7 +3157,7 @@ button,
   min-height: 37px;
   border-bottom: 1px solid var(--color-border);
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 500;
 }
 
@@ -3115,7 +3204,7 @@ button,
 
 .ui-uptime-table {
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
 }
 
 .ui-uptime-table th {
@@ -3124,7 +3213,7 @@ button,
   border-bottom: 1px solid var(--color-border);
   background: var(--color-table-head);
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 500;
   text-align: right;
 }
@@ -3174,7 +3263,7 @@ button,
   border-radius: var(--radius-sm);
   background: var(--color-input-bg);
   color: var(--color-text-primary);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   text-align: left;
 }
 
@@ -3220,7 +3309,7 @@ button,
 }
 
 .ui-calendar-month {
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   font-weight: 600;
   color: var(--color-text-primary);
 }
@@ -3252,7 +3341,7 @@ button,
   grid-template-columns: repeat(7, 1fr);
   margin-bottom: 4px;
   color: var(--color-text-muted);
-  font-size: 11px;
+  font-size: calc(11px + var(--admin-font-step, 0px));
   font-weight: 500;
   text-align: center;
 }
@@ -3269,7 +3358,7 @@ button,
   height: 32px;
   border-radius: 6px;
   color: var(--color-text-primary);
-  font-size: 13px;
+  font-size: calc(13px + var(--admin-font-step, 0px));
   transition:
     background-color 0.12s ease,
     color 0.12s ease;
@@ -4160,15 +4249,15 @@ button,
 
 /* Admin typography and control sizing. */
 .ui-admin-app {
-  --admin-text: 13px;
-  --admin-text-small: 12px;
-  --admin-action-text: 15px;
-  --admin-action-height: 38px;
-  --admin-control-height: 36px;
-  --admin-control-compact: 32px;
+  --admin-text: 15px;
+  --admin-text-small: 14px;
+  --admin-action-text: 17px;
+  --admin-action-height: 40px;
+  --admin-control-height: 38px;
+  --admin-control-compact: 34px;
   --admin-control-radius: 7px;
   font-size: var(--admin-text);
-  line-height: 20px;
+  line-height: 22px;
 }
 
 .ui-admin-app .ui-admin-page {
@@ -4176,14 +4265,14 @@ button,
 }
 
 .ui-admin-app .ui-page-title {
-  font-size: 26px;
-  line-height: 32px;
+  font-size: 28px;
+  line-height: 34px;
 }
 
 .ui-admin-app .ui-admin-section-title {
   color: var(--color-text-primary);
-  font-size: 15px;
-  line-height: 22px;
+  font-size: 17px;
+  line-height: 24px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -4191,24 +4280,24 @@ button,
 .ui-admin-app .ui-admin-description {
   color: var(--color-text-secondary);
   font-size: var(--admin-text);
-  line-height: 20px;
+  line-height: 22px;
 }
 
 .ui-admin-app .ui-admin-field-title,
 .ui-admin-app .ui-label {
   font-size: var(--admin-text);
-  line-height: 18px;
+  line-height: 20px;
   font-weight: 500;
 }
 
 .ui-admin-app .ui-help {
   font-size: var(--admin-text-small);
-  line-height: 18px;
+  line-height: 20px;
 }
 
 .ui-admin-app .ui-metric-label {
   font-size: var(--admin-text-small);
-  line-height: 18px;
+  line-height: 20px;
   letter-spacing: 0;
   text-transform: none;
 }
@@ -4216,7 +4305,7 @@ button,
 .ui-admin-app .ui-action-button,
 .ui-admin-app .ui-btn {
   font-size: var(--admin-text);
-  line-height: 18px;
+  line-height: 20px;
 }
 
 .ui-admin-app .ui-action-button:not(.ui-monitor-create-button) {
@@ -4251,7 +4340,7 @@ button,
   border-radius: 7px;
   font-size: var(--admin-action-text);
   font-weight: 500;
-  line-height: 22px;
+  line-height: 24px;
 }
 
 .ui-admin-app .ui-admin-inline-action > svg {
@@ -4271,14 +4360,14 @@ button,
 .ui-admin-app .ui-chart-empty,
 .ui-admin-loading {
   color: var(--color-text-secondary);
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 500;
-  line-height: 22px;
+  line-height: 24px;
 }
 
 .ui-admin-app :is(.ui-input, .ui-select, .ui-date-field) {
   font-size: var(--admin-text);
-  line-height: 18px;
+  line-height: 20px;
   border-radius: var(--admin-control-radius);
 }
 
@@ -4293,7 +4382,7 @@ button,
 
 .ui-admin-app .ui-textarea {
   font-size: var(--admin-text);
-  line-height: 20px;
+  line-height: 22px;
   border-radius: var(--admin-control-radius);
 }
 
@@ -4306,7 +4395,7 @@ button,
 .ui-admin-app .ui-monitor-filter-apply {
   height: var(--admin-control-height);
   font-size: var(--admin-text);
-  line-height: 18px;
+  line-height: 20px;
 }
 
 .ui-admin-app .ui-monitor-filter-body {
@@ -4345,30 +4434,50 @@ button,
   padding-inline: 14px;
   font-size: var(--admin-action-text);
   font-weight: 500;
-  line-height: 22px;
+  line-height: 24px;
   white-space: nowrap;
 }
 
 .ui-admin-app .ui-chart-region-select.ui-compact {
   height: var(--admin-action-height);
   font-size: var(--admin-action-text);
-  line-height: 22px;
+  line-height: 24px;
 }
 
 .ui-admin-app .ui-admin-metric-switch > button {
-  min-height: 32px;
-  font-size: 14px;
-  line-height: 20px;
+  min-height: 34px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.ui-admin-app :is(.ui-tab, .ui-side-link) {
+  min-height: 40px;
+}
+
+.ui-admin-app .ui-action-button.h-8 {
+  min-height: var(--admin-control-compact);
+}
+
+.ui-admin-app .ui-action-button.h-9 {
+  min-height: var(--admin-control-height);
+}
+
+.ui-admin-app .ui-action-button.h-10 {
+  min-height: 42px;
+}
+
+.ui-admin-app :is(.ui-input, .ui-select):not(.ui-compact):not(.ui-admin-inline-field) {
+  min-height: var(--admin-control-height);
 }
 
 .ui-admin-app .ui-table {
   font-size: var(--admin-text);
-  line-height: 20px;
+  line-height: 22px;
 }
 
 .ui-admin-app .ui-table thead th {
   font-size: var(--admin-text-small);
-  line-height: 18px;
+  line-height: 20px;
 }
 
 .ui-admin-app .ui-table tbody td {
@@ -4378,15 +4487,15 @@ button,
 
 .ui-auth-page .ui-auth-input,
 .ui-auth-page .ui-auth-submit {
-  height: 44px;
+  height: 46px;
   border-radius: 8px;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 16px;
+  line-height: 22px;
 }
 
 .ui-auth-page .ui-auth-label {
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 15px;
+  line-height: 20px;
 }
 
 @media (max-width: 639px) {
@@ -4395,8 +4504,8 @@ button,
   }
 
   .ui-admin-app .ui-page-title {
-    font-size: 23px;
-    line-height: 29px;
+    font-size: 25px;
+    line-height: 31px;
   }
 
   .ui-admin-app .ui-monitor-page-header {
