@@ -81,7 +81,7 @@ export function LatencyChart({ points, height = 200 }: LatencyChartProps) {
           dataKey="latency_plot"
           stroke={lineColor}
           strokeWidth={2}
-          dot={false}
+          dot={data.length === 1 ? { r: 3 } : false}
           connectNulls
         />
       </LineChart>

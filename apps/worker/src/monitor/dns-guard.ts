@@ -38,7 +38,7 @@ export async function assertPublicDnsHostname(
         const url = `${DNS_ENDPOINT}?name=${encodeURIComponent(host)}&type=${type}`;
         const response = await fetch(url, {
           headers: { Accept: 'application/dns-json' },
-          redirect: 'error',
+          redirect: 'manual',
           cache: 'no-store',
           signal: AbortSignal.timeout(deadlineMs),
         });

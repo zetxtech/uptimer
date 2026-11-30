@@ -111,7 +111,7 @@ export async function dispatchProvider(args: {
       headers,
       body: JSON.stringify(body),
       signal: controller.signal,
-      redirect: 'error',
+      redirect: 'manual',
       cache: 'no-store',
     });
     response.body?.cancel();

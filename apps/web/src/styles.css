@@ -2233,7 +2233,7 @@ button,
 .ui-monitor-name {
   color: var(--color-text-primary);
   font-size: calc(13px + var(--admin-font-step, 0px));
-  font-weight: 600;
+  font-weight: 500;
   line-height: calc(18px + var(--admin-font-step, 0px));
 }
 
@@ -2738,7 +2738,7 @@ button,
 
 .ui-incident-name {
   font-size: calc(13px + var(--admin-font-step, 0px));
-  font-weight: 600;
+  font-weight: 500;
   line-height: calc(19px + var(--admin-font-step, 0px));
   color: var(--color-text-primary);
 }

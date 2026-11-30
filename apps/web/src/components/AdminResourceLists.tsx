@@ -124,7 +124,7 @@ export function NotificationChannelList({
             >
               <ResourceIcon path="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0" />
               <span className="min-w-0">
-                <span className="block truncate font-semibold text-ink">{channel.name}</span>
+                <span className="block truncate font-medium text-ink">{channel.name}</span>
                 <span className="mt-0.5 block truncate text-xs text-ink-2">
                   {channel.config_json.preset === 'custom' || !channel.config_json.preset
                     ? 'Webhook'
@@ -252,7 +252,7 @@ export function NotificationGroupList({
               >
                 <ResourceIcon path="m3 7.5 9-5.25 9 5.25-9 5.25L3 7.5Zm0 4.5 9 5.25L21 12M3 16.5l9 5.25 9-5.25" />
                 <span className="min-w-0">
-                  <span className="block truncate font-semibold text-ink">{group.name}</span>
+                  <span className="block truncate font-medium text-ink">{group.name}</span>
                   <span
                     className={cn(
                       'mt-0.5 block text-xs text-ink-2',
@@ -414,7 +414,7 @@ export function MaintenanceList({
                       className="min-w-0 text-left"
                       onClick={() => onEdit(window)}
                     >
-                      <span className="block truncate font-semibold text-ink">{window.title}</span>
+                      <span className="block truncate font-medium text-ink">{window.title}</span>
                       <span className="mt-1 block text-xs text-ink-2 tabular-nums">
                         {formatDateTime(window.starts_at, timeZone, locale)} –{' '}
                         {formatDateTime(window.ends_at, timeZone, locale)}

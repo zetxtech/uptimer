@@ -210,7 +210,7 @@ describe('admin notification deliveries', () => {
       expect(res.status).toBe(200);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const init = fetchMock.mock.calls[0]?.[1] as RequestInit;
-      expect(init.redirect).toBe('error');
+      expect(init.redirect).toBe('manual');
       const result = database
         .prepare('SELECT status, error FROM notification_deliveries WHERE id = 1')
         .get() as { status: string; error: string };

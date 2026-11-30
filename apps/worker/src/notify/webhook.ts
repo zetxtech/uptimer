@@ -331,7 +331,7 @@ async function dispatchCustomWebhookRequest(args: {
       headers,
       signal: controller.signal,
       cache: 'no-store',
-      redirect: 'error',
+      redirect: 'manual',
     };
 
     if (canHaveBody && rawBody) {

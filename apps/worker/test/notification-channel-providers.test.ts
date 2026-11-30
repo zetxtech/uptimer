@@ -145,7 +145,7 @@ describe('notification provider configuration', () => {
       title: 'Uptimer',
       body: 'Unavailable',
     });
-    expect(init.redirect).toBe('error');
+    expect(init.redirect).toBe('manual');
   });
 
   it('sends Resend with a stable, channel-specific idempotency key', async () => {

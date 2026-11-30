@@ -59,6 +59,36 @@ describe('DNS egress address guard', () => {
     expect(fetchMock.mock.calls[0]?.[0]).toContain('cloudflare-dns.com/dns-query');
   });
 
+  it('uses a redirect mode supported by Workers', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.redirect !== 'manual') throw new TypeError('Invalid redirect value');
+      const type = Number(new URL(url).searchParams.get('type'));
+      return Response.json({
+        Status: 0,
+        Answer: type === 1 ? [{ type, data: '93.184.216.34' }] : [],
+      });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    await expect(assertPublicDnsHostname('example.com')).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects resolver redirects without following them', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string) =>
+        new Response(null, {
+          status: 302,
+          headers: { Location: 'https://other.example.com/dns-query' },
+        }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    await expect(assertPublicDnsHostname('example.com')).rejects.toThrow(/lookup failed/);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      fetchMock.mock.calls.every(([url]) => String(url).startsWith('https://cloudflare-dns.com/')),
+    ).toBe(true);
+  });
+
   it('blocks any private address even when another record is public', async () => {
     stubDns({ A: ['93.184.216.34', '10.0.0.20'] });
     await expect(assertPublicDnsHostname('mixed.example.com')).rejects.toThrow(

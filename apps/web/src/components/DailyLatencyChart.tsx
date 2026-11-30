@@ -102,7 +102,7 @@ export function DailyLatencyChart({ points, height = 220 }: DailyLatencyChartPro
           dataKey="p95_latency_plot"
           stroke={p95Color}
           strokeWidth={2}
-          dot={false}
+          dot={data.length === 1 ? { r: 3 } : false}
           connectNulls
         />
         <Line
@@ -110,7 +110,7 @@ export function DailyLatencyChart({ points, height = 220 }: DailyLatencyChartPro
           dataKey="p50_latency_plot"
           stroke={p50Color}
           strokeWidth={1}
-          dot={false}
+          dot={data.length === 1 ? { r: 3 } : false}
           connectNulls
         />
       </LineChart>

@@ -188,7 +188,7 @@ export function AdminEvents() {
                         </svg>
                       </span>
                       <div className="min-w-0">
-                        <span className="block truncate text-[13px] font-semibold leading-[19px] text-ink">
+                        <span className="block truncate text-[13px] font-medium leading-[19px] text-ink">
                           {event.monitor_name}
                         </span>
                         <div className="truncate text-[12px] leading-[19px] text-ink-2">
