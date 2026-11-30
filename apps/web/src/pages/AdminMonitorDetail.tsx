@@ -103,7 +103,7 @@ function ActionLink({
       >
         <path strokeLinecap="round" strokeLinejoin="round" d={icon} />
       </svg>
-      <span className="leading-none">{pending ? '…' : children}</span>
+      <span>{pending ? '…' : children}</span>
     </>
   );
 
@@ -530,7 +530,7 @@ export function AdminMonitorDetail() {
         </div>
 
         {/* Reference strip: icon + text links with a wide gap on desktop, wrapping on mobile. */}
-        <div className="mt-8 mb-5 -mx-2 flex flex-wrap items-center gap-2 md:gap-12">
+        <div className="ui-monitor-detail-actions mt-6 mb-5 flex flex-wrap items-center gap-2 md:gap-3">
           {monitor.type === 'heartbeat' ? null : (
             <ActionLink
               icon={ICON_TEST_ALERT}

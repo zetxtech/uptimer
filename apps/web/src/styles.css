@@ -4162,6 +4162,8 @@ button,
 .ui-admin-app {
   --admin-text: 13px;
   --admin-text-small: 12px;
+  --admin-action-text: 15px;
+  --admin-action-height: 38px;
   --admin-control-height: 36px;
   --admin-control-compact: 32px;
   --admin-control-radius: 7px;
@@ -4239,12 +4241,35 @@ button,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: var(--admin-control-compact);
-  padding: 0 9px;
-  border-radius: 6px;
-  font-size: var(--admin-text);
-  line-height: 18px;
+  gap: 8px;
+  min-height: var(--admin-action-height);
+  padding: 0 12px;
+  border-radius: 7px;
+  font-size: var(--admin-action-text);
+  font-weight: 500;
+  line-height: 22px;
+}
+
+.ui-admin-app .ui-admin-inline-action > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ui-admin-app .ui-monitor-detail-actions .ui-admin-inline-action {
+  color: var(--color-text-primary);
+}
+
+.ui-admin-app .ui-monitor-detail-actions .ui-admin-inline-action[disabled],
+.ui-admin-app .ui-monitor-detail-actions .ui-admin-inline-action[aria-disabled='true'] {
+  color: var(--color-text-muted);
+}
+
+.ui-admin-app .ui-chart-empty,
+.ui-admin-loading {
+  color: var(--color-text-secondary);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 22px;
 }
 
 .ui-admin-app :is(.ui-input, .ui-select, .ui-date-field) {
@@ -4311,22 +4336,25 @@ button,
 
 .ui-admin-app .ui-range-segment {
   width: auto;
-  min-width: 52px;
-  height: var(--admin-control-compact);
-  padding-inline: 10px;
-  font-size: var(--admin-text);
-  line-height: 18px;
+  min-width: 60px;
+  height: var(--admin-action-height);
+  padding-inline: 14px;
+  font-size: var(--admin-action-text);
+  font-weight: 500;
+  line-height: 22px;
   white-space: nowrap;
 }
 
 .ui-admin-app .ui-chart-region-select.ui-compact {
-  height: var(--admin-control-compact);
+  height: var(--admin-action-height);
+  font-size: var(--admin-action-text);
+  line-height: 22px;
 }
 
 .ui-admin-app .ui-admin-metric-switch > button {
-  min-height: 26px;
-  font-size: var(--admin-text-small);
-  line-height: 18px;
+  min-height: 32px;
+  font-size: 14px;
+  line-height: 20px;
 }
 
 .ui-admin-app .ui-table {
@@ -4373,7 +4401,7 @@ button,
   }
 
   .ui-admin-app .ui-range-segment {
-    min-width: 44px;
-    padding-inline: 8px;
+    min-width: 48px;
+    padding-inline: 10px;
   }
 }

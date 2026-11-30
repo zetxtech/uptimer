@@ -380,7 +380,7 @@ export function AdminAnalytics() {
             </div>
           )}
           {monitorsQuery.isPending ? (
-            <p className="p-4 text-sm text-ink-2">{t('common.loading')}</p>
+            <p className="ui-admin-loading p-4">{t('common.loading')}</p>
           ) : !monitorsQuery.data ? null : monitors.length === 0 ? (
             <div className="p-4">
               <EmptyState
@@ -518,7 +518,7 @@ export function AdminAnalytics() {
                   </div>
                 )}
                 {probeHistoryQuery.isLoading ? (
-                  <p className="text-sm text-ink-2">{t('common.loading')}</p>
+                  <p className="ui-admin-loading">{t('common.loading')}</p>
                 ) : probeHistoryQuery.data ? (
                   <ProbeHistoryChart
                     key={`${selectedMonitor.id}:${monitorRange}`}

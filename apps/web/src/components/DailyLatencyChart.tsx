@@ -50,7 +50,7 @@ export function DailyLatencyChart({ points, height = 220 }: DailyLatencyChartPro
   if (rawData.length === 0) {
     return (
       <div
-        className="flex items-center justify-center text-ink-2 dark:text-ink-3"
+        className="ui-chart-empty flex items-center justify-center text-ink-2 dark:text-ink-3"
         style={{ height }}
       >
         {t('common.no_latency_data')}

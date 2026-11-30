@@ -38,7 +38,11 @@ export function ProbeHistoryChart({
   const axisColor = 'var(--color-text-secondary)';
 
   if (series.length === 0) {
-    return <p className="py-8 text-center text-sm text-ink-2">{t('probes.history_empty')}</p>;
+    return (
+      <p className="ui-chart-empty py-8 text-center text-sm text-ink-2">
+        {t('probes.history_empty')}
+      </p>
+    );
   }
 
   const data = buildProbeHistoryRows(history, metric);
@@ -224,7 +228,10 @@ export function ProbeHistoryChart({
           </LineChart>
         </ResponsiveContainer>
       ) : (
-        <p className="flex items-center justify-center text-sm text-ink-2" style={{ height }}>
+        <p
+          className="ui-chart-empty flex items-center justify-center text-sm text-ink-2"
+          style={{ height }}
+        >
           {metric === 'latency' ? t('common.no_latency_data') : t('common.no_data')}
         </p>
       )}
