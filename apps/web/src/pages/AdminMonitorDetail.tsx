@@ -632,58 +632,64 @@ export function AdminMonitorDetail() {
 
         <section className="ui-panel ui-response-card mb-5 overflow-hidden">
           <header className="ui-response-header">
-            <h2 className="ui-admin-section-title">{t('monitor_detail.response_times')}</h2>
-            <div className="ui-response-region">
-              {chartRegions.length > 0 ? (
-                <label className="flex items-center gap-2 text-[13px] text-ink-2">
-                  <span className="sr-only">{t('monitor_detail.chart_region')}</span>
-                  <span className="ui-chart-region-control">
-                    {chartRegionFlag ? (
-                      <span className="ui-chart-region-flag" aria-hidden>
-                        {chartRegionFlag}
-                      </span>
-                    ) : null}
-                    <select
-                      className={cn(
-                        SELECT_CLASS,
-                        'ui-native-select ui-chart-region-select ui-compact',
-                        chartRegionFlag ? 'pl-[30px]' : 'pl-3',
-                      )}
-                      value={selectedChartRegion}
-                      aria-label={t('monitor_detail.chart_region')}
-                      onChange={(event) => setChartRegion(event.target.value)}
-                    >
-                      <option value="">{t('monitor_detail.chart_region_all')}</option>
-                      {chartRegions.map((region) => (
-                        <option key={region} value={region}>
-                          {probeHistoryQuery.data?.probes.find((probe) => probe.region === region)
-                            ?.name ?? region}
-                        </option>
-                      ))}
-                    </select>
-                  </span>
-                </label>
-              ) : null}
-            </div>
-            <div className="ui-response-controls">
-              <div className="ui-range-segments">
-                {CHART_RANGES.map((range) => (
-                  <button
-                    key={range}
-                    type="button"
-                    aria-pressed={chartRange === range}
-                    onClick={() => setChartSelection({ monitorId, range })}
-                    className="ui-range-segment"
-                  >
-                    {t(CHART_RANGE_LABELS[range])}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <h2>{t('monitor_detail.response_times')}</h2>
           </header>
           <div className="ui-response-body">
+            <div className="ui-response-toolbar">
+              <div className="ui-response-region">
+                {chartRegions.length > 0 ? (
+                  <label className="flex items-center gap-2 text-[13px] text-ink-2">
+                    <span className="sr-only">{t('monitor_detail.chart_region')}</span>
+                    <span className="ui-chart-region-control">
+                      {chartRegionFlag ? (
+                        <span className="ui-chart-region-flag" aria-hidden>
+                          {chartRegionFlag}
+                        </span>
+                      ) : null}
+                      <select
+                        className={cn(
+                          SELECT_CLASS,
+                          'ui-native-select ui-chart-region-select ui-compact',
+                          chartRegionFlag ? 'pl-[30px]' : 'pl-3',
+                        )}
+                        value={selectedChartRegion}
+                        aria-label={t('monitor_detail.chart_region')}
+                        onChange={(event) => setChartRegion(event.target.value)}
+                      >
+                        <option value="">{t('monitor_detail.chart_region_all')}</option>
+                        {chartRegions.map((region) => (
+                          <option key={region} value={region}>
+                            {probeHistoryQuery.data?.probes.find((probe) => probe.region === region)
+                              ?.name ?? region}
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                  </label>
+                ) : (
+                  <span className="ui-response-default-probe">
+                    {t('response_time.default_probe')}
+                  </span>
+                )}
+              </div>
+              <div className="ui-response-controls">
+                <div className="ui-range-segments">
+                  {CHART_RANGES.map((range) => (
+                    <button
+                      key={range}
+                      type="button"
+                      aria-pressed={chartRange === range}
+                      onClick={() => setChartSelection({ monitorId, range })}
+                      className="ui-range-segment"
+                    >
+                      {t(CHART_RANGE_LABELS[range])}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
             {responseTimeQuery.isLoading ? (
-              <div className="ui-skeleton h-[260px] w-full rounded-lg" />
+              <div className="ui-skeleton ui-response-skeleton w-full rounded-lg" />
             ) : responseTimeQuery.isError ? (
               <div
                 role="alert"

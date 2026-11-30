@@ -30,6 +30,14 @@ const analytics = (partial: Partial<MonitorAnalyticsResponse>) =>
   }) as MonitorAnalyticsResponse;
 
 describe('response time panel', () => {
+  it('retains a useful axis even if no successful response has been measured', () => {
+    expect(latencyAxisScale([])).toEqual({ max: 400, ticks: [0, 100, 200, 300, 400] });
+    expect(
+      latencyAxisScale([
+        { id: 'total', label: 'Latency', color: 'green', samples: [{ time: 1, value: null }] },
+      ]),
+    ).toEqual({ max: 400, ticks: [0, 100, 200, 300, 400] });
+  });
   it('uses tightly fitted readable axis ticks for latency spikes', () => {
     expect(
       latencyAxisScale([

@@ -87,8 +87,8 @@ export function ResponseTimePanel({
   const faults = model.faults;
   const active = faults.find((fault) => faultKey(fault) === selected) ?? faults[0];
   const compact = width < 480;
-  const height = anyLatency ? (compact ? 252 : 390) : compact ? 168 : 210;
-  const margin = { left: anyLatency ? (compact ? 56 : 65) : 12, right: 12, top: 12, bottom: 29 };
+  const height = compact ? 292 : 444;
+  const margin = { left: compact ? 55 : 74, right: compact ? 12 : 24, top: 12, bottom: 28 };
   const plotWidth = Math.max(1, width - margin.left - margin.right);
   const plotHeight = height - margin.top - margin.bottom;
   const scale = latencyAxisScale(visible);
@@ -201,7 +201,7 @@ export function ResponseTimePanel({
           ? current
           : [...current, id],
     );
-  const showPlot = hasAnyLatency || faults.length > 0;
+  const showPlot = rangeKey !== undefined;
   return (
     <div className="ui-response-panel">
       {history?.truncated && (
@@ -227,40 +227,6 @@ export function ResponseTimePanel({
                 if (fault) setSelected(faultKey(fault));
               }}
             >
-              {anyLatency &&
-                scale.ticks.map((value, i) => {
-                  return (
-                    <g key={i}>
-                      <line
-                        x1={margin.left}
-                        x2={width - margin.right}
-                        y1={y(value)}
-                        y2={y(value)}
-                        className="ui-response-grid"
-                      />
-                      <text
-                        x={margin.left - 9}
-                        y={y(value) + 4}
-                        textAnchor="end"
-                        className="ui-response-axis"
-                      >
-                        {Number(value.toFixed(1)).toLocaleString(locale)}
-                        ms
-                      </text>
-                    </g>
-                  );
-                })}
-              {!anyLatency && (
-                <rect
-                  x={margin.left}
-                  y={margin.top}
-                  width={plotWidth}
-                  height={plotHeight}
-                  rx={4}
-                  fill="var(--color-border-light)"
-                  opacity={0.23}
-                />
-              )}
               {model.failureBands.map((band) => (
                 <rect
                   key={band.start}
@@ -270,7 +236,7 @@ export function ResponseTimePanel({
                   width={Math.max(0, x(band.end) - x(band.start))}
                   height={plotHeight}
                   fill="var(--color-down)"
-                  opacity={0.12}
+                  opacity={0.045}
                 />
               ))}
               {model.outages.map((band) => (
@@ -282,9 +248,44 @@ export function ResponseTimePanel({
                     width={Math.max(0, x(band.end) - x(band.start))}
                     height={plotHeight}
                     fill="var(--color-down)"
-                    opacity={0.13}
+                    opacity={0.08}
                   />
                 </g>
+              ))}
+              {scale.ticks.map((value, i) => {
+                return (
+                  <g key={i}>
+                    <line
+                      x1={margin.left}
+                      x2={width - margin.right}
+                      y1={y(value)}
+                      y2={y(value)}
+                      className="ui-response-grid"
+                    />
+                    <text
+                      x={margin.left - 9}
+                      y={y(value) + 4}
+                      textAnchor="end"
+                      className="ui-response-axis ui-response-y-tick"
+                    >
+                      {Number(value.toFixed(1)).toLocaleString(locale)}
+                      ms
+                    </text>
+                  </g>
+                );
+              })}
+              {model.outages.map((band) => (
+                <rect
+                  key={'marker-' + band.start}
+                  className="ui-response-outage-marker"
+                  x={x(band.start)}
+                  y={height - margin.bottom - 2}
+                  width={Math.max(1, x(band.end) - x(band.start))}
+                  height={3}
+                  rx={1}
+                  fill="var(--color-down)"
+                  opacity={0.8}
+                />
               ))}
               {displayFault && (
                 <rect
@@ -311,7 +312,7 @@ export function ResponseTimePanel({
                           .join(' ')}
                         fill="none"
                         stroke={line.color}
-                        strokeWidth={line.aggregate === 'daily' ? 1.25 : 1.4}
+                        strokeWidth={line.aggregate === 'daily' ? 1.25 : 1.05}
                         strokeDasharray={line.aggregate === 'daily' ? '4 3' : undefined}
                         strokeLinecap="round"
                         strokeLinejoin="round"
@@ -340,7 +341,9 @@ export function ResponseTimePanel({
                   textAnchor="middle"
                   className="ui-response-empty-label"
                 >
-                  {hasAnyLatency ? t('common.no_latency_data') : t('response_time.no_success')}
+                  {hasAnyLatency || faults.length === 0
+                    ? t('common.no_latency_data')
+                    : t('response_time.no_success')}
                 </text>
               )}
               {ticks.map((time, index) => (
@@ -380,12 +383,24 @@ export function ResponseTimePanel({
               ))}
             </svg>
             <div className="ui-response-legend">
-              {model.series.map((line) => (
+              {(model.series.length
+                ? model.series
+                : [
+                    {
+                      id: 'latency',
+                      label: t('response_time.total'),
+                      color: 'var(--color-up-strong)',
+                      aggregate: undefined,
+                    },
+                  ]
+              ).map((line) => (
                 <button
                   key={line.id}
                   type="button"
                   className="ui-response-legend-series"
-                  aria-pressed={visible.some((item) => item.id === line.id)}
+                  aria-pressed={
+                    model.series.length === 0 || visible.some((item) => item.id === line.id)
+                  }
                   onClick={() => changeVisible(line.id)}
                   disabled={model.series.length < 2}
                 >
@@ -414,7 +429,6 @@ export function ResponseTimePanel({
                   )}
                 </span>
               )}
-              <span className="ui-response-legend-note">{t('response_time.success_only')}</span>
             </div>
             {hover !== null && (hoveredFault || closestSamples.length > 0) && (
               <div
@@ -457,7 +471,11 @@ export function ResponseTimePanel({
             <div className="ui-response-fault-strip">
               <span className="ui-response-fault-strip-label">
                 <i />
-                {label(faultSummary)}
+                {t(
+                  faultSummary.kind === 'outage'
+                    ? 'response_time.outage_reason'
+                    : 'response_time.check_reason',
+                )}
               </span>
               <strong title={reason(faultSummary)}>
                 {faultSummary.source ? faultSummary.source + ' · ' : ''}

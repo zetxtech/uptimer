@@ -143,7 +143,9 @@ export function responseTimeModel({
       }
       withGaps.push(sample);
     }
-    series = [{ id: 'latency', label: latencyLabel, color: 'var(--color-up)', samples: withGaps }];
+    series = [
+      { id: 'latency', label: latencyLabel, color: 'var(--color-up-strong)', samples: withGaps },
+    ];
     observations = checkFaults(analytics.points, interval, start, end).flatMap((fault) =>
       subtractTimeBands([fault], outages).map((band) => ({ ...fault, ...band })),
     );
@@ -170,7 +172,7 @@ export function responseTimeModel({
       series.push({
         id: 'latency',
         label: interval < step ? bucketLabel : latencyLabel,
-        color: 'var(--color-up)',
+        color: 'var(--color-up-strong)',
         samples: withOutageBreaks(samples, outages, start, end),
         ...(interval < step ? { aggregate: 'bucket' as const } : {}),
       });
@@ -201,7 +203,7 @@ export function responseTimeModel({
       series.unshift({
         id: 'daily',
         label: dailyLabel,
-        color: 'var(--color-up)',
+        color: 'var(--color-up-strong)',
         aggregate: 'daily',
         samples: withOutageBreaks(daily, outages, start, end),
       });
@@ -222,7 +224,7 @@ export function latencyAxisScale(series: ResponseSeries[]) {
   let max = 0;
   for (const line of series)
     for (const sample of line.samples) max = Math.max(max, sample.value ?? 0);
-  if (!max) return { max: 100, ticks: [0, 25, 50, 75, 100] };
+  if (!max) return { max: 400, ticks: [0, 100, 200, 300, 400] };
   const rough = Math.max(1, max / 4);
   const magnitude = 10 ** Math.floor(Math.log10(rough));
   const candidates = [1, 2, 2.5, 5, 10].map((n) => n * magnitude);
