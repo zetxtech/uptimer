@@ -2048,6 +2048,11 @@ button,
   border-color: color-mix(in srgb, var(--color-border) 72%, transparent);
 }
 
+.ui-monitor-list[data-drag-over='true'] {
+  border-color: color-mix(in srgb, var(--color-accent) 65%, var(--color-border));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
+
 .ui-monitor-groups {
   display: flex;
   flex-direction: column;
@@ -2113,7 +2118,7 @@ button,
 
 .ui-group-head-name {
   margin: 0 4px;
-  font-size: calc(13px + var(--admin-font-step, 0px));
+  font-size: calc(12.5px + var(--admin-font-step, 0px));
   font-weight: 500;
   /* Reference group header title is the muted secondary tone, not the row white. */
   color: var(--color-text-secondary);
@@ -2230,17 +2235,17 @@ button,
 
 .ui-monitor-name {
   color: var(--color-text-primary);
-  font-size: calc(13px + var(--admin-font-step, 0px));
+  font-size: calc(12.5px + var(--admin-font-step, 0px));
   font-weight: 500;
-  line-height: calc(18px + var(--admin-font-step, 0px));
+  line-height: calc(17px + var(--admin-font-step, 0px));
 }
 
 .ui-monitor-meta {
   gap: 10px;
   color: var(--color-text-secondary);
-  font-size: calc(12px + var(--admin-font-step, 0px));
+  font-size: calc(11.5px + var(--admin-font-step, 0px));
   font-weight: 400;
-  line-height: calc(16px + var(--admin-font-step, 0px));
+  line-height: calc(15px + var(--admin-font-step, 0px));
 }
 
 /* Reference second line: state word, 10 px gap (from .ui-monitor-meta), a fixed 120 px duration
@@ -2274,7 +2279,7 @@ button,
   border-radius: 8px;
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: calc(13px + var(--admin-font-step, 0px));
+  font-size: calc(12.5px + var(--admin-font-step, 0px));
   font-weight: 500;
   white-space: nowrap;
 }
@@ -2351,8 +2356,8 @@ button,
   align-items: center;
   gap: 0.5rem;
   color: var(--color-text-secondary);
-  font-size: calc(13px + var(--admin-font-step, 0px));
-  line-height: calc(18px + var(--admin-font-step, 0px));
+  font-size: calc(12.5px + var(--admin-font-step, 0px));
+  line-height: calc(17px + var(--admin-font-step, 0px));
   font-variant-numeric: tabular-nums;
 }
 
@@ -2378,8 +2383,8 @@ button,
   flex: 0 0 auto;
   place-items: center;
   color: var(--color-text-muted);
-  opacity: 0;
-  pointer-events: none;
+  opacity: 0.72;
+  pointer-events: auto;
   transition: opacity 0.14s ease;
 }
 
@@ -2574,8 +2579,7 @@ button,
 }
 
 .ui-group-head {
-  /* The header sits on the card surface, separated by a hairline rather than a tint. */
-  background: transparent;
+  background: color-mix(in srgb, var(--color-bg-secondary) 55%, var(--color-card));
   border-bottom: 1px solid color-mix(in srgb, var(--color-border) 58%, transparent);
 }
 

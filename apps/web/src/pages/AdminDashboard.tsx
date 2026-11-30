@@ -2035,7 +2035,9 @@ export function AdminDashboard() {
           'mx-auto w-full pb-8',
           tab === 'settings'
             ? 'ui-admin-page box-border w-full max-w-[1040px] px-5'
-            : 'ui-admin-page ui-monitor-page max-w-[90rem] px-5 sm:px-8 lg:px-12',
+            : tab === 'monitors'
+              ? 'ui-admin-page ui-monitor-page max-w-[89.5rem] px-5 sm:px-8 lg:px-12'
+              : 'ui-admin-page ui-monitor-page max-w-[90rem] px-5 sm:px-8 lg:px-12',
         )}
       >
         {/* Tab bodies swap in place with a short fade instead of an instant clear. */}

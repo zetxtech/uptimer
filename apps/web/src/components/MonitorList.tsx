@@ -22,6 +22,8 @@ export type MonitorIncidentFlag = {
 /** The stored label of the default group; monitors with no group land here. */
 export const DEFAULT_GROUP_LABEL = 'Ungrouped';
 
+const MONITOR_GROUP_DRAG_TYPE = 'application/x-uptimer-monitor-group';
+
 /** The reference disables Rename and Remove on the default group. */
 function isDefaultGroup(groupLabel: string): boolean {
   return groupLabel === DEFAULT_GROUP_LABEL;
@@ -300,6 +302,7 @@ export function MonitorList({
   const { t } = useI18n();
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
   const [draggingGroup, setDraggingGroup] = useState<string | null>(null);
+  const [dragOverGroup, setDragOverGroup] = useState<string | null>(null);
 
   const groupMembers = useMemo(() => {
     const map = new Map<string, AdminMonitor[]>();
@@ -335,22 +338,7 @@ export function MonitorList({
     const collapsed = collapsedGroups.includes(groupLabel);
 
     return (
-      <div
-        className="ui-group-head group/ghead flex w-full items-center justify-between"
-        onDragOver={(event) => {
-          if (draggingGroup && draggingGroup !== groupLabel && onReorderGroup) {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = 'move';
-          }
-        }}
-        onDrop={(event) => {
-          if (!onReorderGroup) return;
-          event.preventDefault();
-          const source = event.dataTransfer.getData('text/plain');
-          setDraggingGroup(null);
-          if (source && source !== groupLabel) onReorderGroup(source, groupLabel);
-        }}
-      >
+      <div className="ui-group-head group/ghead flex w-full items-center justify-between">
         {selectionMode ? (
           <SelectionCheckbox
             checked={groupAllSelected}
@@ -363,16 +351,22 @@ export function MonitorList({
         {!selectionMode && onReorderGroup ? (
           <button
             type="button"
-            draggable
+            draggable={Boolean(onReorderGroup) && groupMembers.size > 1}
             aria-label={t('admin_dashboard.group_drag', { group: groupLabelText(groupLabel) })}
             title={t('admin_dashboard.group_drag', { group: groupLabelText(groupLabel) })}
             onClick={(event) => event.preventDefault()}
             onDragStart={(event) => {
+              event.stopPropagation();
+              event.dataTransfer.setData(MONITOR_GROUP_DRAG_TYPE, groupLabel);
               event.dataTransfer.setData('text/plain', groupLabel);
               event.dataTransfer.effectAllowed = 'move';
               setDraggingGroup(groupLabel);
+              setDragOverGroup(null);
             }}
-            onDragEnd={() => setDraggingGroup(null)}
+            onDragEnd={() => {
+              setDraggingGroup(null);
+              setDragOverGroup(null);
+            }}
             className="ui-monitor-grip cursor-grab active:cursor-grabbing"
           >
             <svg viewBox="0 0 16 16" fill="currentColor">
@@ -741,7 +735,39 @@ export function MonitorList({
         <>
           <div className="ui-monitor-groups">
             {groupEntries.map(([groupLabel, members]) => (
-              <section key={groupLabel} className="ui-monitor-list">
+              <section
+                key={groupLabel}
+                className="ui-monitor-list"
+                data-drag-over={dragOverGroup === groupLabel}
+                onDragOver={(event) => {
+                  const types = Array.from(event.dataTransfer.types);
+                  const hasGroupPayload =
+                    types.includes(MONITOR_GROUP_DRAG_TYPE) ||
+                    (draggingGroup !== null && types.includes('text/plain'));
+                  if (!onReorderGroup || !hasGroupPayload || draggingGroup === groupLabel) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'move';
+                  setDragOverGroup(groupLabel);
+                }}
+                onDragLeave={(event) => {
+                  const nextTarget = event.relatedTarget;
+                  if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget))
+                    return;
+                  setDragOverGroup((current) => (current === groupLabel ? null : current));
+                }}
+                onDrop={(event) => {
+                  if (!onReorderGroup) return;
+                  const source =
+                    event.dataTransfer.getData(MONITOR_GROUP_DRAG_TYPE) ||
+                    (draggingGroup ? event.dataTransfer.getData('text/plain') : '');
+                  if (!source) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setDraggingGroup(null);
+                  setDragOverGroup(null);
+                  if (source !== groupLabel) onReorderGroup(source, groupLabel);
+                }}
+              >
                 {renderGroupHeader(groupLabel, members)}
                 {!collapsedGroups.includes(groupLabel) ? members.map(renderMonitorRow) : null}
               </section>
