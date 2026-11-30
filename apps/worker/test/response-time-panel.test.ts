@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { MonitorAnalyticsResponse, ProbeHistoryResponse } from '../../web/src/api/types';
 import {
   latencyAxisMax,
+  latencyAxisScale,
   mergeFaults,
   responseSegments,
   responseTimeModel,
@@ -29,6 +30,14 @@ const analytics = (partial: Partial<MonitorAnalyticsResponse>) =>
   }) as MonitorAnalyticsResponse;
 
 describe('response time panel', () => {
+  it('uses tightly fitted readable axis ticks for latency spikes', () => {
+    expect(
+      latencyAxisScale([
+        { id: 'total', label: 'Latency', color: 'green', samples: [{ time: 1, value: 365 }] },
+      ]),
+    ).toEqual({ max: 400, ticks: [0, 100, 200, 300, 400] });
+  });
+
   it('breaks lines across missing checks and confirmed outages; never plots failed timings', () => {
     const model = responseTimeModel({
       analytics: analytics({
@@ -56,6 +65,76 @@ describe('response time panel', () => {
     expect(model.faults).toEqual([{ start: 320, end: 430, error: 'HTTP 503', kind: 'outage' }]);
     expect(latencyAxisMax(model.series)).toBeGreaterThanOrEqual(300);
     expect(latencyAxisMax(model.series)).toBeLessThan(5000);
+  });
+
+  it('retains detailed weekly checks without substituting daily percentiles or plotting failed measurements', () => {
+    const model = responseTimeModel({
+      analytics: analytics({
+        range: '7d',
+        range_start_at: 0,
+        range_end_at: 172800,
+        daily: [
+          { day_start_at: 0, avg_latency_ms: 135, p50_latency_ms: 110, p95_latency_ms: 160 },
+          { day_start_at: 86400, avg_latency_ms: 999, p50_latency_ms: 990, p95_latency_ms: 1000 },
+        ] as MonitorAnalyticsResponse['daily'],
+        response_history: {
+          bucket_seconds: 300,
+          coverage_start: 86400,
+          points: [
+            {
+              bucket_at: 86400,
+              checked_at: 86400,
+              measured_at: 86400,
+              latency_ms: 100,
+              checks_down: 0,
+              failure_error: null,
+            },
+            {
+              bucket_at: 86700,
+              checked_at: 86700,
+              measured_at: 86700,
+              latency_ms: 380,
+              checks_down: 0,
+              failure_error: null,
+            },
+            {
+              bucket_at: 87000,
+              checked_at: 87000,
+              measured_at: null,
+              latency_ms: null,
+              checks_down: 1,
+              failure_error: 'HTTP 500',
+            },
+            {
+              bucket_at: 87300,
+              checked_at: 87300,
+              measured_at: 87300,
+              latency_ms: 90,
+              checks_down: 0,
+              failure_error: null,
+            },
+          ],
+        },
+        outage_intervals: [{ start: 87000, end: 87300 }],
+        outage_details: [{ start: 87000, end: 87300, error: 'HTTP 500' }],
+      }),
+      interval: 300,
+      latencyLabel: 'Response time',
+      dailyLabel: 'Historical daily average',
+    });
+    expect(model.series.map((line) => line.label)).toEqual([
+      'Historical daily average',
+      'Response time',
+    ]);
+    expect(
+      responseSegments(model.series[0]!.samples)
+        .flat()
+        .map((p) => p.value),
+    ).toEqual([135]);
+    expect(
+      responseSegments(model.series[1]!.samples).map((segment) => segment.map((p) => p.value)),
+    ).toEqual([[100, 380], [90]]);
+    expect(model.outageSeconds).toBe(300);
   });
 
   it('preserves the successful probe when another fails and filters probe failure records', () => {

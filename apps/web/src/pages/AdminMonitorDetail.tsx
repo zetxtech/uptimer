@@ -633,7 +633,7 @@ export function AdminMonitorDetail() {
         <section className="ui-panel ui-response-card mb-5 overflow-hidden">
           <header className="ui-response-header">
             <h2 className="ui-admin-section-title">{t('monitor_detail.response_times')}</h2>
-            <div className="ui-response-controls">
+            <div className="ui-response-region">
               {chartRegions.length > 0 ? (
                 <label className="flex items-center gap-2 text-[13px] text-ink-2">
                   <span className="sr-only">{t('monitor_detail.chart_region')}</span>
@@ -656,13 +656,16 @@ export function AdminMonitorDetail() {
                       <option value="">{t('monitor_detail.chart_region_all')}</option>
                       {chartRegions.map((region) => (
                         <option key={region} value={region}>
-                          {region}
+                          {probeHistoryQuery.data?.probes.find((probe) => probe.region === region)
+                            ?.name ?? region}
                         </option>
                       ))}
                     </select>
                   </span>
                 </label>
               ) : null}
+            </div>
+            <div className="ui-response-controls">
               <div className="ui-range-segments">
                 {CHART_RANGES.map((range) => (
                   <button

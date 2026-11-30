@@ -979,6 +979,7 @@ export async function fetchAdminMonitorAnalytics(
 ): Promise<MonitorAnalyticsResponse> {
   const qs = new URLSearchParams({ range });
   if (region) qs.set('region', region);
+  if (!region && (range === '7d' || range === '30d')) qs.set('response_history', '1');
   const res = await fetch(`${API_BASE}/admin/analytics/monitors/${monitorId}?${qs}`, {
     headers: getAuthHeaders(),
   });

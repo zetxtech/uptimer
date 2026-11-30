@@ -5,7 +5,7 @@ import { formatProseDuration } from '../utils/datetime';
 import { type FaultDetail } from '../utils/latencyHistory';
 import {
   faultKey,
-  latencyAxisMax,
+  latencyAxisScale,
   responseSegments,
   responseTimeModel,
 } from '../utils/responseTimeModel';
@@ -59,7 +59,9 @@ export function ResponseTimePanel({
         region: region ?? '',
         hiddenProbeIds: hidden,
         interval,
-        latencyLabel: t('admin_analytics.latency'),
+        latencyLabel: t('response_time.total'),
+        bucketLabel: t('response_time.bucket_average'),
+        dailyLabel: t('response_time.daily_average'),
       }),
     [analytics, history, region, interval, t, hidden],
   );
@@ -67,11 +69,13 @@ export function ResponseTimePanel({
   const [selected, setSelected] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [visibleCount, setVisibleCount] = useState(3);
+  const [faultsExpanded, setFaultsExpanded] = useState(false);
   const rangeKey = history?.range ?? analytics?.range;
   useEffect(() => {
     setSelected(null);
     setHover(null);
     setVisibleCount(3);
+    setFaultsExpanded(false);
     setHidden([]);
   }, [rangeKey, region]);
   const filtered = model.series.filter((line) => !hidden.includes(line.id));
@@ -83,11 +87,12 @@ export function ResponseTimePanel({
   const faults = model.faults;
   const active = faults.find((fault) => faultKey(fault) === selected) ?? faults[0];
   const compact = width < 480;
-  const height = anyLatency ? (compact ? 232 : 272) : 138;
-  const margin = { left: anyLatency ? (compact ? 49 : 66) : 12, right: 14, top: 13, bottom: 30 };
+  const height = anyLatency ? (compact ? 252 : 390) : compact ? 168 : 210;
+  const margin = { left: anyLatency ? (compact ? 56 : 65) : 12, right: 12, top: 12, bottom: 29 };
   const plotWidth = Math.max(1, width - margin.left - margin.right);
   const plotHeight = height - margin.top - margin.bottom;
-  const max = latencyAxisMax(visible);
+  const scale = latencyAxisScale(visible);
+  const max = scale.max;
   const x = (time: number) =>
     margin.left + ((time - model.start) / (model.end - model.start)) * plotWidth;
   const y = (value: number) => margin.top + plotHeight * (1 - value / max);
@@ -106,10 +111,26 @@ export function ResponseTimePanel({
     minute: '2-digit',
     hourCycle: 'h23',
   });
-  const ticks = Array.from(
-    { length: compact ? 4 : 6 },
-    (_, i) => model.start + ((model.end - model.start) * i) / (compact ? 3 : 5),
-  );
+  const tickStep =
+    rangeKey === '1h'
+      ? compact
+        ? 1200
+        : 600
+      : rangeKey === '24h'
+        ? compact
+          ? 21600
+          : 14400
+        : rangeKey === '7d'
+          ? compact
+            ? 172800
+            : 86400
+          : compact
+            ? 86400 * 10
+            : 86400 * 5;
+  const ticks: number[] = [];
+  for (let time = Math.ceil(model.start / tickStep) * tickStep; time <= model.end; time += tickStep)
+    ticks.push(time);
+  if (ticks.length < 2) ticks.push(model.start, model.end);
   const faultAt = (time: number, tolerance = 0) =>
     faults
       .filter((fault) => time >= fault.start - tolerance && time < fault.end + tolerance)
@@ -117,7 +138,8 @@ export function ResponseTimePanel({
         (a, b) => Number(b.kind === 'outage') - Number(a.kind === 'outage') || b.start - a.start,
       )[0];
   const hoveredFault = hover === null ? undefined : faultAt(hover);
-  const displayFault = hoveredFault ?? active;
+  const displayFault = hoveredFault ?? (selected ? active : undefined);
+  const faultSummary = hoveredFault ?? active;
   const closestSamples =
     hover === null
       ? []
@@ -127,7 +149,12 @@ export function ResponseTimePanel({
               !best || Math.abs(next.time - hover) < Math.abs(best.time - hover) ? next : best,
             undefined,
           );
-          const window = history?.bucket_seconds ?? (short ? interval : 86400);
+          const window =
+            line.aggregate === 'daily'
+              ? 86400
+              : (history?.bucket_seconds ??
+                analytics?.response_history?.bucket_seconds ??
+                (short ? interval : 86400));
           return sample?.value !== null &&
             sample?.value !== undefined &&
             Math.abs(sample.time - hover) <= Math.max(1, window) / 2
@@ -177,104 +204,12 @@ export function ResponseTimePanel({
   const showPlot = hasAnyLatency || faults.length > 0;
   return (
     <div className="ui-response-panel">
-      <div className="ui-response-summary">
-        {history ? (
-          <div className="ui-response-series">
-            {model.series.map((line) => {
-              const latest = line.latestValue;
-              return (
-                <button
-                  key={line.id}
-                  type="button"
-                  aria-pressed={visible.some((item) => item.id === line.id)}
-                  title={
-                    line.latestAt == null
-                      ? line.label
-                      : detailFormat.format(new Date(line.latestAt * 1000))
-                  }
-                  onClick={() => changeVisible(line.id)}
-                  className="ui-response-series-control"
-                >
-                  <span className="ui-response-series-dot" style={{ background: line.color }} />
-                  <span className="ui-response-series-name">{line.label}</span>
-                  <span
-                    className={
-                      line.latestFailed ? 'ui-response-failed-value' : 'ui-response-series-value'
-                    }
-                  >
-                    {line.latestFailed ? (
-                      t('status.down')
-                    ) : (
-                      <>
-                        {milliseconds(latest)}
-                        {latest != null && <small> ms</small>}
-                      </>
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="ui-response-metrics">
-            {(
-              [
-                [t('probes.history_avg'), analytics?.avg_latency_ms],
-                ['P50', analytics?.p50_latency_ms],
-                ['P95', analytics?.p95_latency_ms],
-              ] as const
-            ).map(([name, value]) => (
-              <div key={name} className="ui-response-metric">
-                <span>{name}</span>
-                <strong>
-                  {milliseconds(hasAnyLatency ? value : null)}
-                  {hasAnyLatency && value != null && <small> ms</small>}
-                </strong>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="ui-response-outage-stat">
-          <span>{t('admin_analytics.downtime')}</span>
-          <strong className={model.outageSeconds ? 'text-status-down' : ''}>
-            {duration(model.outageSeconds)}
-          </strong>
-        </div>
-      </div>
       {history?.truncated && (
         <p className="ui-response-truncated">{t('probes.history_truncated')}</p>
       )}
       <div className="ui-response-plot" ref={ref}>
         {showPlot ? (
           <>
-            <div className="ui-response-legend">
-              {!history &&
-                model.series
-                  .filter((line) => line.samples.some((sample) => sample.value !== null))
-                  .map((line) => (
-                    <span key={line.id}>
-                      <i style={{ background: line.color }} />
-                      {line.label}
-                    </span>
-                  ))}
-              {!!model.outages.length && (
-                <span>
-                  <i className="ui-response-outage-swatch" />
-                  {t('response_time.outage_period')}
-                </span>
-              )}
-              {!!model.failureBands.length && (
-                <span>
-                  <i className="ui-response-failure-swatch" />
-                  {t(
-                    history
-                      ? 'response_time.failed_probe_period'
-                      : 'response_time.failed_check_period',
-                  )}
-                </span>
-              )}
-              <span className="ui-response-legend-note">{t('response_time.success_only')}</span>
-            </div>
             <svg
               className="ui-response-svg"
               viewBox={`0 0 ${width} ${height}`}
@@ -293,8 +228,7 @@ export function ResponseTimePanel({
               }}
             >
               {anyLatency &&
-                Array.from({ length: 5 }, (_, i) => {
-                  const value = (max * i) / 4;
+                scale.ticks.map((value, i) => {
                   return (
                     <g key={i}>
                       <line
@@ -311,7 +245,7 @@ export function ResponseTimePanel({
                         className="ui-response-axis"
                       >
                         {Number(value.toFixed(1)).toLocaleString(locale)}
-                        {i === 4 ? ' ms' : ''}
+                        ms
                       </text>
                     </g>
                   );
@@ -348,15 +282,7 @@ export function ResponseTimePanel({
                     width={Math.max(0, x(band.end) - x(band.start))}
                     height={plotHeight}
                     fill="var(--color-down)"
-                    opacity={0.22}
-                  />
-                  <line
-                    x1={x(band.start)}
-                    x2={x(band.end)}
-                    y1={margin.top + 2}
-                    y2={margin.top + 2}
-                    stroke="var(--color-down)"
-                    strokeWidth={3}
+                    opacity={0.13}
                   />
                 </g>
               ))}
@@ -368,9 +294,10 @@ export function ResponseTimePanel({
                   width={Math.max(1, x(displayFault.end) - x(displayFault.start))}
                   height={plotHeight - 1}
                   fill="var(--color-down)"
-                  fillOpacity={0.1}
+                  fillOpacity={0.07}
                   stroke="var(--color-down)"
-                  strokeWidth={1.5}
+                  strokeOpacity={0.65}
+                  strokeWidth={1}
                 />
               )}
               {visible.flatMap((line) =>
@@ -384,7 +311,8 @@ export function ResponseTimePanel({
                           .join(' ')}
                         fill="none"
                         stroke={line.color}
-                        strokeWidth={2.2}
+                        strokeWidth={line.aggregate === 'daily' ? 1.25 : 1.4}
+                        strokeDasharray={line.aggregate === 'daily' ? '4 3' : undefined}
                         strokeLinecap="round"
                         strokeLinejoin="round"
                       />
@@ -396,7 +324,7 @@ export function ResponseTimePanel({
                           className="ui-response-point"
                           cx={x(sample.time)}
                           cy={y(sample.value)}
-                          r={2.8}
+                          r={line.aggregate === 'daily' ? 3 : 2.4}
                           fill={line.color}
                           stroke="var(--color-card)"
                           strokeWidth={1}
@@ -451,6 +379,43 @@ export function ResponseTimePanel({
                 />
               ))}
             </svg>
+            <div className="ui-response-legend">
+              {model.series.map((line) => (
+                <button
+                  key={line.id}
+                  type="button"
+                  className="ui-response-legend-series"
+                  aria-pressed={visible.some((item) => item.id === line.id)}
+                  onClick={() => changeVisible(line.id)}
+                  disabled={model.series.length < 2}
+                >
+                  <i
+                    style={{
+                      background: line.color,
+                      opacity: line.aggregate === 'daily' ? 0.65 : 1,
+                    }}
+                  />
+                  {line.label}
+                </button>
+              ))}
+              {!!model.outages.length && (
+                <span>
+                  <i className="ui-response-outage-swatch" />
+                  {t('response_time.outage_period')}
+                </span>
+              )}
+              {!!model.failureBands.length && (
+                <span>
+                  <i className="ui-response-failure-swatch" />
+                  {t(
+                    history
+                      ? 'response_time.failed_probe_period'
+                      : 'response_time.failed_check_period',
+                  )}
+                </span>
+              )}
+              <span className="ui-response-legend-note">{t('response_time.success_only')}</span>
+            </div>
             {hover !== null && (hoveredFault || closestSamples.length > 0) && (
               <div
                 className="ui-response-tooltip"
@@ -488,68 +453,98 @@ export function ResponseTimePanel({
       </div>
       {faults.length > 0 && (
         <div className="ui-response-faults">
-          <div className="ui-response-fault-header">
-            <h3>
-              {t('response_time.failures_title')} <span>{faults.length}</span>
-            </h3>
-            {faults.length > 3 && (
+          {faultSummary && (
+            <div className="ui-response-fault-strip">
+              <span className="ui-response-fault-strip-label">
+                <i />
+                {label(faultSummary)}
+              </span>
+              <strong title={reason(faultSummary)}>
+                {faultSummary.source ? faultSummary.source + ' · ' : ''}
+                {reason(faultSummary)}
+              </strong>
+              <span className="ui-response-fault-strip-time">
+                {detailFormat.format(new Date(faultSummary.start * 1000))} –{' '}
+                {detailFormat.format(new Date(faultSummary.end * 1000))}
+              </span>
               <button
                 type="button"
-                onClick={() =>
-                  setVisibleCount((n) => (n >= faults.length ? 3 : Math.min(n + 12, faults.length)))
-                }
+                aria-expanded={faultsExpanded}
+                onClick={() => setFaultsExpanded((value) => !value)}
               >
-                {visibleCount >= faults.length
-                  ? t('response_time.collapse')
-                  : t('response_time.show_more', { count: faults.length - visibleCount })}
+                {t('response_time.failures_title')} ({faults.length}){' '}
+                <span aria-hidden>{faultsExpanded ? '⌃' : '⌄'}</span>
               </button>
-            )}
-          </div>
-          <div className="ui-response-fault-list">
-            {rows.map((fault) => {
-              const key = faultKey(fault);
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className="ui-response-fault-row"
-                  aria-pressed={!!active && key === faultKey(active)}
-                  onClick={() => {
-                    setSelected(key);
-                    setHover(null);
-                  }}
-                >
-                  <span className="ui-response-fault-icon" aria-hidden>
-                    !
-                  </span>
-                  <span className="ui-response-fault-content">
-                    <strong>{reason(fault)}</strong>
-                    <span>
-                      {fault.source ? fault.source + ' · ' : ''}
-                      {label(fault)}
-                    </span>
-                  </span>
-                  <span className="ui-response-fault-time">
-                    <span>
-                      {detailFormat.format(new Date(fault.start * 1000))} –{' '}
-                      {detailFormat.format(new Date(fault.end * 1000))}
-                    </span>
-                    <span>{duration(fault.end - fault.start)}</span>
-                  </span>
-                  <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden>
-                    <path
-                      d="m8 5 5 5-5 5"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      fill="none"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </button>
-              );
-            })}
-          </div>
+            </div>
+          )}
+          {faultsExpanded && (
+            <div className="ui-response-fault-details">
+              <div className="ui-response-fault-header">
+                <h3>
+                  {t('response_time.failures_title')} <span>{faults.length}</span>
+                </h3>
+                {faults.length > 3 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVisibleCount((n) =>
+                        n >= faults.length ? 3 : Math.min(n + 12, faults.length),
+                      )
+                    }
+                  >
+                    {visibleCount >= faults.length
+                      ? t('response_time.collapse')
+                      : t('response_time.show_more', { count: faults.length - visibleCount })}
+                  </button>
+                )}
+              </div>
+              <div className="ui-response-fault-list">
+                {rows.map((fault) => {
+                  const key = faultKey(fault);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className="ui-response-fault-row"
+                      aria-pressed={!!active && key === faultKey(active)}
+                      onClick={() => {
+                        setSelected(key);
+                        setHover(null);
+                      }}
+                    >
+                      <span className="ui-response-fault-icon" aria-hidden>
+                        !
+                      </span>
+                      <span className="ui-response-fault-content">
+                        <strong>{reason(fault)}</strong>
+                        <span>
+                          {fault.source ? fault.source + ' · ' : ''}
+                          {label(fault)}
+                        </span>
+                      </span>
+                      <span className="ui-response-fault-time">
+                        <span>
+                          {detailFormat.format(new Date(fault.start * 1000))} –{' '}
+                          {detailFormat.format(new Date(fault.end * 1000))}
+                        </span>
+                        <span>{duration(fault.end - fault.start)}</span>
+                      </span>
+                      <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden>
+                        <path
+                          d="m8 5 5 5-5 5"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          fill="none"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

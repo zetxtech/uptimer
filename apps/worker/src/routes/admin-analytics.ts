@@ -415,9 +415,22 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
   const rangeSeconds = { '1h': 3600, '24h': 86400, '7d': 604800, '30d': 2592000, '90d': 7776000 }[
     range
   ];
-  const bucketSeconds = { '1h': 60, '24h': 300, '7d': 3600, '30d': 14400, '90d': 43200 }[range];
+  const baseBucketSeconds = { '1h': 60, '24h': 300, '7d': 300, '30d': 1800, '90d': 43200 }[range];
   const end = Math.floor(Date.now() / 1000);
   const start = end - rangeSeconds;
+  const probeCount =
+    range === '7d' || range === '30d'
+      ? ((
+          await c.env.DB.prepare(
+            'SELECT COUNT(DISTINCT probe_id) AS probe_count FROM probe_check_results WHERE monitor_id = ?1 AND checked_at >= ?2 AND checked_at <= ?3',
+          )
+            .bind(monitorId, start, end)
+            .first<{ probe_count: number }>()
+        )?.probe_count ?? 1)
+      : 1;
+  const bucketSeconds =
+    baseBucketSeconds *
+    Math.max(1, Math.ceil(((rangeSeconds / baseBucketSeconds + 1) * probeCount) / 4800));
   const { results } = await c.env.DB.prepare(
     `
       SELECT r.probe_id, COALESCE(p.name, r.probe_id) AS probe_name,
@@ -949,6 +962,45 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
   const p50_latency_ms = percentileFromHistogram(mergedHist, 0.5);
   const p95_latency_ms = percentileFromHistogram(mergedHist, 0.95);
 
+  // Keep detailed charts bounded while retaining the actual check history.
+  const responseHistory =
+    !region && c.req.query('response_history') === '1' && (range === '7d' || range === '30d')
+      ? await (async () => {
+          const bucketSeconds = range === '7d' ? 300 : 1800;
+          const { results } = await c.env.DB.prepare(
+            `
+          SELECT CAST(checked_at / ?2 AS INTEGER) * ?2 AS bucket_at,
+            MIN(checked_at) AS first_at,
+            MAX(CASE WHEN status = 'up' AND latency_ms >= 0 THEN checked_at END) AS measured_at,
+            ROUND(AVG(CASE WHEN status = 'up' AND latency_ms >= 0 THEN latency_ms END)) AS latency_ms,
+            SUM(CASE WHEN status = 'down' THEN 1 ELSE 0 END) AS checks_down,
+            MIN(CASE WHEN status = 'down' THEN COALESCE(NULLIF(error, ''), CASE WHEN http_status IS NOT NULL THEN 'HTTP ' || http_status END) END) AS failure_error
+          FROM check_results
+          WHERE monitor_id = ?1 AND checked_at >= ?3 AND checked_at < ?4
+          GROUP BY bucket_at
+          ORDER BY bucket_at
+        `,
+          )
+            .bind(id, bucketSeconds, rangeStart, rangeEnd)
+            .all<{
+              bucket_at: number;
+              first_at: number;
+              measured_at: number | null;
+              latency_ms: number | null;
+              checks_down: number;
+              failure_error: string | null;
+            }>();
+          return {
+            bucket_seconds: bucketSeconds,
+            coverage_start: results?.[0]?.first_at ?? rangeEnd,
+            points: (results ?? []).map(({ first_at, ...point }) => ({
+              ...point,
+              checked_at: point.measured_at ?? first_at,
+            })),
+          };
+        })()
+      : undefined;
+
   return c.json({
     monitor: { id: monitor.id, name: monitor.name, type: monitor.type },
     range,
@@ -973,6 +1025,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
     outage_intervals: downtimeIntervals,
     outage_details: outageDetails,
     points: region ? await regionPoints(rangeStart) : [],
+    ...(responseHistory ? { response_history: responseHistory } : {}),
     daily,
     regions,
   });

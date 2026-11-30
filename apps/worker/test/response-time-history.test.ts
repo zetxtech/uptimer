@@ -284,6 +284,40 @@ describe('response time history', () => {
           .get(),
       ).toMatchObject({ avg_failed_latency_ms: 200, avg_latency_ms: null });
       const env = { DB: sqliteD1(database) } as Env;
+      const detailed = await adminAnalyticsRoutes.request(
+        '/monitors/1?range=7d&response_history=1',
+        {},
+        env,
+      );
+      expect(detailed.status).toBe(200);
+      expect(await detailed.json()).toMatchObject({
+        response_history: {
+          bucket_seconds: 300,
+          coverage_start: today - 3600,
+          points: expect.arrayContaining([
+            expect.objectContaining({
+              checked_at: today + 300,
+              latency_ms: null,
+              checks_down: 1,
+              failure_error: 'Unexpected HTTP status: 500',
+            }),
+            expect.objectContaining({
+              checked_at: today + 600,
+              latency_ms: null,
+              checks_down: 1,
+              failure_error: 'HTTP 404',
+            }),
+          ]),
+        },
+      });
+      const probeDetail = await adminAnalyticsRoutes.request(
+        '/monitors/1/probe-history?range=7d',
+        {},
+        env,
+      );
+      expect(probeDetail.status).toBe(200);
+      expect(await probeDetail.json()).toMatchObject({ bucket_seconds: 300, truncated: false });
+
       for (const range of ['7d', '30d']) {
         const response = await adminAnalyticsRoutes.request('/monitors/1?range=' + range, {}, env);
         expect(response.status).toBe(200);

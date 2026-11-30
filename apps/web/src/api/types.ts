@@ -284,6 +284,18 @@ export interface MonitorAnalyticsDayPoint {
 }
 
 export interface MonitorAnalyticsResponse {
+  response_history?: {
+    bucket_seconds: number;
+    coverage_start: number;
+    points: Array<{
+      bucket_at: number;
+      checked_at: number;
+      measured_at: number | null;
+      latency_ms: number | null;
+      checks_down: number;
+      failure_error: string | null;
+    }>;
+  };
   outage_intervals?: Array<{ start: number; end: number }>;
   outage_details?: Array<{ start: number; end: number; error: string | null }>;
   monitor: { id: number; name: string; type: MonitorType };

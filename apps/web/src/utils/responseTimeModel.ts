@@ -18,6 +18,7 @@ export type ResponseSeries = {
   color: string;
   samples: ResponseSample[];
   latestFailed?: boolean;
+  aggregate?: 'bucket' | 'daily';
   latestValue?: number | null;
   latestAt?: number | undefined;
 };
@@ -72,6 +73,8 @@ export function responseTimeModel({
   hiddenProbeIds = [],
   interval,
   latencyLabel,
+  bucketLabel = latencyLabel,
+  dailyLabel = latencyLabel,
 }: {
   analytics?: MonitorAnalyticsResponse | undefined;
   history?: ProbeHistoryResponse | undefined;
@@ -79,6 +82,8 @@ export function responseTimeModel({
   hiddenProbeIds?: string[];
   interval: number;
   latencyLabel: string;
+  bucketLabel?: string;
+  dailyLabel?: string;
 }) {
   const start = history?.start ?? analytics?.range_start_at ?? 0;
   const end = history?.end ?? analytics?.range_end_at ?? start + 1;
@@ -143,30 +148,64 @@ export function responseTimeModel({
       subtractTimeBands([fault], outages).map((band) => ({ ...fault, ...band })),
     );
   } else if (analytics) {
-    const samples = (key: 'p50_latency_ms' | 'p95_latency_ms') => {
-      const values: ResponseSample[] = [];
-      const points = new Map(analytics.daily.map((point) => [point.day_start_at, point]));
-      for (let day = Math.floor(start / 86400) * 86400; day < end; day += 86400) {
-        const left = Math.max(day, start);
-        const right = Math.min(day + 86400, end);
-        const available = subtractTimeBands([{ start: left, end: right }], outages);
-        const part = available.sort((a, b) => b.end - b.start - (a.end - a.start))[0];
-        values.push({
-          time: part ? (part.start + part.end) / 2 : (left + right) / 2,
-          value: part ? measuredLatency(points.get(day)?.[key]) : null,
-        });
+    const detailed = analytics.response_history;
+    const coverage = detailed ? Math.max(start, detailed.coverage_start) : end;
+    if (detailed && detailed.points.length) {
+      const step = detailed.bucket_seconds;
+      const measured = detailed.points.map((point) => ({
+        time: point.checked_at,
+        value: measuredLatency(point.latency_ms),
+      }));
+      const samples: ResponseSample[] = [];
+      for (const sample of measured) {
+        const previous = samples.at(-1);
+        if (
+          previous &&
+          previous.value !== null &&
+          sample.time - previous.time > Math.max(interval, step) * 1.8
+        )
+          samples.push({ time: (previous.time + sample.time) / 2, value: null });
+        samples.push(sample);
       }
-      return withOutageBreaks(values, outages, start, end);
-    };
-    series = [
-      { id: 'p50', label: 'P50', color: 'var(--color-up)', samples: samples('p50_latency_ms') },
-      {
-        id: 'p95',
-        label: 'P95',
-        color: 'var(--color-maintenance)',
-        samples: samples('p95_latency_ms'),
-      },
-    ];
+      series.push({
+        id: 'latency',
+        label: interval < step ? bucketLabel : latencyLabel,
+        color: 'var(--color-up)',
+        samples: withOutageBreaks(samples, outages, start, end),
+        ...(interval < step ? { aggregate: 'bucket' as const } : {}),
+      });
+      observations = detailed.points
+        .filter((point) => point.checks_down > 0)
+        .flatMap((point) =>
+          subtractTimeBands(
+            clipTimeBands([{ start: point.bucket_at, end: point.bucket_at + step }], start, end),
+            outages,
+          ).map((band) => ({ ...band, kind: 'check' as const, error: point.failure_error })),
+        );
+    }
+    // Only use daily rollups for complete days outside the retained detailed history.
+    const days = new Map(analytics.daily.map((point) => [point.day_start_at, point]));
+    const daily: ResponseSample[] = [];
+    for (let day = Math.floor(start / 86400) * 86400; day < coverage; day += 86400) {
+      const left = Math.max(day, start);
+      const right = Math.min(day + 86400, end);
+      if (right > coverage) break;
+      const available = subtractTimeBands([{ start: left, end: right }], outages);
+      const part = available.sort((a, b) => b.end - b.start - (a.end - a.start))[0];
+      daily.push({
+        time: part ? (part.start + part.end) / 2 : (left + right) / 2,
+        value: part ? measuredLatency(days.get(day)?.avg_latency_ms) : null,
+      });
+    }
+    if (daily.some((point) => point.value !== null)) {
+      series.unshift({
+        id: 'daily',
+        label: dailyLabel,
+        color: 'var(--color-up)',
+        aggregate: 'daily',
+        samples: withOutageBreaks(daily, outages, start, end),
+      });
+    }
   }
   return {
     start,
@@ -179,16 +218,26 @@ export function responseTimeModel({
   };
 }
 
-export function latencyAxisMax(series: ResponseSeries[]) {
+export function latencyAxisScale(series: ResponseSeries[]) {
   let max = 0;
   for (const line of series)
     for (const sample of line.samples) max = Math.max(max, sample.value ?? 0);
-  if (!max) return 100;
-  const rough = (max * 1.1) / 4;
+  if (!max) return { max: 100, ticks: [0, 25, 50, 75, 100] };
+  const rough = Math.max(1, max / 4);
   const magnitude = 10 ** Math.floor(Math.log10(rough));
-  const step =
-    [1, 2, 2.5, 5, 10].map((n) => n * magnitude).find((n) => n >= rough) ?? 10 * magnitude;
-  return Math.max(4, step * 4);
+  const candidates = [1, 2, 2.5, 5, 10].map((n) => n * magnitude);
+  const step = Math.max(
+    1,
+    candidates.reduce((best, next) =>
+      Math.abs(next - rough) < Math.abs(best - rough) ? next : best,
+    ),
+  );
+  const count = Math.max(1, Math.ceil(max / step));
+  return { max: count * step, ticks: Array.from({ length: count + 1 }, (_, i) => i * step) };
+}
+
+export function latencyAxisMax(series: ResponseSeries[]) {
+  return latencyAxisScale(series).max;
 }
 
 export function responseSegments(samples: ResponseSample[]) {
