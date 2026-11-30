@@ -1,3 +1,5 @@
+import { ResponseTimeFault, useResponseTimeFault } from './ResponseTimeFault';
+import { outageFaults, type OutageDetail, probeFaults } from '../utils/latencyHistory';
 import { OUTAGE_FILL, OUTAGE_OPACITY, FAILED_CHECK_OPACITY } from '../utils/responseTimeStyle';
 import { useState } from 'react';
 import {
@@ -38,6 +40,7 @@ export function ProbeHistoryChart({
   region = '',
   initialMetric = 'latency',
   outages = [],
+  outageDetails = [],
 }: {
   history: ProbeHistoryResponse;
   timeZone: string;
@@ -46,6 +49,7 @@ export function ProbeHistoryChart({
   region?: string;
   initialMetric?: ProbeHistoryMetric;
   outages?: TimeBand[];
+  outageDetails?: OutageDetail[];
 }) {
   const { t, locale } = useI18n();
   const [hidden, setHidden] = useState<string[]>([]);
@@ -55,8 +59,15 @@ export function ProbeHistoryChart({
     .map((probe, index) => ({ probe, index }))
     .filter(({ probe }) => !region || probe.region === region);
   const axisColor = 'var(--color-text-secondary)';
+  const visibleIds = series
+    .filter(({ probe }) => !hidden.includes(probe.probe_id))
+    .map(({ probe }) => probe.probe_id);
+  const { fault, shapeFor } = useResponseTimeFault([
+    ...outageFaults(outages, outageDetails, history.start, history.end),
+    ...probeFaults(history, visibleIds),
+  ]);
 
-  if (series.length === 0) {
+  if (series.length === 0 && !outages.length) {
     return (
       <p className="ui-chart-empty py-8 text-center text-sm text-ink-2">
         {t('probes.history_empty')}
@@ -79,7 +90,7 @@ export function ProbeHistoryChart({
       !hidden.includes(probe.probe_id) &&
       probe.points.some((point) =>
         metric === 'latency'
-          ? point.avg_latency_ms !== null
+          ? point.checks_up > 0 && point.avg_latency_ms !== null
           : point.checks_up + point.checks_down > 0,
       ),
   );
@@ -239,7 +250,11 @@ export function ProbeHistoryChart({
               domain={metric === 'availability' ? [0, 100] : [0, hasLatency ? 'auto' : 1000]}
               tick={{ fontSize: 12, fill: axisColor }}
               stroke={axisColor}
-              tickFormatter={(value) => `${value}${metric === 'latency' ? 'ms' : '%'}`}
+              tickFormatter={(value) =>
+                metric === 'latency' && !hasLatency
+                  ? ''
+                  : `${value}${metric === 'latency' ? 'ms' : '%'}`
+              }
             />
             {metric === 'latency' &&
               failedBands.map((band) => (
@@ -251,6 +266,7 @@ export function ProbeHistoryChart({
                   fill={OUTAGE_FILL}
                   fillOpacity={FAILED_CHECK_OPACITY}
                   stroke="none"
+                  shape={shapeFor(band)}
                   ifOverflow="hidden"
                 />
               ))}
@@ -264,6 +280,7 @@ export function ProbeHistoryChart({
                   fill={OUTAGE_FILL}
                   fillOpacity={OUTAGE_OPACITY}
                   stroke="none"
+                  shape={shapeFor(band)}
                   ifOverflow="hidden"
                 />
               ))}
@@ -310,6 +327,7 @@ export function ProbeHistoryChart({
           {metric === 'latency' ? t('common.no_latency_data') : t('common.no_data')}
         </p>
       )}
+      {metric === 'latency' && <ResponseTimeFault fault={fault} timeZone={timeZone} />}
     </div>
   );
 }

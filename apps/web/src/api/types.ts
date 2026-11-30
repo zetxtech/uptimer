@@ -222,6 +222,7 @@ export interface LatencyPoint {
   checked_at: number;
   status: CheckStatus;
   latency_ms: number | null;
+  error?: string | null;
 }
 
 export interface LatencyResponse {
@@ -284,6 +285,7 @@ export interface MonitorAnalyticsDayPoint {
 
 export interface MonitorAnalyticsResponse {
   outage_intervals?: Array<{ start: number; end: number }>;
+  outage_details?: Array<{ start: number; end: number; error: string | null }>;
   monitor: { id: number; name: string; type: MonitorType };
   range: AnalyticsRange;
   /** Selected probe region, when the chart is filtered to one. */
@@ -613,6 +615,7 @@ export interface ProbeHistoryResponse {
     points: Array<{
       checked_at: number;
       avg_latency_ms: number | null;
+      failure_error?: string | null;
       checks_up: number;
       checks_down: number;
       checks_unknown: number;

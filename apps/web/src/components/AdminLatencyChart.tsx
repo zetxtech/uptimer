@@ -1,3 +1,10 @@
+import { ResponseTimeFault, useResponseTimeFault } from './ResponseTimeFault';
+import {
+  outageFaults,
+  type OutageDetail,
+  successfulLatencyRows,
+  checkFaults,
+} from '../utils/latencyHistory';
 import { OUTAGE_FILL, OUTAGE_OPACITY, FAILED_CHECK_OPACITY } from '../utils/responseTimeStyle';
 import {
   CartesianGrid,
@@ -15,7 +22,6 @@ import {
   clipTimeBands,
   failedCheckBands,
   subtractTimeBands,
-  measuredLatency,
   type TimeBand,
 } from '../utils/latencyHistory';
 import { ResponseTimeLegend, ResponseTimeLegendItem } from './ResponseTimeLegend';
@@ -26,6 +32,7 @@ interface LatencyChartProps {
   end: number;
   interval: number;
   outages?: TimeBand[];
+  outageDetails?: OutageDetail[];
   height?: number;
   timeZone?: string;
 }
@@ -36,6 +43,7 @@ export function AdminLatencyChart({
   end,
   interval,
   outages = [],
+  outageDetails = [],
   height = 200,
   timeZone = 'UTC',
 }: LatencyChartProps) {
@@ -45,14 +53,11 @@ export function AdminLatencyChart({
     failedCheckBands(points, interval, start, end),
     outageBands,
   );
-  const data = points
-    .filter((point) => point.checked_at >= start && point.checked_at <= end)
-    .map((point) => ({
-      time: point.checked_at,
-      status: point.status,
-      latency:
-        point.status === 'up' || point.status === 'down' ? measuredLatency(point.latency_ms) : null,
-    }));
+  const data = successfulLatencyRows(points, start, end, outageBands);
+  const { fault, shapeFor } = useResponseTimeFault([
+    ...outageFaults(outages, outageDetails, start, end),
+    ...checkFaults(points, interval, start, end),
+  ]);
   const count = data.filter((point) => point.latency !== null).length;
   const hasBands = outageBands.length > 0 || failedBands.length > 0;
   const axisColor = 'var(--color-text-secondary)';
@@ -124,6 +129,7 @@ export function AdminLatencyChart({
               fill={OUTAGE_FILL}
               fillOpacity={FAILED_CHECK_OPACITY}
               stroke="none"
+              shape={shapeFor(band)}
               ifOverflow="hidden"
             />
           ))}
@@ -136,17 +142,13 @@ export function AdminLatencyChart({
               fill={OUTAGE_FILL}
               fillOpacity={OUTAGE_OPACITY}
               stroke="none"
+              shape={shapeFor(band)}
               ifOverflow="hidden"
             />
           ))}
           <Tooltip
             labelFormatter={(v) => formatLabel(Number(v))}
-            formatter={(value: number, _name, item) => [
-              `${value}ms`,
-              item.payload?.status === 'down'
-                ? `${t('admin_analytics.latency')} · ${t('status.down')}`
-                : t('admin_analytics.latency'),
-            ]}
+            formatter={(value: number) => [`${value}ms`, t('admin_analytics.latency')]}
             contentStyle={{
               backgroundColor: 'var(--color-card)',
               borderColor: 'var(--color-border)',
@@ -166,6 +168,7 @@ export function AdminLatencyChart({
           />
         </LineChart>
       </ResponsiveContainer>
+      <ResponseTimeFault fault={fault} timeZone={timeZone} />
     </div>
   );
 }

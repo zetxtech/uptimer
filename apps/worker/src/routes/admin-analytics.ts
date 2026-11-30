@@ -45,7 +45,12 @@ type OutageRow = {
   initial_error: string | null;
   last_error: string | null;
 };
-type CheckRow = { checked_at: number; status: string; latency_ms: number | null };
+type CheckRow = {
+  checked_at: number;
+  status: string;
+  latency_ms: number | null;
+  error?: string | null;
+};
 
 type DailyRollupRow = {
   day_start_at: number;
@@ -417,7 +422,8 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
     `
       SELECT r.probe_id, COALESCE(p.name, r.probe_id) AS probe_name,
         p.scope, p.region, CAST(r.checked_at / ?2 AS INTEGER) * ?2 AS bucket_at,
-        ROUND(AVG(CASE WHEN r.status IN ('up', 'down') AND r.latency_ms >= 0 THEN r.latency_ms END)) AS avg_latency_ms,
+        ROUND(AVG(CASE WHEN r.status = 'up' AND r.latency_ms >= 0 THEN r.latency_ms END)) AS avg_latency_ms,
+        MIN(CASE WHEN r.status = 'down' THEN COALESCE(NULLIF(r.error, ''), CASE WHEN r.http_status IS NOT NULL THEN 'HTTP ' || r.http_status END) END) AS failure_error,
         SUM(CASE WHEN r.status = 'up' THEN 1 ELSE 0 END) AS checks_up,
         SUM(CASE WHEN r.status = 'down' THEN 1 ELSE 0 END) AS checks_down,
         SUM(CASE WHEN r.status NOT IN ('up', 'down') THEN 1 ELSE 0 END) AS checks_unknown
@@ -436,6 +442,7 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
       region: string | null;
       bucket_at: number;
       avg_latency_ms: number | null;
+      failure_error: string | null;
       checks_up: number;
       checks_down: number;
       checks_unknown: number;
@@ -452,6 +459,7 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
       points: Array<{
         checked_at: number;
         avg_latency_ms: number | null;
+        failure_error: string | null;
         checks_up: number;
         checks_down: number;
         checks_unknown: number;
@@ -473,6 +481,7 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
     probe.points.push({
       checked_at: row.bucket_at,
       avg_latency_ms: row.avg_latency_ms,
+      failure_error: row.failure_error ?? null,
       checks_up: row.checks_up,
       checks_down: row.checks_down,
       checks_unknown: row.checks_unknown,
@@ -574,6 +583,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
       p95_latency_ms: null,
       checks: { total: 0, up: 0, down: 0, unknown: 0, maintenance: 0 },
       outage_intervals: [],
+      outage_details: [],
       points: [],
       daily: [],
       regions,
@@ -582,7 +592,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
 
   const { results: outageRows } = await c.env.DB.prepare(
     `
-      SELECT started_at, ended_at
+      SELECT started_at, ended_at, initial_error, last_error
       FROM outages
       WHERE monitor_id = ?1
         AND started_at < ?2
@@ -591,9 +601,16 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
     `,
   )
     .bind(id, rangeEnd, rangeStart)
-    .all<{ started_at: number; ended_at: number | null }>();
+    .all<Pick<OutageRow, 'started_at' | 'ended_at' | 'initial_error' | 'last_error'>>();
 
   const downtimeIntervals = clampOutageIntervals(outageRows ?? [], rangeStart, rangeEnd);
+  const outageDetails = (outageRows ?? [])
+    .map((row) => ({
+      start: Math.max(rangeStart, row.started_at),
+      end: Math.min(rangeEnd, row.ended_at ?? rangeEnd),
+      error: row.last_error || row.initial_error || null,
+    }))
+    .filter((row) => row.end > row.start);
 
   if (range === '1h' || range === '24h') {
     const total_sec = Math.max(0, rangeEnd - rangeStart);
@@ -603,7 +620,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
     const checksStart = rangeStart - monitor.interval_sec * 2;
     const { results: checkRows } = await c.env.DB.prepare(
       `
-        SELECT checked_at, status, latency_ms
+        SELECT checked_at, status, latency_ms, COALESCE(NULLIF(error, ''), CASE WHEN status = 'down' AND http_status IS NOT NULL THEN 'HTTP ' || http_status END) AS error
         FROM check_results
         WHERE monitor_id = ?1
           AND checked_at >= ?2
@@ -639,12 +656,17 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
     let checks_unknown = 0;
     let checks_maintenance = 0;
     const latencies: number[] = [];
-    const points: Array<{ checked_at: number; status: string; latency_ms: number | null }> = [];
+    const points: CheckRow[] = [];
 
     for (const r of checkRows ?? []) {
       if (r.checked_at < rangeStart) continue;
       const st = toCheckStatus(r.status);
-      points.push({ checked_at: r.checked_at, status: st, latency_ms: r.latency_ms });
+      points.push({
+        checked_at: r.checked_at,
+        status: st,
+        latency_ms: r.latency_ms,
+        error: st === 'down' ? (r.error ?? null) : null,
+      });
 
       if (st === 'up') {
         checks_up++;
@@ -690,6 +712,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
           maintenance: checks_maintenance,
         },
         outage_intervals: downtimeIntervals,
+        outage_details: outageDetails,
         points: scoped,
         daily: [],
       });
@@ -718,6 +741,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
         maintenance: checks_maintenance,
       },
       outage_intervals: downtimeIntervals,
+      outage_details: outageDetails,
       points,
       daily: [],
     });
@@ -947,6 +971,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
       maintenance: checks_maintenance,
     },
     outage_intervals: downtimeIntervals,
+    outage_details: outageDetails,
     points: region ? await regionPoints(rangeStart) : [],
     daily,
     regions,

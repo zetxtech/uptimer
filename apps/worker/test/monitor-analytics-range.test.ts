@@ -24,15 +24,15 @@ describe('monitor analytics ranges', () => {
         id INTEGER PRIMARY KEY,
         monitor_id INTEGER NOT NULL,
         started_at INTEGER NOT NULL,
-        ended_at INTEGER
+        ended_at INTEGER, initial_error TEXT, last_error TEXT
       );
       CREATE TABLE check_results (
         monitor_id INTEGER NOT NULL,
         checked_at INTEGER NOT NULL,
         status TEXT NOT NULL,
-        latency_ms INTEGER
+        latency_ms INTEGER, error TEXT, http_status INTEGER
       );
-      INSERT INTO check_results VALUES (1, ${now - 1800}, 'up', 42);
+      INSERT INTO check_results VALUES (1, ${now - 1800}, 'up', 42, NULL, 200);
       CREATE TABLE probes (id TEXT PRIMARY KEY, region TEXT NOT NULL);
       CREATE TABLE probe_check_results (
         monitor_id INTEGER NOT NULL,

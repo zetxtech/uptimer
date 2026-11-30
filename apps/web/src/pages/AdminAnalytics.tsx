@@ -487,6 +487,7 @@ export function AdminAnalytics() {
                         timeZone={timeZone}
                         latencyOnly
                         outages={monitorAnalyticsQuery.data.outage_intervals ?? []}
+                        outageDetails={monitorAnalyticsQuery.data.outage_details ?? []}
                         height={220}
                       />
                     ) : (
@@ -500,6 +501,7 @@ export function AdminAnalytics() {
                       interval={selectedMonitor.interval_sec}
                       timeZone={timeZone}
                       outages={monitorAnalyticsQuery.data.outage_intervals ?? []}
+                      outageDetails={monitorAnalyticsQuery.data.outage_details ?? []}
                     />
                   ) : (
                     <DailyLatencyChart
@@ -507,6 +509,8 @@ export function AdminAnalytics() {
                       start={monitorAnalyticsQuery.data.range_start_at}
                       end={monitorAnalyticsQuery.data.range_end_at}
                       outages={monitorAnalyticsQuery.data.outage_intervals ?? []}
+                      outageDetails={monitorAnalyticsQuery.data.outage_details ?? []}
+                      timeZone={timeZone}
                     />
                   )}
                 </div>
@@ -538,6 +542,7 @@ export function AdminAnalytics() {
                     history={probeHistoryQuery.data}
                     timeZone={timeZone}
                     outages={monitorAnalyticsQuery.data.outage_intervals ?? []}
+                    outageDetails={monitorAnalyticsQuery.data.outage_details ?? []}
                     initialMetric={
                       selectedMonitor.probe_mode === 'multi_region' ? 'availability' : 'latency'
                     }

@@ -714,6 +714,7 @@ export function AdminMonitorDetail() {
                   height={466}
                   region={selectedChartRegion}
                   outages={windowsQuery.data?.outage_intervals ?? []}
+                  outageDetails={windowsQuery.data?.outage_details ?? []}
                 />
               ) : null
             ) : !analytics ? null : chartRange === '1h' || chartRange === '24h' ? (
@@ -723,6 +724,7 @@ export function AdminMonitorDetail() {
                 end={analytics.range_end_at}
                 interval={monitor.interval_sec}
                 outages={analytics.outage_intervals ?? []}
+                outageDetails={analytics.outage_details ?? []}
                 timeZone={settings?.site_timezone ?? 'UTC'}
                 height={466}
               />
@@ -732,6 +734,8 @@ export function AdminMonitorDetail() {
                 start={analytics.range_start_at}
                 end={analytics.range_end_at}
                 outages={analytics.outage_intervals ?? []}
+                outageDetails={analytics.outage_details ?? []}
+                timeZone={settings?.site_timezone ?? 'UTC'}
                 height={466}
               />
             )}

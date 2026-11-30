@@ -1,3 +1,5 @@
+import { ResponseTimeFault, useResponseTimeFault } from './ResponseTimeFault';
+import { outageFaults, type OutageDetail } from '../utils/latencyHistory';
 import { OUTAGE_FILL, OUTAGE_OPACITY } from '../utils/responseTimeStyle';
 import {
   CartesianGrid,
@@ -19,7 +21,9 @@ interface DailyLatencyChartProps {
   start: number;
   end: number;
   outages?: TimeBand[];
+  outageDetails?: OutageDetail[];
   height?: number;
+  timeZone?: string;
 }
 
 export function DailyLatencyChart({
@@ -27,24 +31,28 @@ export function DailyLatencyChart({
   start,
   end,
   outages = [],
+  outageDetails = [],
   height = 220,
+  timeZone = 'UTC',
 }: DailyLatencyChartProps) {
   const { t, locale } = useI18n();
   const outageBands = clipTimeBands(outages, start, end);
   const rawData = buildDailyLatencyRows(points);
-  const hasFailedLatency = rawData.some((point) => point.avg_failed_latency_ms !== null);
   const hasSuccessfulLatency = rawData.some(
     (point) => point.p50_latency_ms !== null || point.p95_latency_ms !== null,
   );
-  const hasLatency = hasFailedLatency || hasSuccessfulLatency;
+  const hasLatency = hasSuccessfulLatency;
+  const { fault, shapeFor } = useResponseTimeFault(
+    outageFaults(outages, outageDetails, start, end),
+  );
   const data = rawData.map((point) => ({
-    ...point,
+    p50_latency_ms: point.p50_latency_ms,
+    p95_latency_ms: point.p95_latency_ms,
     time: (Math.max(point.day, start) + Math.min(point.day + 86400, end)) / 2,
   }));
   const axisColor = 'var(--color-text-secondary)';
   const p50Color = 'var(--color-up)';
   const p95Color = 'var(--color-maintenance)';
-  const failedColor = 'var(--color-text-secondary)';
   const formatDay = (timestamp: number) =>
     new Intl.DateTimeFormat(locale, { timeZone: 'UTC', month: '2-digit', day: '2-digit' }).format(
       new Date(timestamp * 1000),
@@ -67,13 +75,6 @@ export function DailyLatencyChart({
             <ResponseTimeLegendItem label="P50" color={p50Color} />
             <ResponseTimeLegendItem label="P95" color={p95Color} />
           </>
-        )}
-        {hasFailedLatency && (
-          <ResponseTimeLegendItem
-            label={`${t('status.down')} · ${t('probes.history_avg')}`}
-            color={failedColor}
-            dot
-          />
         )}
         {outageBands.length > 0 && (
           <ResponseTimeLegendItem
@@ -111,6 +112,7 @@ export function DailyLatencyChart({
               fill={OUTAGE_FILL}
               fillOpacity={OUTAGE_OPACITY}
               stroke="none"
+              shape={shapeFor(band)}
               ifOverflow="hidden"
             />
           ))}
@@ -118,11 +120,7 @@ export function DailyLatencyChart({
             labelFormatter={(v) => formatDay(Number(v))}
             formatter={(value: number, name) => [
               `${value}ms`,
-              name === 'avg_failed_latency_ms'
-                ? `${t('status.down')} · ${t('probes.history_avg')}`
-                : name === 'p50_latency_ms'
-                  ? 'P50'
-                  : 'P95',
+              name === 'p50_latency_ms' ? 'P50' : 'P95',
             ]}
             contentStyle={{
               backgroundColor: 'var(--color-card)',
@@ -153,17 +151,9 @@ export function DailyLatencyChart({
               />
             </>
           )}
-          {hasFailedLatency && (
-            <Line
-              dataKey="avg_failed_latency_ms"
-              stroke="none"
-              dot={{ r: 3.5, fill: failedColor, stroke: 'var(--color-card)', strokeWidth: 1 }}
-              activeDot={{ r: 5, fill: failedColor }}
-              isAnimationActive={false}
-            />
-          )}
         </LineChart>
       </ResponsiveContainer>
+      <ResponseTimeFault fault={fault} timeZone={timeZone} />
     </div>
   );
 }

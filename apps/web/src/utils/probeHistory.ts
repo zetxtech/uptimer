@@ -17,7 +17,9 @@ export function buildProbeHistoryRows(history: ProbeHistoryResponse, metric: Pro
       const known = point.checks_up + point.checks_down;
       row[key] =
         metric === 'latency'
-          ? point.avg_latency_ms
+          ? point.checks_up > 0
+            ? point.avg_latency_ms
+            : null
           : known > 0
             ? Math.round((point.checks_up / known) * 1000) / 10
             : null;
