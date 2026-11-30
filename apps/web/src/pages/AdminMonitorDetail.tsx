@@ -27,11 +27,9 @@ import {
 } from '../api/client';
 import type { Outage, PatchMonitorInput } from '../api/types';
 import { AdminBreadcrumbs, AdminShell } from '../components/AdminShell';
-import { DailyLatencyChart } from '../components/DailyLatencyChart';
 import { DateField } from '../components/DateField';
-import { AdminLatencyChart } from '../components/AdminLatencyChart';
+import { ResponseTimePanel } from '../components/ResponseTimePanel';
 import { defaultResponseTimeRange } from '../utils/latencyHistory';
-import { ProbeHistoryChart } from '../components/ProbeHistoryChart';
 import { MonitorForm } from '../components/MonitorForm';
 import { Button, Toast, ToastStack, cn, SELECT_CLASS } from '../components/ui';
 import { incidentStatusLabel, statusLabel } from '../i18n/labels';
@@ -632,67 +630,61 @@ export function AdminMonitorDetail() {
           </div>
         </div>
 
-        <section className="ui-panel mb-5 overflow-hidden">
-          <header className="flex h-[42px] items-center gap-3 border-b border-line-soft px-4">
+        <section className="ui-panel ui-response-card mb-5 overflow-hidden">
+          <header className="ui-response-header">
             <h2 className="ui-admin-section-title">{t('monitor_detail.response_times')}</h2>
-          </header>
-
-          {/* Reference chart toolbar: the region selector sits left, the range control right. */}
-          <div className="flex flex-wrap items-center justify-between gap-4 px-6 pt-3">
-            {chartRegions.length > 0 ? (
-              <label className="flex items-center gap-2 text-[13px] text-ink-2">
-                <span className="sr-only">{t('monitor_detail.chart_region')}</span>
-                <span className="ui-chart-region-control">
-                  {chartRegionFlag ? (
-                    <span className="ui-chart-region-flag" aria-hidden>
-                      {chartRegionFlag}
-                    </span>
-                  ) : null}
-                  <select
-                    className={cn(
-                      SELECT_CLASS,
-                      'ui-native-select ui-chart-region-select ui-compact',
-                      chartRegionFlag ? 'pl-[30px]' : 'pl-3',
-                    )}
-                    value={selectedChartRegion}
-                    aria-label={t('monitor_detail.chart_region')}
-                    onChange={(event) => setChartRegion(event.target.value)}
+            <div className="ui-response-controls">
+              {chartRegions.length > 0 ? (
+                <label className="flex items-center gap-2 text-[13px] text-ink-2">
+                  <span className="sr-only">{t('monitor_detail.chart_region')}</span>
+                  <span className="ui-chart-region-control">
+                    {chartRegionFlag ? (
+                      <span className="ui-chart-region-flag" aria-hidden>
+                        {chartRegionFlag}
+                      </span>
+                    ) : null}
+                    <select
+                      className={cn(
+                        SELECT_CLASS,
+                        'ui-native-select ui-chart-region-select ui-compact',
+                        chartRegionFlag ? 'pl-[30px]' : 'pl-3',
+                      )}
+                      value={selectedChartRegion}
+                      aria-label={t('monitor_detail.chart_region')}
+                      onChange={(event) => setChartRegion(event.target.value)}
+                    >
+                      <option value="">{t('monitor_detail.chart_region_all')}</option>
+                      {chartRegions.map((region) => (
+                        <option key={region} value={region}>
+                          {region}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
+                </label>
+              ) : null}
+              <div className="ui-range-segments">
+                {CHART_RANGES.map((range) => (
+                  <button
+                    key={range}
+                    type="button"
+                    aria-pressed={chartRange === range}
+                    onClick={() => setChartSelection({ monitorId, range })}
+                    className="ui-range-segment"
                   >
-                    <option value="">{t('monitor_detail.chart_region_all')}</option>
-                    {chartRegions.map((region) => (
-                      <option key={region} value={region}>
-                        {region}
-                      </option>
-                    ))}
-                  </select>
-                </span>
-              </label>
-            ) : (
-              <span />
-            )}
-            {/* Reference segmented control: 64 px segments joined by 1 px borders. */}
-            <div className="ui-range-segments">
-              {CHART_RANGES.map((range) => (
-                <button
-                  key={range}
-                  type="button"
-                  aria-pressed={chartRange === range}
-                  onClick={() => setChartSelection({ monitorId, range })}
-                  className="ui-range-segment"
-                >
-                  {t(CHART_RANGE_LABELS[range])}
-                </button>
-              ))}
+                    {t(CHART_RANGE_LABELS[range])}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-
-          <div className="px-4 pb-4">
+          </header>
+          <div className="ui-response-body">
             {responseTimeQuery.isLoading ? (
-              <div className="ui-skeleton h-[466px] w-full" />
+              <div className="ui-skeleton h-[260px] w-full rounded-lg" />
             ) : responseTimeQuery.isError ? (
               <div
                 role="alert"
-                className="flex h-[466px] flex-wrap items-center justify-center gap-3 text-[13px] text-status-down"
+                className="flex h-[180px] flex-wrap items-center justify-center gap-3 text-sm text-status-down"
               >
                 {t('common.loading_failed')}
                 <Button
@@ -704,39 +696,14 @@ export function AdminMonitorDetail() {
                   {t('common.retry')}
                 </Button>
               </div>
-            ) : multiRegion ? (
-              probeHistoryQuery.data ? (
-                <ProbeHistoryChart
-                  key={monitorId}
-                  history={probeHistoryQuery.data}
-                  timeZone={settings?.site_timezone ?? 'UTC'}
-                  latencyOnly
-                  height={466}
-                  region={selectedChartRegion}
-                  outages={windowsQuery.data?.outage_intervals ?? []}
-                  outageDetails={windowsQuery.data?.outage_details ?? []}
-                />
-              ) : null
-            ) : !analytics ? null : chartRange === '1h' || chartRange === '24h' ? (
-              <AdminLatencyChart
-                points={analytics.points}
-                start={analytics.range_start_at}
-                end={analytics.range_end_at}
-                interval={monitor.interval_sec}
-                outages={analytics.outage_intervals ?? []}
-                outageDetails={analytics.outage_details ?? []}
-                timeZone={settings?.site_timezone ?? 'UTC'}
-                height={466}
-              />
             ) : (
-              <DailyLatencyChart
-                points={analytics.daily}
-                start={analytics.range_start_at}
-                end={analytics.range_end_at}
-                outages={analytics.outage_intervals ?? []}
-                outageDetails={analytics.outage_details ?? []}
+              <ResponseTimePanel
+                key={monitorId}
+                analytics={multiRegion ? windowsQuery.data : analytics}
+                history={multiRegion ? probeHistoryQuery.data : undefined}
+                region={selectedChartRegion}
+                interval={monitor.interval_sec}
                 timeZone={settings?.site_timezone ?? 'UTC'}
-                height={466}
               />
             )}
           </div>

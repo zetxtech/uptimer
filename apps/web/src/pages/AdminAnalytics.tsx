@@ -17,9 +17,8 @@ import {
   fetchAdminSettings,
 } from '../api/client';
 import type { AnalyticsOverviewRange, AnalyticsRange } from '../api/types';
-import { DailyLatencyChart } from '../components/DailyLatencyChart';
 import { DailyUptimeChart } from '../components/DailyUptimeChart';
-import { AdminLatencyChart } from '../components/AdminLatencyChart';
+import { ResponseTimePanel } from '../components/ResponseTimePanel';
 import { MenuItem, RowMenu } from '../components/MonitorList';
 import { ProbeHistoryChart } from '../components/ProbeHistoryChart';
 import { AdminShell } from '../components/AdminShell';
@@ -446,7 +445,7 @@ export function AdminAnalytics() {
                 <div aria-hidden className="hidden bg-surface sm:block lg:hidden dark:bg-surface" />
               </div>
 
-              <div className="grid divide-y divide-line-soft border-t border-line-soft md:grid-cols-2 md:divide-x md:divide-y-0 dark:divide-line-soft dark:border-line">
+              <div className="grid divide-y divide-line-soft border-t border-line-soft dark:divide-line-soft dark:border-line">
                 <div className="p-4">
                   <div className="mb-2 text-sm font-medium text-ink">
                     {t('admin_analytics.daily_uptime')}
@@ -464,52 +463,32 @@ export function AdminAnalytics() {
                   <div className="mb-2 text-sm font-medium text-ink">
                     {t('admin_analytics.latency')}
                   </div>
-                  {selectedMonitor.probe_mode === 'multi_region' ? (
-                    probeHistoryQuery.isError ? (
-                      <div
-                        role="alert"
-                        className="flex h-[220px] items-center justify-center gap-2 text-sm text-ink-2"
+                  {selectedMonitor.probe_mode === 'multi_region' && probeHistoryQuery.isLoading ? (
+                    <div className="ui-skeleton h-[260px] w-full rounded-lg" />
+                  ) : selectedMonitor.probe_mode === 'multi_region' && probeHistoryQuery.isError ? (
+                    <div
+                      role="alert"
+                      className="flex h-[180px] items-center justify-center gap-3 text-sm text-status-down"
+                    >
+                      {t('probes.history_error')}
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => void probeHistoryQuery.refetch()}
                       >
-                        {t('probes.history_error')}
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => void probeHistoryQuery.refetch()}
-                          disabled={probeHistoryQuery.isFetching}
-                        >
-                          {t('common.retry')}
-                        </Button>
-                      </div>
-                    ) : probeHistoryQuery.data ? (
-                      <ProbeHistoryChart
-                        key={selectedMonitor.id}
-                        history={probeHistoryQuery.data}
-                        timeZone={timeZone}
-                        latencyOnly
-                        outages={monitorAnalyticsQuery.data.outage_intervals ?? []}
-                        outageDetails={monitorAnalyticsQuery.data.outage_details ?? []}
-                        height={220}
-                      />
-                    ) : (
-                      <div className="ui-skeleton h-[220px] w-full" />
-                    )
-                  ) : monitorRange === '24h' ? (
-                    <AdminLatencyChart
-                      points={monitorAnalyticsQuery.data.points}
-                      start={monitorAnalyticsQuery.data.range_start_at}
-                      end={monitorAnalyticsQuery.data.range_end_at}
-                      interval={selectedMonitor.interval_sec}
-                      timeZone={timeZone}
-                      outages={monitorAnalyticsQuery.data.outage_intervals ?? []}
-                      outageDetails={monitorAnalyticsQuery.data.outage_details ?? []}
-                    />
+                        {t('common.retry')}
+                      </Button>
+                    </div>
                   ) : (
-                    <DailyLatencyChart
-                      points={monitorAnalyticsQuery.data.daily}
-                      start={monitorAnalyticsQuery.data.range_start_at}
-                      end={monitorAnalyticsQuery.data.range_end_at}
-                      outages={monitorAnalyticsQuery.data.outage_intervals ?? []}
-                      outageDetails={monitorAnalyticsQuery.data.outage_details ?? []}
+                    <ResponseTimePanel
+                      key={selectedMonitor.id}
+                      analytics={monitorAnalyticsQuery.data}
+                      history={
+                        selectedMonitor.probe_mode === 'multi_region'
+                          ? probeHistoryQuery.data
+                          : undefined
+                      }
+                      interval={selectedMonitor.interval_sec}
                       timeZone={timeZone}
                     />
                   )}
