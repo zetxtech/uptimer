@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 
 import { useI18n } from '../app/I18nContext';
+import { UptimerMark } from './UptimerMark';
 
 function formatClockTime(timestamp: number | null, locale: string, timeZone: string): string {
   if (timestamp === null) return '—';
@@ -32,7 +33,7 @@ export function UptimeRobotHeader({
     <header className="ui-robot-hero">
       <div className="ui-robot-container ui-robot-hero-inner">
         <Link to="/" className="ui-robot-brand" aria-label={siteTitle}>
-          <span className="ui-robot-brand-dot" aria-hidden="true" />
+          <UptimerMark className="h-[19px] w-[52px] shrink-0 text-white" />
           <span className="truncate">{siteTitle}</span>
         </Link>
 

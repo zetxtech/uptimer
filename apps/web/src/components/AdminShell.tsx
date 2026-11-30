@@ -13,6 +13,7 @@ import { useAuth } from '../app/AuthContext';
 import { useI18n } from '../app/I18nContext';
 import type { MessageKey } from '../i18n/messages';
 import { ThemeToggle, cn } from './ui';
+import { UptimerMark } from './UptimerMark';
 
 export type AdminNavKey =
   | 'dashboard'
@@ -133,20 +134,7 @@ function NavIcon({ path, className = 'h-4 w-4' }: { path: string; className?: st
 }
 
 function BrandMark() {
-  return (
-    <span className="ui-brand-mark" aria-hidden>
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2.1}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M2.75 12h3.1l2.1-5.6 3.5 11.2 2.3-5.6h7.5" />
-      </svg>
-    </span>
-  );
+  return <UptimerMark className="h-[14px] w-10 shrink-0 text-ink" />;
 }
 
 /** Sticky brand bar; `tabs` renders flush with its bottom hairline. */

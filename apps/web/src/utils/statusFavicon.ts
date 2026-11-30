@@ -23,5 +23,5 @@ export function monitorFaviconStatus(status: MonitorStatus | undefined): Favicon
 }
 
 export function faviconPath(status: FaviconStatus): string {
-  return status === 'neutral' ? '/favicon.svg' : `/favicon-${status}.svg`;
+  return status === 'neutral' ? '/uptimer-mark-neutral-v2.svg' : `/uptimer-mark-${status}-v2.svg`;
 }

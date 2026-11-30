@@ -2,6 +2,7 @@ import { Link, NavLink } from 'react-router-dom';
 
 import { useI18n } from '../app/I18nContext';
 import { ThemeToggle } from './ui';
+import { UptimerMark } from './UptimerMark';
 
 export function PublicStatusHeader({ siteTitle = 'Uptimer' }: { siteTitle?: string }) {
   const { t } = useI18n();
@@ -18,7 +19,7 @@ export function PublicStatusHeader({ siteTitle = 'Uptimer' }: { siteTitle?: stri
           to="/"
           className="flex min-w-0 max-w-[200px] items-center gap-2 rounded text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
         >
-          <img src="/favicon.svg" alt="" className="h-6 w-6 shrink-0" />
+          <UptimerMark className="h-[14px] w-9 shrink-0 text-ink" />
           <span className="truncate text-[16px] font-semibold tracking-tight">{siteTitle}</span>
         </Link>
         <div className="order-2 justify-self-end md:order-3">

@@ -24,6 +24,7 @@ import { incidentImpactLabel, incidentStatusLabel } from '../i18n/labels';
 import { formatDateTime, getBrowserTimeZone } from '../utils/datetime';
 import { Badge, ThemeToggle } from '../components/ui';
 import { UptimeRobotHeader } from '../components/UptimeRobotHeader';
+import { UptimerMark } from '../components/UptimerMark';
 import { UptimeRobotServiceRow } from '../components/UptimeRobotServiceRow';
 import { UptimeRobotCalendarDialog } from '../components/UptimeRobotCalendarDialog';
 import { UptimeRobotSubscribeDialog } from '../components/UptimeRobotSubscribeDialog';
@@ -899,7 +900,7 @@ export function StatusPage() {
       <div className="ui-robot-bottom-bar">
         <div className="ui-robot-container ui-robot-bottom-inner">
           <div className="ui-robot-bottom-brand">
-            <span className="ui-robot-brand-dot" />
+            <UptimerMark className="h-[10px] w-[27px] shrink-0 text-white" />
             {derivedTitle}
           </div>
           <div className="ui-robot-bottom-stats">
