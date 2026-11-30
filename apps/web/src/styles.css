@@ -11,31 +11,31 @@
   --admin-font-step: 2px;
 }
 
-:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-xs, [class~="text-[11px]"]) {
+:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-xs, [class~='text-[11px]']) {
   font-size: 13px;
 }
 
-:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="text-[10px]"] {
+:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~='text-[10px]'] {
   font-size: 12px;
 }
 
-:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="text-[12px]"] {
+:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~='text-[12px]'] {
   font-size: 14px;
 }
 
-:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-sm, .text-base, [class~="text-[13px]"]) {
+:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-sm, .text-base, [class~='text-[13px]']) {
   font-size: 15px;
 }
 
-:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="text-[14px]"] {
+:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~='text-[14px]'] {
   font-size: 16px;
 }
 
-:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-md, [class~="text-[15px]"]) {
+:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-md, [class~='text-[15px]']) {
   font-size: 17px;
 }
 
-:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="text-[16px]"] {
+:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~='text-[16px]'] {
   font-size: 18px;
 }
 
@@ -43,7 +43,7 @@
   font-size: 19px;
 }
 
-:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-xl, [class~="text-[20px]"]) {
+:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-xl, [class~='text-[20px]']) {
   font-size: 22px;
 }
 
@@ -51,7 +51,7 @@
   font-size: 26px;
 }
 
-:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="text-[28px]"] {
+:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~='text-[28px]'] {
   font-size: 30px;
 }
 
@@ -63,11 +63,11 @@
   font-size: 34px;
 }
 
-:where(:root:has(.ui-admin-app, .ui-auth-page)) .text-xs:not([class*="leading-"]) {
+:where(:root:has(.ui-admin-app, .ui-auth-page)) .text-xs:not([class*='leading-']) {
   line-height: 18px;
 }
 
-:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-sm, .text-base):not([class*="leading-"]) {
+:where(:root:has(.ui-admin-app, .ui-auth-page)) :is(.text-sm, .text-base):not([class*='leading-']) {
   line-height: 22px;
 }
 
@@ -83,17 +83,16 @@
   line-height: 26px;
 }
 
-:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="leading-[18px]"] {
+:where(:root:has(.ui-admin-app, .ui-auth-page)) [class~='leading-[18px]'] {
   line-height: 20px;
 }
 
 @media (min-width: 640px) {
-  :where(:root:has(.ui-admin-app, .ui-auth-page)) [class~="sm:text-xl"] {
+  :where(:root:has(.ui-admin-app, .ui-auth-page)) [class~='sm:text-xl'] {
     font-size: 22px;
     line-height: 30px;
   }
 }
-
 
 @font-face {
   font-family: 'Inter';
@@ -352,12 +351,6 @@ a {
   html:has(.ui-admin-sidebar)::-webkit-scrollbar {
     width: 16px;
     height: 16px;
-  }
-}
-
-@media (min-width: 1024px) {
-  .ui-monitor-page {
-    padding-right: 30px;
   }
 }
 
@@ -1512,9 +1505,8 @@ button,
   transition: background-color 0.14s ease;
 }
 
-/* Reference row separator: a 1px hairline above every monitor row. */
-.ui-monitor-row > div {
-  border-top: 1px solid var(--color-border);
+.ui-monitor-list > .ui-monitor-row + .ui-monitor-row > div {
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 58%, transparent);
 }
 
 .ui-monitor-tabs {
@@ -2052,6 +2044,26 @@ button,
   box-shadow: var(--shadow-card);
 }
 
+.ui-monitor-list {
+  border-color: color-mix(in srgb, var(--color-border) 72%, transparent);
+}
+
+.ui-monitor-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 44px;
+}
+
+.ui-monitor-list-footer {
+  margin-top: 10px;
+}
+
+@media (max-width: 639px) {
+  .ui-monitor-groups {
+    gap: 20px;
+  }
+}
+
 .ui-group-head {
   height: 42px;
   /* Reference: title starts 34px from the row edge (16 padding + 14 grip + 4 gap). */
@@ -2564,7 +2576,7 @@ button,
 .ui-group-head {
   /* The header sits on the card surface, separated by a hairline rather than a tint. */
   background: transparent;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-border) 58%, transparent);
 }
 
 /* Compact control sizing for dense toolbars */
@@ -3517,7 +3529,9 @@ button,
   background: #2fcf73;
   color: #fff;
   cursor: pointer;
-  transition: background 150ms ease, transform 150ms ease;
+  transition:
+    background 150ms ease,
+    transform 150ms ease;
 }
 
 .ui-robot-subscribe-button:hover {
@@ -3683,7 +3697,10 @@ button,
   display: grid;
   min-width: 0;
   min-height: 63px;
-  grid-template-columns: minmax(150px, 1.1fr) minmax(94px, 0.58fr) minmax(0, 3.25fr) minmax(64px, 0.48fr);
+  grid-template-columns: minmax(150px, 1.1fr) minmax(94px, 0.58fr) minmax(0, 3.25fr) minmax(
+      64px,
+      0.48fr
+    );
   align-items: center;
   gap: 18px;
   padding: 10px 0;
@@ -4011,7 +4028,10 @@ button,
 
 @media (max-width: 900px) {
   .ui-robot-service-row {
-    grid-template-columns: minmax(130px, 1fr) minmax(84px, 0.6fr) minmax(0, 2.3fr) minmax(58px, 0.5fr);
+    grid-template-columns: minmax(130px, 1fr) minmax(84px, 0.6fr) minmax(0, 2.3fr) minmax(
+        58px,
+        0.5fr
+      );
     gap: 12px;
   }
 
@@ -4660,7 +4680,9 @@ button,
   border-radius: 8px;
   background: var(--color-card-hover);
   text-align: left;
-  transition: opacity 120ms, border-color 120ms;
+  transition:
+    opacity 120ms,
+    border-color 120ms;
 }
 
 .ui-response-series-control[aria-pressed='false'] {
@@ -4884,7 +4906,9 @@ button,
   text-align: left;
   color: var(--color-text-secondary);
   background: var(--color-card-hover);
-  transition: border-color 120ms, background-color 120ms;
+  transition:
+    border-color 120ms,
+    background-color 120ms;
 }
 
 .ui-response-fault-row[aria-pressed='true'] {
