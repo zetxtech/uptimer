@@ -9,6 +9,10 @@ import {
   buildDailyLatencyRows,
   buildLatencyRows,
   defaultResponseTimeRange,
+  clipTimeBands,
+  failedCheckBands,
+  failedProbeBands,
+  subtractTimeBands,
 } from '../../web/src/utils/latencyHistory';
 
 describe('response time history', () => {
@@ -33,6 +37,100 @@ describe('response time history', () => {
     expect(defaultResponseTimeRange(300)).toBe('24h');
   });
 
+  it('clips outages, merges adjacent bands and excludes confirmed outages from failed-check shading', () => {
+    const outages = clipTimeBands(
+      [
+        { start: 0, end: 150 },
+        { start: 140, end: 220 },
+        { start: 400, end: 700 },
+      ],
+      100,
+      500,
+    );
+    expect(outages).toEqual([
+      { start: 100, end: 220 },
+      { start: 400, end: 500 },
+    ]);
+    const failures = failedCheckBands(
+      [
+        { checked_at: 200, status: 'down', latency_ms: 50 },
+        { checked_at: 230, status: 'unknown', latency_ms: null },
+        { checked_at: 300, status: 'down', latency_ms: null },
+      ],
+      60,
+      100,
+      500,
+    );
+    expect(failures).toEqual([
+      { start: 200, end: 230 },
+      { start: 300, end: 360 },
+    ]);
+    expect(subtractTimeBands(failures, outages)).toEqual([
+      { start: 220, end: 230 },
+      { start: 300, end: 360 },
+    ]);
+  });
+
+  it('highlights failures only for visible probes and preserves missing buckets', () => {
+    const history = {
+      monitor_id: 1,
+      range: '1h' as const,
+      start: 100,
+      end: 300,
+      bucket_seconds: 60,
+      truncated: false,
+      probes: [
+        {
+          probe_id: 'cn',
+          name: 'China',
+          scope: 'domestic',
+          region: 'cn',
+          points: [
+            {
+              checked_at: 60,
+              avg_latency_ms: null,
+              checks_up: 0,
+              checks_down: 1,
+              checks_unknown: 0,
+            },
+            {
+              checked_at: 180,
+              avg_latency_ms: 90,
+              checks_up: 1,
+              checks_down: 0,
+              checks_unknown: 0,
+            },
+          ],
+        },
+        {
+          probe_id: 'cf',
+          name: 'Global',
+          scope: 'overseas',
+          region: 'global',
+          points: [
+            {
+              checked_at: 120,
+              avg_latency_ms: null,
+              checks_up: 0,
+              checks_down: 1,
+              checks_unknown: 0,
+            },
+            {
+              checked_at: 240,
+              avg_latency_ms: null,
+              checks_up: 0,
+              checks_down: 0,
+              checks_unknown: 1,
+            },
+          ],
+        },
+      ],
+    };
+    expect(failedProbeBands(history, ['cn'])).toEqual([{ start: 100, end: 120 }]);
+    expect(failedProbeBands(history, ['cn', 'cf'])).toEqual([{ start: 100, end: 180 }]);
+    expect(failedProbeBands(history, [])).toEqual([]);
+  });
+
   it('backfills retained failed checks and returns distinct historical and current-day series', async () => {
     const today = 1_800_000_000 - (1_800_000_000 % 86400);
     const now = today + 3600;
@@ -43,6 +141,7 @@ describe('response time history', () => {
         CREATE TABLE monitors (id INTEGER PRIMARY KEY, name TEXT, type TEXT, interval_sec INTEGER, created_at INTEGER);
         INSERT INTO monitors VALUES (1, 'API', 'http', 300, ${today - 10 * 86400});
         CREATE TABLE outages (monitor_id INTEGER, started_at INTEGER, ended_at INTEGER);
+        INSERT INTO outages VALUES (1, ${today - 7200}, ${today + 1200}), (1, ${today + 1800}, NULL);
         CREATE TABLE check_results (monitor_id INTEGER, checked_at INTEGER, status TEXT, latency_ms INTEGER);
         CREATE TABLE probes (id TEXT PRIMARY KEY, name TEXT, scope TEXT, region TEXT);
         CREATE TABLE probe_check_results (monitor_id INTEGER, probe_id TEXT, checked_at INTEGER, status TEXT, latency_ms INTEGER);
@@ -87,8 +186,15 @@ describe('response time history', () => {
         const body = (await response.json()) as {
           daily: MonitorAnalyticsDayPoint[];
           avg_latency_ms: number | null;
+          outage_intervals: Array<{ start: number; end: number }>;
         };
         expect(body.avg_latency_ms).toBeNull();
+        expect(body).toMatchObject({
+          outage_intervals: [
+            { start: today - 7200, end: today + 1200 },
+            { start: today + 1800, end: now },
+          ],
+        });
         expect(buildDailyLatencyRows(body.daily)).toEqual(
           expect.arrayContaining([
             {

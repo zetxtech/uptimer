@@ -19,7 +19,7 @@ import {
 import type { AnalyticsOverviewRange, AnalyticsRange } from '../api/types';
 import { DailyLatencyChart } from '../components/DailyLatencyChart';
 import { DailyUptimeChart } from '../components/DailyUptimeChart';
-import { LatencyChart } from '../components/LatencyChart';
+import { AdminLatencyChart } from '../components/AdminLatencyChart';
 import { MenuItem, RowMenu } from '../components/MonitorList';
 import { ProbeHistoryChart } from '../components/ProbeHistoryChart';
 import { AdminShell } from '../components/AdminShell';
@@ -486,15 +486,28 @@ export function AdminAnalytics() {
                         history={probeHistoryQuery.data}
                         timeZone={timeZone}
                         latencyOnly
+                        outages={monitorAnalyticsQuery.data.outage_intervals ?? []}
                         height={220}
                       />
                     ) : (
                       <div className="ui-skeleton h-[220px] w-full" />
                     )
                   ) : monitorRange === '24h' ? (
-                    <LatencyChart points={monitorAnalyticsQuery.data.points} />
+                    <AdminLatencyChart
+                      points={monitorAnalyticsQuery.data.points}
+                      start={monitorAnalyticsQuery.data.range_start_at}
+                      end={monitorAnalyticsQuery.data.range_end_at}
+                      interval={selectedMonitor.interval_sec}
+                      timeZone={timeZone}
+                      outages={monitorAnalyticsQuery.data.outage_intervals ?? []}
+                    />
                   ) : (
-                    <DailyLatencyChart points={monitorAnalyticsQuery.data.daily} />
+                    <DailyLatencyChart
+                      points={monitorAnalyticsQuery.data.daily}
+                      start={monitorAnalyticsQuery.data.range_start_at}
+                      end={monitorAnalyticsQuery.data.range_end_at}
+                      outages={monitorAnalyticsQuery.data.outage_intervals ?? []}
+                    />
                   )}
                 </div>
               </div>
@@ -524,6 +537,7 @@ export function AdminAnalytics() {
                     key={`${selectedMonitor.id}:${monitorRange}`}
                     history={probeHistoryQuery.data}
                     timeZone={timeZone}
+                    outages={monitorAnalyticsQuery.data.outage_intervals ?? []}
                     initialMetric={
                       selectedMonitor.probe_mode === 'multi_region' ? 'availability' : 'latency'
                     }

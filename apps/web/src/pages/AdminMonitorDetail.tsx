@@ -29,7 +29,7 @@ import type { Outage, PatchMonitorInput } from '../api/types';
 import { AdminBreadcrumbs, AdminShell } from '../components/AdminShell';
 import { DailyLatencyChart } from '../components/DailyLatencyChart';
 import { DateField } from '../components/DateField';
-import { LatencyChart } from '../components/LatencyChart';
+import { AdminLatencyChart } from '../components/AdminLatencyChart';
 import { defaultResponseTimeRange } from '../utils/latencyHistory';
 import { ProbeHistoryChart } from '../components/ProbeHistoryChart';
 import { MonitorForm } from '../components/MonitorForm';
@@ -713,12 +713,27 @@ export function AdminMonitorDetail() {
                   latencyOnly
                   height={466}
                   region={selectedChartRegion}
+                  outages={windowsQuery.data?.outage_intervals ?? []}
                 />
               ) : null
             ) : !analytics ? null : chartRange === '1h' || chartRange === '24h' ? (
-              <LatencyChart points={analytics.points} height={466} />
+              <AdminLatencyChart
+                points={analytics.points}
+                start={analytics.range_start_at}
+                end={analytics.range_end_at}
+                interval={monitor.interval_sec}
+                outages={analytics.outage_intervals ?? []}
+                timeZone={settings?.site_timezone ?? 'UTC'}
+                height={466}
+              />
             ) : (
-              <DailyLatencyChart points={analytics.daily} height={466} />
+              <DailyLatencyChart
+                points={analytics.daily}
+                start={analytics.range_start_at}
+                end={analytics.range_end_at}
+                outages={analytics.outage_intervals ?? []}
+                height={466}
+              />
             )}
           </div>
         </section>

@@ -283,6 +283,7 @@ export interface MonitorAnalyticsDayPoint {
 }
 
 export interface MonitorAnalyticsResponse {
+  outage_intervals?: Array<{ start: number; end: number }>;
   monitor: { id: number; name: string; type: MonitorType };
   range: AnalyticsRange;
   /** Selected probe region, when the chart is filtered to one. */

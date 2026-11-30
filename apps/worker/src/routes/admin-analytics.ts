@@ -573,29 +573,31 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
       p50_latency_ms: null,
       p95_latency_ms: null,
       checks: { total: 0, up: 0, down: 0, unknown: 0, maintenance: 0 },
+      outage_intervals: [],
       points: [],
       daily: [],
       regions,
     });
   }
 
+  const { results: outageRows } = await c.env.DB.prepare(
+    `
+      SELECT started_at, ended_at
+      FROM outages
+      WHERE monitor_id = ?1
+        AND started_at < ?2
+        AND (ended_at IS NULL OR ended_at > ?3)
+      ORDER BY started_at
+    `,
+  )
+    .bind(id, rangeEnd, rangeStart)
+    .all<{ started_at: number; ended_at: number | null }>();
+
+  const downtimeIntervals = clampOutageIntervals(outageRows ?? [], rangeStart, rangeEnd);
+
   if (range === '1h' || range === '24h') {
     const total_sec = Math.max(0, rangeEnd - rangeStart);
 
-    const { results: outageRows } = await c.env.DB.prepare(
-      `
-        SELECT started_at, ended_at
-        FROM outages
-        WHERE monitor_id = ?1
-          AND started_at < ?2
-          AND (ended_at IS NULL OR ended_at > ?3)
-        ORDER BY started_at
-      `,
-    )
-      .bind(id, rangeEnd, rangeStart)
-      .all<{ started_at: number; ended_at: number | null }>();
-
-    const downtimeIntervals = clampOutageIntervals(outageRows ?? [], rangeStart, rangeEnd);
     const downtime_sec = sumIntervals(downtimeIntervals);
 
     const checksStart = rangeStart - monitor.interval_sec * 2;
@@ -687,6 +689,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
           unknown: checks_unknown,
           maintenance: checks_maintenance,
         },
+        outage_intervals: downtimeIntervals,
         points: scoped,
         daily: [],
       });
@@ -714,6 +717,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
         unknown: checks_unknown,
         maintenance: checks_maintenance,
       },
+      outage_intervals: downtimeIntervals,
       points,
       daily: [],
     });
@@ -942,6 +946,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
       unknown: checks_unknown,
       maintenance: checks_maintenance,
     },
+    outage_intervals: downtimeIntervals,
     points: region ? await regionPoints(rangeStart) : [],
     daily,
     regions,

@@ -1,5 +1,22 @@
+import { OUTAGE_FILL, OUTAGE_OPACITY, FAILED_CHECK_OPACITY } from '../utils/responseTimeStyle';
 import { useState } from 'react';
-import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ReferenceArea,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import {
+  clipTimeBands,
+  failedProbeBands,
+  subtractTimeBands,
+  type TimeBand,
+} from '../utils/latencyHistory';
+import { ResponseTimeLegend, ResponseTimeLegendItem } from './ResponseTimeLegend';
 
 import type { ProbeHistoryResponse } from '../api/types';
 import { useI18n } from '../app/I18nContext';
@@ -20,6 +37,7 @@ export function ProbeHistoryChart({
   height = 240,
   region = '',
   initialMetric = 'latency',
+  outages = [],
 }: {
   history: ProbeHistoryResponse;
   timeZone: string;
@@ -27,6 +45,7 @@ export function ProbeHistoryChart({
   height?: number;
   region?: string;
   initialMetric?: ProbeHistoryMetric;
+  outages?: TimeBand[];
 }) {
   const { t, locale } = useI18n();
   const [hidden, setHidden] = useState<string[]>([]);
@@ -46,6 +65,15 @@ export function ProbeHistoryChart({
   }
 
   const data = buildProbeHistoryRows(history, metric);
+  const outageBands = clipTimeBands(outages, history.start, history.end);
+  const rawFailedBands = failedProbeBands(
+    history,
+    series
+      .filter(({ probe }) => !hidden.includes(probe.probe_id))
+      .map(({ probe }) => probe.probe_id),
+  );
+  const failedBands = subtractTimeBands(rawFailedBands, outageBands);
+  const showBands = metric === 'latency' && (outageBands.length > 0 || failedBands.length > 0);
   const hasLatency = series.some(
     ({ probe }) =>
       !hidden.includes(probe.probe_id) &&
@@ -170,28 +198,75 @@ export function ProbeHistoryChart({
           </div>
         </>
       )}
-      {hasLatency ? (
+      {showBands && (
+        <ResponseTimeLegend>
+          {outageBands.length > 0 && (
+            <ResponseTimeLegendItem
+              label={t('response_time.outage_period')}
+              color="color-mix(in srgb, var(--color-down) 22%, transparent)"
+              band
+            />
+          )}
+          {failedBands.length > 0 && (
+            <ResponseTimeLegendItem
+              label={t('response_time.failed_probe_period')}
+              color="color-mix(in srgb, var(--color-down) 10%, transparent)"
+              band
+            />
+          )}
+          {!hasLatency && <span>{t('common.no_latency_data')}</span>}
+        </ResponseTimeLegend>
+      )}
+      {hasLatency || showBands ? (
         <ResponsiveContainer width="100%" height={height}>
           <LineChart
             data={data}
             margin={{ top: 8, right: 12, bottom: 4, left: 0 }}
             accessibilityLayer
           >
+            <CartesianGrid stroke="var(--color-border)" strokeOpacity={0.55} vertical={false} />
             <XAxis
               dataKey="time"
               type="number"
-              domain={['dataMin', 'dataMax']}
+              domain={[history.start, history.end]}
+              allowDataOverflow
               tickFormatter={formatTick}
               tick={{ fontSize: 12, fill: axisColor }}
               stroke={axisColor}
             />
             <YAxis
               width={55}
-              domain={metric === 'availability' ? [0, 100] : [0, 'auto']}
+              domain={metric === 'availability' ? [0, 100] : [0, hasLatency ? 'auto' : 1000]}
               tick={{ fontSize: 12, fill: axisColor }}
               stroke={axisColor}
               tickFormatter={(value) => `${value}${metric === 'latency' ? 'ms' : '%'}`}
             />
+            {metric === 'latency' &&
+              failedBands.map((band) => (
+                <ReferenceArea
+                  key={`check-${band.start}`}
+                  className="ui-latency-check-band"
+                  x1={band.start}
+                  x2={band.end}
+                  fill={OUTAGE_FILL}
+                  fillOpacity={FAILED_CHECK_OPACITY}
+                  stroke="none"
+                  ifOverflow="hidden"
+                />
+              ))}
+            {metric === 'latency' &&
+              outageBands.map((band) => (
+                <ReferenceArea
+                  key={`outage-${band.start}`}
+                  className="ui-latency-outage-band"
+                  x1={band.start}
+                  x2={band.end}
+                  fill={OUTAGE_FILL}
+                  fillOpacity={OUTAGE_OPACITY}
+                  stroke="none"
+                  ifOverflow="hidden"
+                />
+              ))}
             <Tooltip
               labelFormatter={(value) => formatDateTime(Number(value), timeZone, locale)}
               formatter={(value: number, name: string) => [
