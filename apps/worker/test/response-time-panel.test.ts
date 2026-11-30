@@ -3,6 +3,8 @@ import type { MonitorAnalyticsResponse, ProbeHistoryResponse } from '../../web/s
 import {
   latencyAxisMax,
   latencyAxisScale,
+  nearestResponseSample,
+  responseTooltipPosition,
   mergeFaults,
   responseSegments,
   responseTimeModel,
@@ -30,6 +32,40 @@ const analytics = (partial: Partial<MonitorAnalyticsResponse>) =>
   }) as MonitorAnalyticsResponse;
 
 describe('response time panel', () => {
+  it('snaps to real check times without skipping a missing or failed sample', () => {
+    const samples = [
+      { time: 100, value: 35 },
+      { time: 200, value: null },
+      { time: 300, value: 250 },
+    ];
+    expect(nearestResponseSample(samples, 110)).toEqual(samples[0]);
+    expect(nearestResponseSample(samples, 195)).toEqual(samples[1]);
+    expect(nearestResponseSample(samples, 280)).toEqual(samples[2]);
+    expect(nearestResponseSample([], 100)).toBeUndefined();
+  });
+
+  it('places the tooltip beside the hovered point, flipping and clamping at plot edges', () => {
+    const dimensions = { width: 900, height: 444, tooltipWidth: 264, tooltipHeight: 135 };
+    expect(responseTooltipPosition({ ...dimensions, x: 100, y: 100 })).toEqual({
+      left: 116,
+      top: 112,
+    });
+    expect(responseTooltipPosition({ ...dimensions, x: 850, y: 420 })).toEqual({
+      left: 570,
+      top: 273,
+    });
+    expect(
+      responseTooltipPosition({
+        width: 280,
+        height: 292,
+        tooltipWidth: 264,
+        tooltipHeight: 280,
+        x: 150,
+        y: 270,
+      }),
+    ).toEqual({ left: 8, top: 8 });
+  });
+
   it('retains a useful axis even if no successful response has been measured', () => {
     expect(latencyAxisScale([])).toEqual({ max: 400, ticks: [0, 100, 200, 300, 400] });
     expect(

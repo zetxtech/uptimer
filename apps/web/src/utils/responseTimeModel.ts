@@ -254,3 +254,45 @@ export function responseSegments(samples: ResponseSample[]) {
   if (current.length) segments.push(current);
   return segments;
 }
+
+export function nearestResponseSample(
+  samples: ResponseSample[],
+  time: number,
+): ResponseSample | undefined {
+  let lo = 0;
+  let hi = samples.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (samples[mid]!.time < time) lo = mid + 1;
+    else hi = mid;
+  }
+  const before = samples[lo - 1];
+  const after = samples[lo];
+  if (!before) return after;
+  if (!after) return before;
+  return time - before.time <= after.time - time ? before : after;
+}
+
+export function responseTooltipPosition({
+  x,
+  y,
+  width,
+  height,
+  tooltipWidth,
+  tooltipHeight,
+}: {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tooltipWidth: number;
+  tooltipHeight: number;
+}) {
+  const pad = 8;
+  const gap = 16;
+  const clamp = (value: number, extent: number, size: number) =>
+    Math.max(pad, Math.min(value, extent - size - pad));
+  const left = x + gap + tooltipWidth <= width - pad ? x + gap : x - gap - tooltipWidth;
+  const top = y + 12 + tooltipHeight <= height - pad ? y + 12 : y - 12 - tooltipHeight;
+  return { left: clamp(left, width, tooltipWidth), top: clamp(top, height, tooltipHeight) };
+}

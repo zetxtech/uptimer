@@ -369,7 +369,7 @@ export function AdminMonitorDetail() {
   if (monitorQuery.isLoading || settingsQuery.isLoading) {
     return (
       <AdminShell active="dashboard" layout="sidebar">
-        <main className="mx-auto w-full max-w-[1160px] px-5 pb-10 pt-7">
+        <main className="ui-monitor-detail-page mx-auto w-full pb-10 pt-20">
           <div className="ui-skeleton h-7 w-64" />
           <div className="ui-skeleton mt-3 h-4 w-48" />
           <div className="mt-8 grid gap-5 md:grid-cols-3">
@@ -385,7 +385,7 @@ export function AdminMonitorDetail() {
   if ((monitorQuery.isError && !notFound) || settingsQuery.isError) {
     return (
       <AdminShell active="dashboard" layout="sidebar">
-        <main className="mx-auto max-w-[1160px] px-5 py-8">
+        <main className="ui-monitor-detail-page mx-auto w-full py-8">
           <div
             role="alert"
             className="flex flex-wrap items-center gap-3 text-[13px] text-status-down"
@@ -506,7 +506,7 @@ export function AdminMonitorDetail() {
       }
     >
       {/* Reference detail page: the h1 sits 80px below the 52px top bar. */}
-      <main className="mx-auto w-full max-w-[1160px] px-5 pb-12 pt-20">
+      <main className="ui-monitor-detail-page mx-auto w-full pb-12 pt-20">
         <div className="min-w-0">
           <h1 className="ui-page-title break-words">{monitor.name}</h1>
           <div className="mt-[17px] flex flex-wrap items-center gap-x-1.5 text-[14px] leading-5">

@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import type { MonitorAnalyticsResponse, ProbeHistoryResponse } from '../api/types';
 import { useI18n } from '../app/I18nContext';
 import { formatProseDuration } from '../utils/datetime';
+import { locationFlag } from '../utils/probeLocation';
 import { type FaultDetail } from '../utils/latencyHistory';
 import {
   faultKey,
   latencyAxisScale,
+  nearestResponseSample,
+  responseTooltipPosition,
   responseSegments,
   responseTimeModel,
 } from '../utils/responseTimeModel';
@@ -30,9 +33,9 @@ function faultReason(fault: FaultDetail, fallback: string) {
   return reason?.replace(/^Unexpected HTTP status:\s*(\d+)$/i, 'HTTP $1') || fallback;
 }
 
-function milliseconds(value: number | null | undefined) {
+function milliseconds(value: number | null | undefined, locale: string) {
   return typeof value === 'number' && Number.isFinite(value)
-    ? Math.round(value).toLocaleString()
+    ? new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value)
     : '—';
 }
 
@@ -67,7 +70,8 @@ export function ResponseTimePanel({
   );
   const { ref, width } = useChartWidth();
   const [selected, setSelected] = useState<string | null>(null);
-  const [hover, setHover] = useState<number | null>(null);
+  const [hover, setHover] = useState<{ time: number; y: number } | null>(null);
+  const tooltipRef = useRef<HTMLDivElement>(null);
   const [visibleCount, setVisibleCount] = useState(3);
   const [faultsExpanded, setFaultsExpanded] = useState(false);
   const rangeKey = history?.range ?? analytics?.range;
@@ -137,30 +141,73 @@ export function ResponseTimePanel({
       .sort(
         (a, b) => Number(b.kind === 'outage') - Number(a.kind === 'outage') || b.start - a.start,
       )[0];
-  const hoveredFault = hover === null ? undefined : faultAt(hover);
-  const displayFault = hoveredFault ?? (selected ? active : undefined);
-  const faultSummary = hoveredFault ?? active;
+  const hoverTime = hover?.time ?? null;
   const closestSamples =
-    hover === null
+    hoverTime === null
       ? []
       : visible.flatMap((line) => {
-          const sample = line.samples.reduce<(typeof line.samples)[number] | undefined>(
-            (best, next) =>
-              !best || Math.abs(next.time - hover) < Math.abs(best.time - hover) ? next : best,
-            undefined,
-          );
+          const sample = nearestResponseSample(line.samples, hoverTime);
           const window =
             line.aggregate === 'daily'
               ? 86400
               : (history?.bucket_seconds ??
                 analytics?.response_history?.bucket_seconds ??
                 (short ? interval : 86400));
-          return sample?.value !== null &&
-            sample?.value !== undefined &&
-            Math.abs(sample.time - hover) <= Math.max(1, window) / 2
-            ? [{ line, sample }]
+          return sample?.value != null &&
+            Math.abs(sample.time - hoverTime) <= Math.max(1, window) / 2
+            ? [{ line, sample: { time: sample.time, value: sample.value } }]
             : [];
         });
+  const primary =
+    hover === null
+      ? undefined
+      : [...closestSamples].sort(
+          (a, b) =>
+            Math.abs(a.sample.time - hover.time) - Math.abs(b.sample.time - hover.time) ||
+            Math.abs(y(a.sample.value) - hover.y) - Math.abs(y(b.sample.value) - hover.y),
+        )[0];
+  const hoverAnchor = primary?.sample.time ?? hoverTime;
+  const hoveredFault =
+    hoverTime === null
+      ? undefined
+      : (faultAt(hoverTime) ?? (hoverAnchor !== null ? faultAt(hoverAnchor) : undefined));
+  const showTooltip = hover !== null && (hoveredFault !== undefined || primary !== undefined);
+  const displayFault = hoveredFault ?? (selected ? active : undefined);
+  const faultSummary = hoveredFault ?? active;
+  const hoverRows = closestSamples.filter(({ sample }) => sample.time === hoverAnchor);
+  const tooltipTime = new Intl.DateTimeFormat(locale, {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+    timeZoneName: 'shortOffset',
+  });
+  const tooltipDate = new Intl.DateTimeFormat(locale, { timeZone, month: 'short', day: 'numeric' });
+  const selectedProbe = primary
+    ? history?.probes.find((probe) => probe.probe_id === primary.line.id)
+    : undefined;
+  const flag = selectedProbe
+    ? locationFlag(selectedProbe.region ?? '')
+    : region
+      ? locationFlag(region)
+      : null;
+  const anchorX = hoverAnchor === null ? 0 : x(hoverAnchor);
+  const anchorY = primary ? y(primary.sample.value) : (hover?.y ?? margin.top);
+  useLayoutEffect(() => {
+    const tooltip = tooltipRef.current;
+    if (!tooltip || !showTooltip) return;
+    const position = responseTooltipPosition({
+      x: anchorX,
+      y: anchorY,
+      width,
+      height,
+      tooltipWidth: tooltip.offsetWidth,
+      tooltipHeight: tooltip.offsetHeight,
+    });
+    tooltip.style.left = `${position.left}px`;
+    tooltip.style.top = `${position.top}px`;
+  });
   const timeAt = (event: PointerEvent<SVGSVGElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
     const px = ((event.clientX - bounds.left) * width) / bounds.width;
@@ -172,7 +219,10 @@ export function ResponseTimePanel({
       py > height - margin.bottom
     )
       return null;
-    return model.start + ((px - margin.left) / plotWidth) * (model.end - model.start);
+    return {
+      time: model.start + ((px - margin.left) / plotWidth) * (model.end - model.start),
+      y: py,
+    };
   };
   const rows = faults.slice(0, visibleCount);
   if (active && !rows.some((fault) => faultKey(fault) === faultKey(active))) rows.push(active);
@@ -221,9 +271,9 @@ export function ResponseTimePanel({
               onPointerMove={(event) => setHover(timeAt(event))}
               onPointerLeave={() => setHover(null)}
               onPointerDown={(event) => {
-                const time = timeAt(event);
-                if (time === null) return;
-                const fault = faultAt(time, ((model.end - model.start) * 5) / plotWidth);
+                const point = timeAt(event);
+                if (point === null) return;
+                const fault = faultAt(point.time, ((model.end - model.start) * 5) / plotWidth);
                 if (fault) setSelected(faultKey(fault));
               }}
             >
@@ -357,30 +407,33 @@ export function ResponseTimePanel({
                   {timeFormat.format(new Date(time * 1000))}
                 </text>
               ))}
-              {hover !== null && (
+              {showTooltip && hoverAnchor !== null && (
                 <line
-                  x1={x(hover)}
-                  x2={x(hover)}
+                  className="ui-response-crosshair"
+                  x1={anchorX}
+                  x2={anchorX}
                   y1={margin.top}
                   y2={height - margin.bottom}
-                  stroke="var(--color-text-secondary)"
-                  strokeDasharray="4 4"
-                  opacity={0.65}
+                  stroke="var(--color-text-primary)"
+                  strokeWidth={1}
+                  opacity={0.85}
                   pointerEvents="none"
                 />
               )}
-              {closestSamples.map(({ line, sample }) => (
-                <circle
-                  key={line.id}
-                  cx={x(sample.time)}
-                  cy={y(sample.value!)}
-                  r={4}
-                  fill={line.color}
-                  stroke="var(--color-card)"
-                  strokeWidth={2}
-                  pointerEvents="none"
-                />
-              ))}
+              {showTooltip &&
+                hoverRows.map(({ line, sample }) => (
+                  <circle
+                    key={line.id}
+                    className="ui-response-hover-point"
+                    cx={x(sample.time)}
+                    cy={y(sample.value)}
+                    r={4}
+                    fill={line.color}
+                    stroke="var(--color-card)"
+                    strokeWidth={1.5}
+                    pointerEvents="none"
+                  />
+                ))}
             </svg>
             <div className="ui-response-legend">
               {(model.series.length
@@ -430,32 +483,64 @@ export function ResponseTimePanel({
                 </span>
               )}
             </div>
-            {hover !== null && (hoveredFault || closestSamples.length > 0) && (
-              <div
-                className="ui-response-tooltip"
-                style={{
-                  left: Math.max(4, Math.min(width - Math.min(282, width - 8), x(hover) + 12)),
-                }}
-              >
+            {showTooltip && hoverAnchor !== null && (
+              <div ref={tooltipRef} className="ui-response-tooltip" role="tooltip">
                 <div className="ui-response-tooltip-time">
-                  {detailFormat.format(new Date(hover * 1000))}
+                  <strong>{tooltipTime.format(new Date(hoverAnchor * 1000))}</strong>
+                  <span> · {tooltipDate.format(new Date(hoverAnchor * 1000))}</span>
                 </div>
+                {primary && (
+                  <div className="ui-response-tooltip-total">
+                    <div>
+                      <strong>
+                        {milliseconds(primary.sample.value, locale)}
+                        <small>ms</small>
+                      </strong>
+                      <span>{primary.line.label}</span>
+                    </div>
+                    {flag && (
+                      <span className="ui-response-tooltip-flag" aria-hidden>
+                        {flag}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {hoverRows.length > 1 && (
+                  <div className="ui-response-tooltip-breakdown">
+                    {hoverRows.map(({ line, sample }) => (
+                      <div key={line.id} className="ui-response-tooltip-value">
+                        <i style={{ background: line.color }} />
+                        <span>{line.label}</span>
+                        <strong>{milliseconds(sample.value, locale)}ms</strong>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {hoveredFault && (
                   <div className="ui-response-tooltip-error">
-                    <strong>{label(hoveredFault)}</strong>
+                    <div className="ui-response-tooltip-error-heading">
+                      <span className="ui-response-tooltip-error-icon" aria-hidden>
+                        <svg width="14" height="14" viewBox="0 0 20 20">
+                          <path
+                            d="M9 3a1.15 1.15 0 0 1 2 0l7 12a1.1 1.1 0 0 1-1 1.7H3a1.1 1.1 0 0 1-1-1.7Z"
+                            fill="currentColor"
+                          />
+                          <path
+                            d="M10 7v4m0 2v.2"
+                            stroke="var(--color-down)"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                          />
+                        </svg>
+                      </span>
+                      <strong>{label(hoveredFault)}</strong>
+                    </div>
                     <span>
                       {hoveredFault.source ? hoveredFault.source + ' · ' : ''}
                       {reason(hoveredFault)}
                     </span>
                   </div>
                 )}
-                {closestSamples.map(({ line, sample }) => (
-                  <div key={line.id} className="ui-response-tooltip-value">
-                    <i style={{ background: line.color }} />
-                    {line.label}
-                    <strong>{milliseconds(sample.value)} ms</strong>
-                  </div>
-                ))}
               </div>
             )}
           </>
