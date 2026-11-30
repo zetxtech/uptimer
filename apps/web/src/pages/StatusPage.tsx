@@ -1,3 +1,5 @@
+import { useStatusFavicon } from '../app/useStatusFavicon';
+import { bannerFaviconStatus } from '../utils/statusFavicon';
 import { useQuery } from '@tanstack/react-query';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -472,6 +474,7 @@ export function StatusPage() {
   });
 
   const data = homepageQuery.data;
+  useStatusFavicon(bannerFaviconStatus(homepageQuery.isError ? undefined : data?.banner.status));
   const derivedTitle = data?.site_title || 'Uptimer';
   const derivedTimeZone = getBrowserTimeZone() || data?.site_timezone || 'UTC';
   const timeZone = data?.site_timezone || derivedTimeZone;

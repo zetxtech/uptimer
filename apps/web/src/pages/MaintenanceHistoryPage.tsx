@@ -1,3 +1,5 @@
+import { useStatusFavicon } from '../app/useStatusFavicon';
+import { bannerFaviconStatus } from '../utils/statusFavicon';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -24,6 +26,9 @@ export function MaintenanceHistoryPage() {
   const [nextCursor, setNextCursor] = useState<number | null>(null);
 
   const statusQuery = useQuery({ queryKey: ['status'], queryFn: fetchStatus });
+  useStatusFavicon(
+    bannerFaviconStatus(statusQuery.isError ? undefined : statusQuery.data?.banner.status),
+  );
   const timeZone = getBrowserTimeZone() ?? statusQuery.data?.site_timezone ?? 'UTC';
   useApplyServerLocaleSetting(statusQuery.data?.site_locale);
   const monitorNames = useMemo(

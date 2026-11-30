@@ -1,3 +1,5 @@
+import { useStatusFavicon } from '../app/useStatusFavicon';
+import { monitorFaviconStatus } from '../utils/statusFavicon';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -225,6 +227,7 @@ export function AdminMonitorDetail() {
 
   const notFound = monitorQuery.error instanceof ApiError && monitorQuery.error.status === 404;
   const monitor = notFound ? null : (monitorQuery.data?.monitor ?? null);
+  useStatusFavicon(monitorFaviconStatus(monitorQuery.isError ? undefined : monitor?.status));
 
   const settings = settingsQuery.data?.settings;
   useApplyServerLocaleSetting(settings?.site_locale);

@@ -1,4 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#22c55e"/>
+  <defs>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(32 64) scale(43 43)">
+      <stop offset="0" stop-color="#8690a5" stop-opacity="0.3"/>
+      <stop offset="0.34" stop-color="#8690a5" stop-opacity="0.252"/>
+      <stop offset="0.65" stop-color="#8690a5" stop-opacity="0.096"/>
+      <stop offset="1" stop-color="#8690a5" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#171d28"/>
+  <rect width="64" height="64" rx="14" fill="url(#glow)"/>
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#ffffff" stroke-opacity="0.1" stroke-width="1.5"/>
   <path d="M18 33l8 8 20-20" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
