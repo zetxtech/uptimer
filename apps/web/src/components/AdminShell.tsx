@@ -225,9 +225,11 @@ export function AdminShell({
         </aside>
 
         <div className="ui-admin-workspace min-h-screen min-w-0 md:ml-[17rem]">
-          <div className="ui-admin-workspace-topbar sticky top-0 z-30 hidden items-center pl-12 pr-6 md:flex">
-            {workspaceHeader}
-          </div>
+          {workspaceHeader ? (
+            <div className="ui-admin-workspace-topbar sticky top-0 z-30 hidden items-center pl-12 pr-6 md:flex">
+              {workspaceHeader}
+            </div>
+          ) : null}
           <header className="ui-topbar sticky top-0 z-40 md:hidden">
             <div className="flex h-12 items-center justify-between px-4">
               <Link to={ADMIN_PATH} className="flex items-center gap-2">
@@ -386,7 +388,7 @@ export function AdminPageHeader({
       <div className={`min-w-0 ${search ? 'ui-monitor-page-title' : ''}`}>
         <h1 className="ui-page-title truncate">{title}</h1>
         {description ? (
-          <p className="mt-1 max-w-[46rem] ui-admin-description">{description}</p>
+          <p className="mt-2 max-w-[46rem] ui-admin-description">{description}</p>
         ) : null}
       </div>
       {search || actions ? (

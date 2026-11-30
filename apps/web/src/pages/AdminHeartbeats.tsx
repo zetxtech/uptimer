@@ -106,14 +106,12 @@ export function AdminHeartbeats() {
 
   return (
     <AdminShell active="heartbeats" layout="sidebar">
-      <main className="mx-auto w-full max-w-[1040px] px-5 pb-12 pt-2.5">
+      <main className="mx-auto w-full max-w-[1040px] ui-admin-page px-5 pb-12">
         {heartbeats.length > 0 || monitorsQuery.isLoading || monitorsQuery.isError ? (
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h1 className="ui-page-title">{t('heartbeats.title')}</h1>
-              <p className="mt-1 max-w-[46rem] text-[13px] text-ink-2">
-                {t('heartbeats.subtitle')}
-              </p>
+              <p className="mt-2 max-w-[46rem] ui-admin-description">{t('heartbeats.subtitle')}</p>
             </div>
             <Button
               onClick={() => {

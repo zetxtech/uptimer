@@ -98,7 +98,7 @@ export function AdminSimilarIncidents() {
 
   return (
     <AdminShell active="dashboard" layout="sidebar" dashboardTab="incidents">
-      <main className="ui-monitor-page mx-auto max-w-[1040px] px-5 pb-8 pt-2.5">
+      <main className="ui-monitor-page mx-auto max-w-[1040px] ui-admin-page px-5 pb-8">
         <div className="ui-incidents-page space-y-10">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">

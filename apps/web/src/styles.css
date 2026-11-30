@@ -4171,6 +4171,10 @@ button,
   line-height: 20px;
 }
 
+.ui-admin-app .ui-admin-page {
+  padding-top: 36px;
+}
+
 .ui-admin-app .ui-page-title {
   font-size: 26px;
   line-height: 32px;
@@ -4386,6 +4390,10 @@ button,
 }
 
 @media (max-width: 639px) {
+  .ui-admin-app .ui-admin-page {
+    padding-top: 24px;
+  }
+
   .ui-admin-app .ui-page-title {
     font-size: 23px;
     line-height: 29px;

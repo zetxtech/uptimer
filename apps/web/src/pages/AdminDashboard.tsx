@@ -2034,14 +2034,14 @@ export function AdminDashboard() {
         className={cn(
           'mx-auto px-5 pb-8',
           tab === 'settings'
-            ? 'box-border w-full max-w-[1040px] pt-8'
-            : 'ui-monitor-page max-w-[1040px] pt-2.5',
+            ? 'ui-admin-page box-border w-full max-w-[1040px]'
+            : 'ui-admin-page ui-monitor-page max-w-[1040px]',
         )}
       >
         {/* Tab bodies swap in place with a short fade instead of an instant clear. */}
         <div key={tab} className="ui-page-enter">
           {tab === 'monitors' && (
-            <div className="space-y-5">
+            <div className="space-y-7">
               <AdminPageHeader
                 title={t('admin_dashboard.tab.monitors')}
                 className="ui-monitor-page-header"

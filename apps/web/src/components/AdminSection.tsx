@@ -34,7 +34,7 @@ export function SectionHeader({
           <h2 className="ui-admin-section-title">{title}</h2>
         )}
         {description ? (
-          <p className={cn('ui-admin-description', size === 'page' ? 'mt-1' : 'mt-0.5')}>
+          <p className={cn('ui-admin-description', size === 'page' ? 'mt-2' : 'mt-1')}>
             {description}
           </p>
         ) : null}

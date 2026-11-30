@@ -193,7 +193,7 @@ export function AdminAnalytics() {
 
   return (
     <AdminShell active="analytics" layout="sidebar">
-      <main className="mx-auto w-full max-w-[1040px] space-y-10 px-5 pb-12 pt-2.5">
+      <main className="mx-auto w-full max-w-[1040px] space-y-10 ui-admin-page px-5 pb-12">
         <SectionHeader
           size="page"
           title={t('admin_analytics.analytics_title')}

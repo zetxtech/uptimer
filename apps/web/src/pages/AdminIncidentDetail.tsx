@@ -165,7 +165,7 @@ function IncidentDetail({ incidentId }: { incidentId: number }) {
   if (!incident) {
     return (
       <AdminShell active="dashboard" layout="sidebar">
-        <main className="mx-auto w-full max-w-[1040px] px-5 pb-12 pt-2.5">
+        <main className="mx-auto w-full max-w-[1040px] ui-admin-page px-5 pb-12">
           {incidentLoadError ?? (
             <h1 className="text-[20px] font-semibold">{t('incident_detail.not_found')}</h1>
           )}
@@ -193,7 +193,7 @@ function IncidentDetail({ incidentId }: { incidentId: number }) {
 
   return (
     <AdminShell active="dashboard" layout="sidebar">
-      <main className="ui-incident-detail mx-auto w-full max-w-[1040px] px-5 pb-12 pt-10 md:pt-20">
+      <main className="ui-incident-detail mx-auto w-full max-w-[1040px] px-5 pb-12 ui-admin-page">
         {incidentLoadError}
 
         {settingsQuery.isError ? (

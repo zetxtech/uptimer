@@ -195,7 +195,7 @@ export function AdminProbes() {
 
   return (
     <AdminShell active="probes" layout="sidebar">
-      <main className="mx-auto w-full max-w-[1040px] space-y-10 px-5 pb-12 pt-2.5">
+      <main className="mx-auto w-full max-w-[1040px] space-y-10 ui-admin-page px-5 pb-12">
         <SectionHeader size="page" title={t('probes.title')} description={t('probes.subtitle')} />
         {issued ? (
           <Card className="border-amber-300 bg-amber-50 dark:border-amber-600 dark:bg-amber-900/20">

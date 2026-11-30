@@ -235,7 +235,7 @@ function EventDetail({ eventId }: { eventId: number }) {
   if (eventQuery.error instanceof ApiError && eventQuery.error.status === 404) {
     return (
       <AdminShell active="events" layout="sidebar">
-        <main className="mx-auto w-full max-w-[1040px] px-5 pb-12 pt-2.5">
+        <main className="mx-auto w-full max-w-[1040px] ui-admin-page px-5 pb-12">
           <h1 className="text-[20px] font-semibold">{t('events.not_found')}</h1>
           <Link
             to={ADMIN_EVENTS_PATH}
@@ -251,7 +251,7 @@ function EventDetail({ eventId }: { eventId: number }) {
   if (eventQuery.isError) {
     return (
       <AdminShell active="events" layout="sidebar">
-        <main className="mx-auto w-full max-w-[1040px] px-5 pb-12 pt-2.5">
+        <main className="mx-auto w-full max-w-[1040px] ui-admin-page px-5 pb-12">
           <div
             role="alert"
             className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-5 py-4"
@@ -274,7 +274,7 @@ function EventDetail({ eventId }: { eventId: number }) {
   if (!event) {
     return (
       <AdminShell active="events" layout="sidebar">
-        <main className="mx-auto w-full max-w-[1040px] px-5 pb-12 pt-10 md:pt-20">
+        <main className="mx-auto w-full max-w-[1040px] px-5 pb-12 ui-admin-page">
           <SkeletonRows
             className="overflow-hidden rounded-lg border border-line bg-surface"
             rows={4}
@@ -381,7 +381,7 @@ function EventDetail({ eventId }: { eventId: number }) {
 
   return (
     <AdminShell active="events" layout="sidebar">
-      <main className="mx-auto flex w-full max-w-[1040px] flex-col px-5 pb-8 pt-10 md:pt-20">
+      <main className="mx-auto flex w-full max-w-[1040px] flex-col px-5 pb-8 ui-admin-page">
         <nav className="flex items-center gap-1 text-[13px] text-ink-2">
           <Link
             to={ADMIN_EVENTS_PATH}

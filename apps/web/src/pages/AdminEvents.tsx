@@ -81,7 +81,7 @@ export function AdminEvents() {
 
   return (
     <AdminShell active="events" layout="sidebar">
-      <main className="mx-auto w-full max-w-[1160px] px-5 pb-10 pt-6 sm:pt-8">
+      <main className="mx-auto w-full max-w-[1160px] ui-admin-page px-5 pb-10">
         <AdminPageHeader
           title={t('events.title')}
           description={t('events.subtitle')}
@@ -105,7 +105,7 @@ export function AdminEvents() {
           }
         />
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="mt-7 flex flex-wrap items-center gap-3">
           <div className="w-[10rem]">
             <Select
               className="ui-select ui-compact"
@@ -126,7 +126,7 @@ export function AdminEvents() {
         {eventsQuery.isError ? (
           <div
             role="alert"
-            className="ui-panel mt-4 flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+            className="ui-panel mt-6 flex flex-wrap items-center justify-between gap-3 px-4 py-3"
           >
             <span className="text-[13px] text-status-down">{t('events.load_failed')}</span>
             <Button
@@ -140,17 +140,17 @@ export function AdminEvents() {
           </div>
         ) : eventsQuery.isLoading ? (
           <SkeletonRows
-            className="ui-panel mt-4 overflow-hidden"
+            className="ui-panel mt-6 overflow-hidden"
             rows={6}
             rowClassName="ui-event-row"
             cells={['w-56', 'hidden w-40 lg:block', 'hidden w-24 lg:block', 'w-20']}
           />
         ) : events.length === 0 ? (
-          <p className="ui-panel mt-4 px-4 py-10 text-center text-[13px] text-ink-3">
+          <p className="ui-panel mt-6 px-4 py-10 text-center text-[13px] text-ink-3">
             {debouncedSearch ? t('events.empty_search') : t('events.empty')}
           </p>
         ) : (
-          <div className="ui-event-list mt-4">
+          <div className="ui-event-list mt-6">
             <div className="ui-event-row ui-event-head" aria-hidden>
               <span>{t('events.col_event')}</span>
               <span className="hidden lg:block">{t('events.col_monitor')}</span>

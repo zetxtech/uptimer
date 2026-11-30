@@ -242,7 +242,7 @@ export function AdminReporting() {
 
   return (
     <AdminShell active="reporting" layout="sidebar">
-      <main className="mx-auto w-full max-w-[1040px] px-5 pb-12 pt-2.5">
+      <main className="mx-auto w-full max-w-[1040px] ui-admin-page px-5 pb-12">
         <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
           <nav
             aria-label={t('reporting.title')}
