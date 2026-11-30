@@ -1,6 +1,7 @@
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 import type { LatencyPoint } from '../api/types';
 import { useI18n } from '../app/I18nContext';
+import { buildLatencyRows } from '../utils/latencyHistory';
 import { suggestLatencyAxisCeiling } from '../utils/latencyScale';
 
 interface LatencyChartProps {
@@ -15,23 +16,27 @@ function formatTime(timestamp: number): string {
 export function LatencyChart({ points, height = 200 }: LatencyChartProps) {
   const { t } = useI18n();
 
-  const rawData = points
-    .filter((p) => p.status === 'up' && p.latency_ms !== null)
-    .map((p) => ({
-      time: p.checked_at,
-      latency: p.latency_ms as number,
-    }));
-  const axisCeiling = suggestLatencyAxisCeiling(rawData.map((point) => point.latency));
+  const rawData = buildLatencyRows(points);
+  const hasFailedLatency = rawData.some((point) => point.failed_latency !== null);
+  const hasSuccessfulLatency = rawData.some((point) => point.latency !== null);
+  const axisCeiling = hasFailedLatency
+    ? null
+    : suggestLatencyAxisCeiling(
+        rawData.flatMap((point) => (point.latency === null ? [] : [point.latency])),
+      );
   const data = rawData.map((point) => ({
     ...point,
-    latency_plot: axisCeiling !== null && point.latency > axisCeiling ? null : point.latency,
+    latency_plot:
+      point.latency !== null && axisCeiling !== null && point.latency > axisCeiling
+        ? null
+        : point.latency,
   }));
   const yAxisDomainProps =
     axisCeiling === null
       ? {}
       : { domain: [0, axisCeiling] as [number, number], allowDataOverflow: true };
 
-  if (rawData.length === 0) {
+  if (!hasSuccessfulLatency && !hasFailedLatency) {
     return (
       <div
         className="ui-chart-empty flex items-center justify-center text-ink-2 dark:text-ink-3"
@@ -62,13 +67,12 @@ export function LatencyChart({ points, height = 200 }: LatencyChartProps) {
         />
         <Tooltip
           labelFormatter={(v) => new Date(Number(v) * 1000).toLocaleString()}
-          formatter={(_value: number, _name, item: unknown) => {
-            const rawLatency = (item as { payload?: { latency?: number } }).payload?.latency;
-            return [
-              typeof rawLatency === 'number' ? `${rawLatency}ms` : '-',
-              t('admin_analytics.latency'),
-            ];
-          }}
+          formatter={(value: number, name) => [
+            `${value}ms`,
+            name === 'failed_latency'
+              ? `${t('status.down')} · ${t('admin_analytics.latency')}`
+              : t('admin_analytics.latency'),
+          ]}
           contentStyle={{
             backgroundColor: 'var(--color-card)',
             borderColor: 'var(--color-border)',
@@ -81,9 +85,25 @@ export function LatencyChart({ points, height = 200 }: LatencyChartProps) {
           dataKey="latency_plot"
           stroke={lineColor}
           strokeWidth={2}
-          dot={data.length === 1 ? { r: 3 } : false}
-          connectNulls
+          dot={
+            data.filter((point) => point.latency_plot !== null).length < data.length ||
+            data.length <= 48
+              ? { r: 2.5 }
+              : false
+          }
+          connectNulls={false}
         />
+        {hasFailedLatency && (
+          <Line
+            type="linear"
+            dataKey="failed_latency"
+            stroke="var(--color-down)"
+            strokeWidth={2}
+            dot={{ r: 2.5 }}
+            connectNulls={false}
+            isAnimationActive={false}
+          />
+        )}
       </LineChart>
     </ResponsiveContainer>
   );

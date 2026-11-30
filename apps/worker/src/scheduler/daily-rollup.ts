@@ -251,6 +251,7 @@ export async function runDailyRollup(
       let checks_unknown = 0;
       let checks_maintenance = 0;
       const latencies: number[] = [];
+      const failedLatencies: number[] = [];
 
       for (const r of checkRowsForMonitor) {
         if (r.checked_at < rangeStart) continue;
@@ -262,6 +263,12 @@ export async function runDailyRollup(
           }
         } else if (st === 'down') {
           checks_down++;
+          if (
+            typeof r.latency_ms === 'number' &&
+            Number.isFinite(r.latency_ms) &&
+            r.latency_ms >= 0
+          )
+            failedLatencies.push(r.latency_ms);
         } else if (st === 'maintenance') {
           checks_maintenance++;
         } else {
@@ -296,13 +303,14 @@ export async function runDailyRollup(
               p95_latency_ms,
               latency_histogram_json,
               created_at,
-              updated_at
+              updated_at,
+              avg_failed_latency_ms
             )
             VALUES (
               ?1, ?2, ?3, ?4, ?5, ?6,
               ?7, ?8, ?9, ?10, ?11,
               ?12, ?13, ?14, ?15,
-              ?16, ?17
+              ?16, ?17, ?18
             )
             ON CONFLICT(monitor_id, day_start_at) DO UPDATE SET
               total_sec = excluded.total_sec,
@@ -318,7 +326,8 @@ export async function runDailyRollup(
               p50_latency_ms = excluded.p50_latency_ms,
               p95_latency_ms = excluded.p95_latency_ms,
               latency_histogram_json = excluded.latency_histogram_json,
-              updated_at = excluded.updated_at
+              updated_at = excluded.updated_at,
+              avg_failed_latency_ms = excluded.avg_failed_latency_ms
           `,
         ).bind(
           m.id,
@@ -338,6 +347,7 @@ export async function runDailyRollup(
           latency_histogram_json,
           now,
           now,
+          avg(failedLatencies),
         ),
       );
 

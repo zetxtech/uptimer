@@ -102,7 +102,7 @@ describe('scheduler/daily-rollup', () => {
               monitor_id: 1,
               checked_at: targetDayStart + 3_720,
               status: 'down',
-              latency_ms: null,
+              latency_ms: 2132,
             },
             {
               monitor_id: 2,
@@ -153,6 +153,8 @@ describe('scheduler/daily-rollup', () => {
     expect(rollupInsertArgs).toHaveLength(2);
     expect(rollupInsertArgs[0]?.[0]).toBe(1);
     expect(rollupInsertArgs[0]?.[1]).toBe(targetDayStart);
+    expect(rollupInsertArgs[0]?.[17]).toBe(2132);
+    expect(rollupInsertArgs[1]?.[17]).toBeNull();
     expect(rollupInsertArgs[1]?.[0]).toBe(2);
     expect(rollupInsertArgs[1]?.[1]).toBe(targetDayStart);
     expect(snapshotInsertArgs).toHaveLength(1);

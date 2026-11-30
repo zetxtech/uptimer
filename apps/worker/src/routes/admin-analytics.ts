@@ -61,6 +61,7 @@ type DailyRollupRow = {
   avg_latency_ms: number | null;
   p50_latency_ms: number | null;
   p95_latency_ms: number | null;
+  avg_failed_latency_ms: number | null;
   latency_histogram_json: string | null;
 };
 
@@ -251,6 +252,7 @@ async function computePartialDayRow(
   avg_latency_ms: number | null;
   p50_latency_ms: number | null;
   p95_latency_ms: number | null;
+  avg_failed_latency_ms: number | null;
   checks_total: number;
   checks_up: number;
   checks_down: number;
@@ -270,6 +272,7 @@ async function computePartialDayRow(
       avg_latency_ms: null,
       p50_latency_ms: null,
       p95_latency_ms: null,
+      avg_failed_latency_ms: null,
       checks_total: 0,
       checks_up: 0,
       checks_down: 0,
@@ -339,6 +342,7 @@ async function computePartialDayRow(
   let checks_unknown = 0;
   let checks_maintenance = 0;
   const latencies: number[] = [];
+  const failedLatencies: number[] = [];
 
   for (const r of checkRows ?? []) {
     if (r.checked_at < start) continue;
@@ -349,6 +353,8 @@ async function computePartialDayRow(
         latencies.push(r.latency_ms);
     } else if (st === 'down') {
       checks_down++;
+      if (typeof r.latency_ms === 'number' && Number.isFinite(r.latency_ms) && r.latency_ms >= 0)
+        failedLatencies.push(r.latency_ms);
     } else if (st === 'maintenance') {
       checks_maintenance++;
     } else {
@@ -373,6 +379,7 @@ async function computePartialDayRow(
     avg_latency_ms,
     p50_latency_ms,
     p95_latency_ms,
+    avg_failed_latency_ms: avg(failedLatencies),
     checks_total,
     checks_up,
     checks_down,
@@ -410,7 +417,7 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
     `
       SELECT r.probe_id, COALESCE(p.name, r.probe_id) AS probe_name,
         p.scope, p.region, CAST(r.checked_at / ?2 AS INTEGER) * ?2 AS bucket_at,
-        ROUND(AVG(CASE WHEN r.status = 'up' THEN r.latency_ms END)) AS avg_latency_ms,
+        ROUND(AVG(CASE WHEN r.status IN ('up', 'down') AND r.latency_ms >= 0 THEN r.latency_ms END)) AS avg_latency_ms,
         SUM(CASE WHEN r.status = 'up' THEN 1 ELSE 0 END) AS checks_up,
         SUM(CASE WHEN r.status = 'down' THEN 1 ELSE 0 END) AS checks_down,
         SUM(CASE WHEN r.status NOT IN ('up', 'down') THEN 1 ELSE 0 END) AS checks_unknown
@@ -734,6 +741,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
         avg_latency_ms,
         p50_latency_ms,
         p95_latency_ms,
+        avg_failed_latency_ms,
         latency_histogram_json
       FROM monitor_daily_rollups
       WHERE monitor_id = ?1
@@ -775,6 +783,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
     avg_latency_ms: number | null;
     p50_latency_ms: number | null;
     p95_latency_ms: number | null;
+    avg_failed_latency_ms: number | null;
     checks_total: number;
     checks_up: number;
     checks_down: number;
@@ -821,6 +830,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
         avg_latency_ms: row.avg_latency_ms,
         p50_latency_ms: row.p50_latency_ms,
         p95_latency_ms: row.p95_latency_ms,
+        avg_failed_latency_ms: row.avg_failed_latency_ms,
         checks_total: row.checks_total,
         checks_up: row.checks_up,
         checks_down: row.checks_down,
@@ -844,6 +854,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
       avg_latency_ms: null,
       p50_latency_ms: null,
       p95_latency_ms: null,
+      avg_failed_latency_ms: null,
       checks_total: 0,
       checks_up: 0,
       checks_down: 0,
@@ -891,6 +902,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
       avg_latency_ms: partial.avg_latency_ms,
       p50_latency_ms: partial.p50_latency_ms,
       p95_latency_ms: partial.p95_latency_ms,
+      avg_failed_latency_ms: partial.avg_failed_latency_ms,
       checks_total: partial.checks_total,
       checks_up: partial.checks_up,
       checks_down: partial.checks_down,

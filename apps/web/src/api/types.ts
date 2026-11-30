@@ -274,6 +274,7 @@ export interface MonitorAnalyticsDayPoint {
   avg_latency_ms: number | null;
   p50_latency_ms: number | null;
   p95_latency_ms: number | null;
+  avg_failed_latency_ms?: number | null;
   checks_total: number;
   checks_up: number;
   checks_down: number;

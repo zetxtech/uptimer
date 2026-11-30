@@ -30,6 +30,7 @@ import { AdminBreadcrumbs, AdminShell } from '../components/AdminShell';
 import { DailyLatencyChart } from '../components/DailyLatencyChart';
 import { DateField } from '../components/DateField';
 import { LatencyChart } from '../components/LatencyChart';
+import { defaultResponseTimeRange } from '../utils/latencyHistory';
 import { ProbeHistoryChart } from '../components/ProbeHistoryChart';
 import { MonitorForm } from '../components/MonitorForm';
 import { Button, Toast, ToastStack, cn, SELECT_CLASS } from '../components/ui';
@@ -185,7 +186,10 @@ export function AdminMonitorDetail() {
   const queryClient = useQueryClient();
   const { locale, t } = useI18n();
 
-  const [chartRange, setChartRange] = useState<(typeof CHART_RANGES)[number]>('24h');
+  const [chartSelection, setChartSelection] = useState<{
+    monitorId: number;
+    range: (typeof CHART_RANGES)[number];
+  } | null>(null);
   /** Empty string means every region; the reference filters the chart by region. */
   const [chartRegion, setChartRegion] = useState('');
   const [editing, setEditing] = useState(false);
@@ -233,6 +237,10 @@ export function AdminMonitorDetail() {
     else if (notFound) document.title = `${siteTitle} · ${t('monitor_detail.not_found')}`;
   }, [monitor, notFound, siteTitle, t]);
 
+  const chartRange =
+    chartSelection?.monitorId === monitorId
+      ? chartSelection.range
+      : defaultResponseTimeRange(monitor?.interval_sec ?? 0);
   const multiRegion = monitor?.probe_mode === 'multi_region';
   const analyticsQuery = useQuery({
     queryKey: ['admin-monitor-analytics', monitorId, chartRange],
@@ -669,7 +677,7 @@ export function AdminMonitorDetail() {
                   key={range}
                   type="button"
                   aria-pressed={chartRange === range}
-                  onClick={() => setChartRange(range)}
+                  onClick={() => setChartSelection({ monitorId, range })}
                   className="ui-range-segment"
                 >
                   {t(CHART_RANGE_LABELS[range])}
