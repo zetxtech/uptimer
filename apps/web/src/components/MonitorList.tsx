@@ -493,9 +493,11 @@ export function MonitorList({
         ? formatStateDuration(Date.now() / 1000 - monitor.last_status_change_at)
         : null;
     const isHeartbeat = monitor.type === 'heartbeat';
-    const rowTarget = isHeartbeat
-      ? monitor.name
-      : (monitor.display_url ?? monitor.target).replace(/^https?:\/\//, '');
+    const rowTarget =
+      monitor.name.trim() ||
+      (isHeartbeat
+        ? monitor.name
+        : (monitor.display_url ?? monitor.target).replace(/^https?:\/\//, ''));
 
     return (
       <div key={monitor.id} className="ui-monitor-row" data-selected={selected}>
