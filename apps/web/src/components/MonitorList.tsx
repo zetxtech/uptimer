@@ -525,7 +525,7 @@ export function MonitorList({
                   onToggle={() => onToggleSelect(monitor.id)}
                 />
               ) : (
-                <span className="pointer-events-none">
+                <span className="pointer-events-none grid h-full w-full place-items-center">
                   <MonitorStatusIcon status={monitor.status} />
                 </span>
               )}

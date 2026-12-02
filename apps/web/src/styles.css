@@ -2162,7 +2162,6 @@ button,
 .ui-monitor-status {
   --monitor-status-color: var(--color-unknown);
 
-  position: relative;
   display: grid;
   width: 2.5rem;
   height: 2.5rem;
@@ -2188,14 +2187,12 @@ button,
 
 .ui-monitor-status-pulse,
 .ui-monitor-status-core {
-  position: absolute;
-  top: 50%;
-  left: 50%;
+  grid-area: 1 / 1;
+  place-self: center;
   width: 0.625rem;
   height: 0.625rem;
   border-radius: 50%;
   background: var(--monitor-status-color);
-  transform: translate(-50%, -50%);
 }
 
 .ui-monitor-status-pulse {
@@ -2218,12 +2215,12 @@ button,
 @keyframes ui-monitor-status-pulse {
   0% {
     opacity: 0.42;
-    transform: translate(-50%, -50%) scale(1);
+    transform: scale(1);
   }
 
   100% {
     opacity: 0;
-    transform: translate(-50%, -50%) scale(4);
+    transform: scale(4);
   }
 }
 
