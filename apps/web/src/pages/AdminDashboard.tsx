@@ -2036,7 +2036,7 @@ export function AdminDashboard() {
           tab === 'settings'
             ? 'ui-admin-page box-border w-full max-w-[1040px] px-5'
             : tab === 'monitors'
-              ? 'ui-admin-page ui-monitor-page max-w-[89.5rem] px-5 sm:px-8 lg:px-12'
+              ? 'ui-admin-page ui-monitor-page max-w-[76rem] px-5 pt-8 sm:px-8 lg:px-12'
               : 'ui-admin-page ui-monitor-page max-w-[90rem] px-5 sm:px-8 lg:px-12',
         )}
       >
@@ -2330,19 +2330,46 @@ export function AdminDashboard() {
               />
 
               {monitorsQuery.isLoading ? (
-                <div className="ui-panel mt-3 overflow-hidden">
-                  {[0, 1, 2, 3, 4].map((row) => (
-                    <div
-                      key={row}
-                      className="ui-monitor-row flex min-h-[57px] items-center gap-4 px-4 sm:px-5"
-                    >
-                      <Skeleton className="h-10 w-10 rounded-full" />
-                      <div className="flex min-w-0 flex-1 flex-col gap-2">
-                        <Skeleton className="h-4 w-52 max-w-[70%]" />
-                        <Skeleton className="h-3 w-32" />
+                <div className="ui-monitor-groups mt-3" role="status" aria-busy="true">
+                  {[5, 3].map((rowCount, groupIndex) => (
+                    <section key={groupIndex} className="ui-monitor-list">
+                      <div className="ui-group-head flex w-full items-center">
+                        <Skeleton className="h-3.5 w-3.5 rounded-sm" />
+                        <Skeleton className="h-3.5 w-3.5 rounded-sm" />
+                        <Skeleton className={cn('h-4', groupIndex === 0 ? 'w-14' : 'w-20')} />
+                        <div className="ml-auto flex items-center gap-2">
+                          <Skeleton className="h-5 w-5 rounded" />
+                          <Skeleton className="h-5 w-5 rounded" />
+                        </div>
                       </div>
-                      <Skeleton className="hidden h-4 w-20 sm:block" />
-                    </div>
+                      {Array.from({ length: rowCount }, (_, row) => (
+                        <div key={row} className="ui-monitor-skeleton-row">
+                          <div className="grid h-10 w-10 shrink-0 place-items-center">
+                            <Skeleton className="h-7 w-7 rounded-full" />
+                          </div>
+                          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                            <Skeleton
+                              className={cn(
+                                'h-4 max-w-[70%]',
+                                ['w-44', 'w-36', 'w-52', 'w-40'][row % 4],
+                              )}
+                            />
+                            <div className="flex items-center gap-3">
+                              <Skeleton className="h-3 w-8" />
+                              <Skeleton className="h-3 w-24" />
+                              <Skeleton className="hidden h-3 w-20 sm:block" />
+                            </div>
+                          </div>
+                          <div className="ml-auto flex shrink-0 items-center gap-5">
+                            {row % 3 === 1 ? (
+                              <Skeleton className="hidden h-7 w-28 rounded-md sm:block" />
+                            ) : null}
+                            <Skeleton className="h-4 w-12" />
+                            <Skeleton className="h-3 w-4" />
+                          </div>
+                        </div>
+                      ))}
+                    </section>
                   ))}
                 </div>
               ) : !monitors.length ? (

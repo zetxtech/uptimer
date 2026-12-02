@@ -2053,6 +2053,22 @@ button,
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 14%, transparent);
 }
 
+.ui-monitor-skeleton-row {
+  display: flex;
+  min-height: 57px;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px;
+}
+
+.ui-monitor-skeleton-row + .ui-monitor-skeleton-row {
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 58%, transparent);
+}
+
+.dark .ui-monitor-groups .ui-skeleton {
+  background: color-mix(in srgb, var(--color-border) 90%, #0f172a);
+}
+
 .ui-monitor-groups {
   display: flex;
   flex-direction: column;
