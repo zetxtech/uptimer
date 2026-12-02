@@ -78,10 +78,12 @@ export function RowMenu({
   label,
   children,
   buttonClassName = 'h-7 w-7',
+  hidden = false,
 }: {
   label: string;
   children: (close: () => void) => ReactNode;
   buttonClassName?: string;
+  hidden?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [menuPosition, setMenuPosition] = useState<{
@@ -94,7 +96,11 @@ export function RowMenu({
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (hidden) setOpen(false);
+  }, [hidden]);
+
+  useEffect(() => {
+    if (!open || hidden) return;
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
@@ -110,10 +116,10 @@ export function RowMenu({
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, hidden]);
 
   useLayoutEffect(() => {
-    if (!open) {
+    if (!open || hidden) {
       setMenuPosition(null);
       return;
     }
@@ -148,7 +154,9 @@ export function RowMenu({
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [open]);
+  }, [open, hidden]);
+
+  if (hidden) return null;
 
   return (
     <div ref={ref} className="relative">
@@ -690,7 +698,7 @@ export function MonitorList({
               {formatInterval(monitor.interval_sec)}
             </span>
 
-            <RowMenu label={t('admin_dashboard.monitor_actions')}>
+            <RowMenu hidden={selectionMode} label={t('admin_dashboard.monitor_actions')}>
               {(close) => (
                 <>
                   <MenuItem
