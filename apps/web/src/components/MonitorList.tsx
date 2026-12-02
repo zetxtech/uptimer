@@ -55,6 +55,7 @@ type MonitorListProps = {
   /** Row menu "Create group": opens the group dialog from the list. */
   onCreateGroup?: (monitor: AdminMonitor) => void;
   onEnterSelectionMode?: () => void;
+  onCancelSelectionMode?: () => void;
   sortControl?: ReactNode;
   /** Group headers double as drag handles, like the reference. */
   onReorderGroup?: (sourceLabel: string, targetLabel: string) => void;
@@ -346,6 +347,7 @@ export function MonitorList({
   onRemoveGroup,
   onCreateGroup,
   onEnterSelectionMode,
+  onCancelSelectionMode,
   sortControl,
   onReorderGroup,
   onOpen,
@@ -494,20 +496,27 @@ export function MonitorList({
                 </MenuItem>
                 <MenuSeparator compact />
                 <MenuItem
-                  icon="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
-                  disabled={selectionMode}
+                  icon={
+                    selectionMode
+                      ? 'M6 6l12 12M18 6 6 18'
+                      : 'M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z'
+                  }
                   onClick={() => {
                     close();
-                    onEnterSelectionMode?.();
+                    if (selectionMode) onCancelSelectionMode?.();
+                    else onEnterSelectionMode?.();
                   }}
                 >
-                  {t('admin_dashboard.monitor_enter_selection')}
+                  {selectionMode
+                    ? t('admin_dashboard.monitor_cancel_selection')
+                    : t('admin_dashboard.monitor_enter_selection')}
                 </MenuItem>
                 <MenuItem
                   icon="M4.5 12.75l6 6 9-13.5"
                   disabled={bulkBusy || groupSize === 0}
                   onClick={() => {
                     close();
+                    if (!selectionMode) onEnterSelectionMode?.();
                     toggleGroupSelection(groupLabel);
                   }}
                 >
@@ -515,7 +524,7 @@ export function MonitorList({
                 </MenuItem>
                 <MenuItem
                   icon="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125"
-                  disabled={!onRenameGroup || isDefaultGroup(groupLabel)}
+                  disabled={selectionMode || !onRenameGroup || isDefaultGroup(groupLabel)}
                   onClick={() => {
                     close();
                     onRenameGroup?.(groupLabel);

@@ -1657,6 +1657,15 @@ export function AdminDashboard() {
         : [...previous, id],
     );
   };
+  const cancelMonitorSelection = () => {
+    setSelectedMonitorIds([]);
+    setSelectionMode(false);
+    setShowBulkMenu(false);
+    setBulkTargetGroup('');
+    setBulkNewGroupName('');
+    setBulkTargetGroupSortOrderInput('');
+    setMonitorGroupManageError(null);
+  };
 
   const sortMenu = (
     <MonitorSortControl
@@ -1998,15 +2007,7 @@ export function AdminDashboard() {
         disabled={bulkBusy}
         aria-label={t('admin_dashboard.bulk_assign_clear')}
         title={t('admin_dashboard.bulk_assign_clear')}
-        onClick={() => {
-          setSelectedMonitorIds([]);
-          setSelectionMode(false);
-          setShowBulkMenu(false);
-          setBulkTargetGroup('');
-          setBulkNewGroupName('');
-          setBulkTargetGroupSortOrderInput('');
-          setMonitorGroupManageError(null);
-        }}
+        onClick={cancelMonitorSelection}
         className="ui-bulk-bar-close"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} aria-hidden>
@@ -2629,6 +2630,7 @@ export function AdminDashboard() {
                             });
                           }}
                           onEnterSelectionMode={() => setSelectionMode(true)}
+                          onCancelSelectionMode={cancelMonitorSelection}
                           onReorderGroup={(source, target) => {
                             const ordered = orderedMonitorGroups.map((group) => group.label);
                             const toIndex = ordered.indexOf(target);
