@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 
 import type { AdminMonitor, HomepageMonitorCard, UptimeRatingLevel } from '../api/types';
@@ -82,12 +83,22 @@ export function RowMenu({
   buttonClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState<{
+    top: number;
+    left: number;
+    maxHeight: number;
+  } | null>(null);
   const ref = useRef<HTMLDivElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: MouseEvent) => {
-      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (ref.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
     };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false);
@@ -100,9 +111,48 @@ export function RowMenu({
     };
   }, [open]);
 
+  useLayoutEffect(() => {
+    if (!open) {
+      setMenuPosition(null);
+      return;
+    }
+
+    const updatePosition = () => {
+      const button = buttonRef.current;
+      const menu = menuRef.current;
+      if (!button || !menu) return;
+
+      const anchor = button.getBoundingClientRect();
+      const menuWidth = menu.offsetWidth || 190;
+      const maxHeight = Math.max(120, window.innerHeight - 16);
+      const menuHeight = Math.min(menu.scrollHeight, maxHeight);
+      const fitsBelow = anchor.bottom + 4 + menuHeight <= window.innerHeight - 8;
+      const fitsAbove = anchor.top - 4 - menuHeight >= 8;
+      const openAbove = !fitsBelow && fitsAbove;
+      const top = openAbove
+        ? anchor.top - menuHeight - 4
+        : Math.min(window.innerHeight - menuHeight - 8, anchor.bottom + 4);
+      const left = Math.max(
+        8,
+        Math.min(window.innerWidth - menuWidth - 8, anchor.right - menuWidth),
+      );
+
+      setMenuPosition({ top, left, maxHeight });
+    };
+
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open]);
+
   return (
     <div ref={ref} className="relative">
       <button
+        ref={buttonRef}
         type="button"
         onClick={(event) => {
           event.stopPropagation();
@@ -129,14 +179,24 @@ export function RowMenu({
           />
         </svg>
       </button>
-      {open ? (
-        <div
-          role="menu"
-          className="animate-fade-in ui-panel absolute right-0 top-8 z-30 w-[190px] overflow-hidden p-1"
-        >
-          {children(() => setOpen(false))}
-        </div>
-      ) : null}
+      {open
+        ? createPortal(
+            <div
+              ref={menuRef}
+              role="menu"
+              className="animate-fade-in ui-panel fixed z-[100] w-[190px] overflow-y-auto p-1"
+              style={{
+                top: menuPosition?.top ?? 0,
+                left: menuPosition?.left ?? 0,
+                maxHeight: menuPosition?.maxHeight ?? 'calc(100vh - 16px)',
+                visibility: menuPosition ? 'visible' : 'hidden',
+              }}
+            >
+              {children(() => setOpen(false))}
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
