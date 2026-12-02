@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useI18n } from '../app/I18nContext';
 import { useApplyServerLocaleSetting } from '../app/useApplyServerLocaleSetting';
@@ -436,6 +430,16 @@ export function AdminDashboard() {
     requestedTab && (TAB_KEYS as string[]).includes(requestedTab)
       ? (requestedTab as Tab)
       : 'monitors';
+  const incidentMonitorIdParam = new URLSearchParams(search).get('monitor_id');
+  const parsedIncidentMonitorId = Number(incidentMonitorIdParam);
+  const incidentMonitorId =
+    tab === 'incidents' &&
+    incidentMonitorIdParam !== null &&
+    /^\d+$/.test(incidentMonitorIdParam) &&
+    Number.isSafeInteger(parsedIncidentMonitorId) &&
+    parsedIncidentMonitorId > 0
+      ? parsedIncidentMonitorId
+      : undefined;
   const [modal, setModal] = useState<ModalState>({ type: 'none' });
   const modalRef = useRef<HTMLDivElement>(null);
   const modalBusyRef = useRef(false);
@@ -530,7 +534,7 @@ export function AdminDashboard() {
   }, [showCreateMenu, showIncidentFilters, showBulkMenu, showMonitorFilters]);
   useEffect(() => {
     setIncidentPage(0);
-  }, [incidentSearchTerm, incidentStatusFilter, incidentSort, incidentSortDir]);
+  }, [incidentSearchTerm, incidentStatusFilter, incidentSort, incidentSortDir, incidentMonitorId]);
   const [draggedGroup, setDraggedGroup] = useState<string | null>(null);
   const [dragOverGroup, setDragOverGroup] = useState<string | null>(null);
   const [serverLocalePatchSupported, setServerLocalePatchSupported] = useState(true);
@@ -579,6 +583,7 @@ export function AdminDashboard() {
       {
         q: incidentSearchTerm || null,
         status: incidentStatusFilter || null,
+        monitorId: incidentMonitorId ?? null,
         sort: incidentSort,
         dir: incidentSortDir,
         page: incidentPage,
@@ -593,8 +598,14 @@ export function AdminDashboard() {
         dir: incidentSortDir,
         ...(incidentSearchTerm ? { q: incidentSearchTerm } : {}),
         ...(incidentStatusFilter ? { status: incidentStatusFilter as Incident['status'] } : {}),
+        ...(incidentMonitorId !== undefined ? { monitorId: incidentMonitorId } : {}),
       }),
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) => {
+      const previousMonitorId =
+        (previousQuery?.queryKey[2] as { monitorId?: number | null } | undefined)?.monitorId ??
+        null;
+      return previousMonitorId === (incidentMonitorId ?? null) ? previousData : undefined;
+    },
     enabled: tab === 'incidents',
   });
   const maintenanceQuery = useQuery({
@@ -1244,6 +1255,10 @@ export function AdminDashboard() {
     () => new Map(monitors.map((m) => [m.id, m.name] as const)),
     [monitors],
   );
+  const incidentMonitorName =
+    incidentMonitorId === undefined
+      ? null
+      : (monitorNameById.get(incidentMonitorId) ?? `#${incidentMonitorId}`);
 
   const monitorGroupMetaByLabel = useMemo(() => {
     const byLabel = new Map<string, MonitorGroupMeta>();
@@ -2027,6 +2042,13 @@ export function AdminDashboard() {
               { label: t('monitor_detail.configure') },
             ]}
           />
+        ) : incidentMonitorId !== undefined ? (
+          <AdminBreadcrumbs
+            items={[
+              { label: t('admin_dashboard.tab.incidents'), to: `${ADMIN_PATH}?tab=incidents` },
+              { label: incidentMonitorName ?? `#${incidentMonitorId}` },
+            ]}
+          />
         ) : null
       }
     >
@@ -2036,10 +2058,13 @@ export function AdminDashboard() {
           tab === 'settings'
             ? 'ui-admin-page box-border w-full max-w-[1040px] px-5'
             : tab === 'monitors'
-              ? 'ui-admin-page ui-monitor-page max-w-[76rem] px-5 pt-8 sm:px-8 lg:px-12'
-              : 'ui-admin-page ui-monitor-page max-w-[90rem] px-5 sm:px-8 lg:px-12',
+              ? 'ui-admin-page ui-monitor-page max-w-[76rem] px-5 pt-16 sm:px-8 lg:px-12'
+              : 'ui-admin-page ui-monitor-page max-w-[90rem] px-5 pt-16 sm:px-8 lg:px-12',
         )}
       >
+        {tab === 'incidents' && incidentListQuery.isFetching ? (
+          <div className="ui-admin-loading-bar" role="status" aria-label={t('common.loading')} />
+        ) : null}
         {/* Tab bodies swap in place with a short fade instead of an instant clear. */}
         <div key={tab} className="ui-page-enter">
           {tab === 'monitors' && (
@@ -2630,12 +2655,8 @@ export function AdminDashboard() {
                             }
                           }}
                           onViewIncidents={(monitor) => {
-                            const incident = openIncidentByMonitorId.get(monitor.id);
-                            navigate(
-                              incident
-                                ? adminIncidentDetailPath(incident.id)
-                                : adminMonitorDetailPath(monitor.id),
-                            );
+                            setIncidentPage(0);
+                            navigate(`${ADMIN_PATH}?tab=incidents&monitor_id=${monitor.id}`);
                           }}
                           onDuplicate={(monitor) => duplicateMonitorMut.mutate(monitor.id)}
                           onDuplicatePending={() => duplicateMonitorMut.isPending}
@@ -3305,9 +3326,49 @@ export function AdminDashboard() {
           )}
 
           {tab === 'incidents' && (
-            <div className="ui-incidents-page space-y-10">
+            <div className="ui-incidents-page space-y-12">
               <AdminPageHeader
                 title={t('admin_dashboard.tab.incidents')}
+                description={
+                  incidentMonitorId !== undefined ? (
+                    <span className="ui-incident-monitor-filter">
+                      <span>{t('admin_dashboard.incident_filter_for_monitor')}</span>
+                      <button
+                        type="button"
+                        className="ui-incident-monitor-filter-chip"
+                        aria-label={t('admin_dashboard.incident_filter_clear')}
+                        title={t('admin_dashboard.incident_filter_clear')}
+                        onClick={() => navigate(`${ADMIN_PATH}?tab=incidents`, { replace: true })}
+                      >
+                        <svg
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.3"
+                          aria-hidden
+                        >
+                          <circle cx="8" cy="8" r="6.25" />
+                          <path
+                            strokeLinecap="round"
+                            d="M1.8 8h12.4M8 1.75c1.55 1.7 2.35 3.8 2.35 6.25S9.55 12.55 8 14.25C6.45 12.55 5.65 10.45 5.65 8S6.45 3.45 8 1.75Z"
+                          />
+                        </svg>
+                        <span className="ui-incident-monitor-filter-name">
+                          {incidentMonitorName}
+                        </span>
+                        <svg
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          aria-hidden
+                        >
+                          <path strokeLinecap="round" d="m4.5 4.5 7 7m0-7-7 7" />
+                        </svg>
+                      </button>
+                    </span>
+                  ) : undefined
+                }
                 className="ui-monitor-page-header"
                 actions={
                   <>
@@ -3333,7 +3394,7 @@ export function AdminDashboard() {
                             d="M1.664 3h12.667M3.664 8h8.667M5.664 13h4.667"
                           />
                         </svg>
-                        {incidentStatusFilter ? (
+                        {incidentStatusFilter || incidentMonitorId !== undefined ? (
                           <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" />
                         ) : null}
                       </button>
@@ -3431,7 +3492,10 @@ export function AdminDashboard() {
                     {t('common.retry')}
                   </Button>
                 </div>
-              ) : incidentList.length === 0 && !incidentSearchTerm && !incidentStatusFilter ? (
+              ) : incidentList.length === 0 &&
+                !incidentSearchTerm &&
+                !incidentStatusFilter &&
+                incidentMonitorId === undefined ? (
                 <div className="ui-panel">
                   <EmptyState
                     icon="alert"
@@ -3454,7 +3518,7 @@ export function AdminDashboard() {
                   locale={locale}
                   sort={incidentSort}
                   sortDirection={incidentSortDir}
-                  selectionKey={`${incidentSearchTerm}|${incidentStatusFilter}|${incidentSort}|${incidentSortDir}|${incidentPage}`}
+                  selectionKey={`${incidentSearchTerm}|${incidentStatusFilter}|${incidentMonitorId ?? ''}|${incidentSort}|${incidentSortDir}|${incidentPage}`}
                   onSortChange={setIncidentSort}
                   onSortDirectionChange={setIncidentSortDir}
                   onOpen={(id) => navigate(adminIncidentDetailPath(id))}

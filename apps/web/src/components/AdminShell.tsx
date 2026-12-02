@@ -364,7 +364,7 @@ export function AdminPageHeader({
   actions,
 }: {
   title: string;
-  description?: string;
+  description?: ReactNode;
   className?: string;
   search?: ReactNode;
   actions?: ReactNode;

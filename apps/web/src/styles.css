@@ -872,6 +872,43 @@ a {
   background-color: #64748b;
 }
 
+.ui-admin-loading-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 9999;
+  height: 2px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  pointer-events: none;
+}
+
+.ui-admin-loading-bar::after {
+  display: block;
+  width: 32%;
+  height: 100%;
+  background: var(--color-accent);
+  content: '';
+  animation: ui-admin-loading-progress 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes ui-admin-loading-progress {
+  from {
+    transform: translateX(-110%);
+  }
+
+  to {
+    transform: translateX(420%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-admin-loading-bar::after {
+    width: 100%;
+    animation: none;
+    opacity: 0.65;
+  }
+}
+
 .ui-skeleton {
   position: relative;
   overflow: hidden;
@@ -2687,6 +2724,58 @@ button,
   .ui-incident-monitors {
     display: none;
   }
+}
+
+.ui-incident-monitor-filter {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ui-incident-monitor-filter-chip {
+  display: inline-flex;
+  max-width: min(100%, 360px);
+  height: 30px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+
+.ui-incident-monitor-filter-chip:hover {
+  border-color: color-mix(in srgb, var(--color-border) 55%, var(--color-text-secondary));
+  background: var(--color-card-hover);
+  color: var(--color-text-primary);
+}
+
+.ui-incident-monitor-filter-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ui-incident-monitor-filter-chip svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+
+.ui-incident-monitor-filter-name {
+  min-width: 0;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ui-incident-list {
