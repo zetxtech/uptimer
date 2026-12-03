@@ -36,6 +36,9 @@ export interface SelectProps {
   'aria-labelledby'?: string;
   /** Shown when the current value does not match any option. */
   placeholder?: string;
+  renderValue?: (option: SelectOption) => ReactNode;
+  clearable?: boolean;
+  clearLabel?: string;
 }
 
 const POPUP_MAX_HEIGHT = 288;
@@ -109,6 +112,9 @@ export function Select({
   id,
   name,
   placeholder,
+  renderValue,
+  clearable = false,
+  clearLabel,
   ...aria
 }: SelectProps) {
   const options = useMemo(() => collectOptions(children), [children]);
@@ -120,8 +126,8 @@ export function Select({
 
   const listId = useId();
   const selectedIndex = options.findIndex((option) => option.value === String(value ?? ''));
-  const selected = selectedIndex >= 0 ? options[selectedIndex] : undefined;
-
+  const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : undefined;
+  const selected = clearable && selectedOption?.value === '' ? undefined : selectedOption;
   const close = useCallback(() => {
     setOpen(false);
     setRect(null);
@@ -131,9 +137,9 @@ export function Select({
     const trigger = triggerRef.current;
     if (!trigger) return;
 
-    const box = trigger.getBoundingClientRect();
+    const anchor = trigger.closest<HTMLElement>('.ui-select-control') ?? trigger;
+    const box = anchor.getBoundingClientRect();
     const spaceBelow = window.innerHeight - box.bottom - POPUP_GAP - VIEWPORT_MARGIN;
-
     setRect({
       anchorTop: box.top,
       anchorBottom: box.bottom,
@@ -195,7 +201,8 @@ export function Select({
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null;
       if (!target) return;
-      if (triggerRef.current?.contains(target)) return;
+      const control = triggerRef.current?.closest('.ui-select-control');
+      if (control?.contains(target) || triggerRef.current?.contains(target)) return;
       if (popupRef.current?.contains(target)) return;
       close();
     };
@@ -318,33 +325,99 @@ export function Select({
 
   return (
     <>
-      <button
-        {...aria}
-        ref={triggerRef}
-        id={id}
-        type="button"
-        disabled={disabled}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
-        aria-activedescendant={activeOption ? `${listId}-${highlight}` : undefined}
-        className={cn('ui-select ui-select-trigger', className)}
-        onClick={() => (open ? close() : openPopup())}
-        onKeyDown={handleTriggerKeyDown}
-      >
-        <span
-          className={cn('ui-select-trigger-label', !selected && 'ui-select-trigger-placeholder')}
+      {clearable ? (
+        <div
+          className={cn('ui-select-control', className)}
+          data-has-value={Boolean(selected)}
+          data-open={open}
+          data-disabled={disabled}
+          onClick={() => {
+            if (disabled) return;
+            if (open) close();
+            else openPopup();
+          }}
         >
-          {selected ? selected.label : (placeholder ?? '')}
-        </span>
-        <span aria-hidden="true" className="ui-select-chevron">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
-            <path d="m5.5 8 4.5 4.5L14.5 8" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </span>
-      </button>
+          <button
+            {...aria}
+            ref={triggerRef}
+            id={id}
+            type="button"
+            disabled={disabled}
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            aria-controls={open ? listId : undefined}
+            aria-activedescendant={activeOption ? `${listId}-${highlight}` : undefined}
+            className="ui-select-value-trigger"
+            onKeyDown={handleTriggerKeyDown}
+          >
+            <span
+              className={cn(
+                'ui-select-trigger-label',
+                !selected && 'ui-select-trigger-placeholder',
+              )}
+            >
+              {selected ? (renderValue?.(selected) ?? selected.label) : (placeholder ?? '')}
+            </span>
+          </button>
+          {selected ? (
+            <button
+              type="button"
+              className="ui-select-clear"
+              aria-label={clearLabel ?? 'Clear selection'}
+              title={clearLabel ?? 'Clear selection'}
+              disabled={disabled}
+              onClick={(event) => {
+                event.stopPropagation();
+                onChange?.('');
+                close();
+                triggerRef.current?.focus();
+              }}
+            >
+              <svg
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.7}
+                aria-hidden
+              >
+                <path strokeLinecap="round" d="m4.5 4.5 7 7m0-7-7 7" />
+              </svg>
+            </button>
+          ) : null}
+          <span aria-hidden="true" className="ui-select-chevron">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
+              <path d="m5.5 8 4.5 4.5L14.5 8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+        </div>
+      ) : (
+        <button
+          {...aria}
+          ref={triggerRef}
+          id={id}
+          type="button"
+          disabled={disabled}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          aria-activedescendant={activeOption ? `${listId}-${highlight}` : undefined}
+          className={cn('ui-select ui-select-trigger', className)}
+          onClick={() => (open ? close() : openPopup())}
+          onKeyDown={handleTriggerKeyDown}
+        >
+          <span
+            className={cn('ui-select-trigger-label', !selected && 'ui-select-trigger-placeholder')}
+          >
+            {selected ? selected.label : (placeholder ?? '')}
+          </span>
+          <span aria-hidden="true" className="ui-select-chevron">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7">
+              <path d="m5.5 8 4.5 4.5L14.5 8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+        </button>
+      )}
       {name ? <input type="hidden" name={name} value={String(value ?? '')} /> : null}
-
       {open && rect
         ? createPortal(
             <div

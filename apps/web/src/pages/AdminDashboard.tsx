@@ -2097,6 +2097,15 @@ export function AdminDashboard() {
                               />
                             </svg>
                             <span>{t('admin_dashboard.monitor_filters_title')}</span>
+                            <button
+                              type="button"
+                              className="ui-monitor-filter-clear"
+                              disabled={!monitorStatusDraft}
+                              aria-label={t('admin_dashboard.monitor_filter_clear')}
+                              onClick={() => setMonitorStatusDraft('')}
+                            >
+                              {t('admin_dashboard.monitor_filter_clear')}
+                            </button>
                           </div>
                           <div className="ui-monitor-filter-body">
                             <label
@@ -2110,7 +2119,13 @@ export function AdminDashboard() {
                               value={monitorStatusDraft}
                               onChange={setMonitorStatusDraft}
                               aria-label={t('admin_dashboard.monitor_filter_status')}
-                              className="ui-select ui-monitor-filter-status-select"
+                              placeholder={t('admin_dashboard.monitor_filter_any_status')}
+                              className="ui-monitor-filter-status-select"
+                              clearable
+                              clearLabel={t('admin_dashboard.monitor_filter_clear_status')}
+                              renderValue={(option) => (
+                                <span className="ui-monitor-filter-chip">{option.label}</span>
+                              )}
                             >
                               <option value="">
                                 {t('admin_dashboard.monitor_filter_any_status')}
@@ -2128,6 +2143,7 @@ export function AdminDashboard() {
                             <button
                               type="button"
                               className="ui-monitor-filter-apply"
+                              disabled={monitorStatusDraft === monitorStatusFilter}
                               onClick={applyMonitorStatusFilter}
                             >
                               {t('admin_dashboard.monitor_filter_apply')}

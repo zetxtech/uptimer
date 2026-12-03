@@ -1617,9 +1617,15 @@ button,
 
 .ui-monitor-filter-button[data-active='true'] {
   width: auto;
-  color: var(--color-text-primary);
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
 }
 
+.ui-monitor-filter-button[data-active='true']:hover {
+  border-color: var(--color-accent-hover);
+  background: var(--color-accent-hover);
+}
 .ui-monitor-filter-panel {
   width: 450px;
   max-width: calc(100vw - 32px);
@@ -1646,6 +1652,24 @@ button,
   color: var(--color-text-secondary);
 }
 
+.ui-monitor-filter-clear {
+  margin-left: auto;
+  padding: 5px 0 5px 12px;
+  color: var(--color-accent);
+  font-size: calc(14px + var(--admin-font-step, 0px));
+  font-weight: 500;
+  transition: color 0.12s ease;
+}
+
+.ui-monitor-filter-clear:hover:not(:disabled) {
+  color: var(--color-accent-hover);
+}
+
+.ui-monitor-filter-clear:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
 .ui-monitor-filter-body {
   display: flex;
   height: 112px;
@@ -1662,17 +1686,121 @@ button,
   line-height: calc(18px + var(--admin-font-step, 0px));
 }
 
-.ui-select-trigger.ui-monitor-filter-status-select {
+.ui-select-control.ui-monitor-filter-status-select {
+  display: flex;
   width: 100%;
   height: 44px;
-  padding: 0 16px;
-  border-color: var(--color-input-border);
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 1px solid var(--color-input-border);
   border-radius: 8px;
   background: var(--color-bg-secondary);
   color: var(--color-text-primary);
   font-size: calc(16px + var(--admin-font-step, 0px));
 }
 
+.ui-select-control.ui-monitor-filter-status-select:focus-within,
+.ui-select-control.ui-monitor-filter-status-select[data-open='true'] {
+  border-color: var(--color-accent);
+  box-shadow: var(--focus-ring);
+}
+
+.ui-select-control .ui-select-value-trigger {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  flex: 1 1 auto;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ui-select-control[data-has-value='true'] .ui-select-value-trigger {
+  max-width: calc(100% - 64px);
+  flex: 0 1 auto;
+}
+
+.ui-select-control .ui-select-value-trigger:focus-visible {
+  outline: none;
+}
+
+.ui-select-control .ui-select-trigger-label {
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+.ui-select-control:not([data-has-value='true']) .ui-select-trigger-label {
+  flex: 1 1 auto;
+}
+
+.ui-select-control .ui-select-trigger-placeholder {
+  color: var(--color-text-muted);
+}
+
+.ui-select-control .ui-select-clear {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--color-text-muted);
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
+}
+
+.ui-select-control .ui-select-clear:hover {
+  background: var(--color-card-hover);
+  color: var(--color-text-primary);
+}
+
+.ui-select-control .ui-select-clear:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.ui-select-control[data-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.ui-select-control .ui-select-clear svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ui-select-control .ui-select-chevron {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.ui-select-control[data-open='true'] .ui-select-chevron {
+  transform: rotate(180deg);
+}
+
+.ui-monitor-filter-chip {
+  display: inline-flex;
+  max-width: 100%;
+  height: 28px;
+  align-items: center;
+  overflow: hidden;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-text-secondary) 18%, var(--color-bg-secondary));
+  color: var(--color-text-primary);
+  font-size: calc(14px + var(--admin-font-step, 0px));
+  font-weight: 500;
+  line-height: 20px;
+}
 .ui-monitor-filter-footer {
   height: 74px;
   padding: 14px 20px 15px;
@@ -1699,6 +1827,11 @@ button,
 .ui-monitor-filter-apply:hover {
   background: var(--color-input-border);
   color: var(--color-text-primary);
+}
+
+.ui-monitor-filter-apply:disabled {
+  cursor: not-allowed;
+  opacity: 0.62;
 }
 
 .ui-monitor-page-header .ui-monitor-create-button {
