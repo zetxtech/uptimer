@@ -791,13 +791,7 @@ export function AdminDashboard() {
   });
   const deleteMonitorMut = useMutation({
     mutationFn: deleteMonitor,
-    onSuccess: (_data, id) => {
-      queryClient.setQueryData(
-        ['admin-monitors'],
-        (old: { monitors: AdminMonitor[] } | undefined) => ({
-          monitors: (old?.monitors ?? []).filter((m) => m.id !== id),
-        }),
-      );
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['admin-monitors'] });
       void queryClient.invalidateQueries({ queryKey: ['admin-incidents'] });
     },
@@ -845,26 +839,14 @@ export function AdminDashboard() {
 
   const pauseMonitorMut = useMutation({
     mutationFn: pauseMonitor,
-    onSuccess: (data) => {
-      queryClient.setQueryData(
-        ['admin-monitors'],
-        (old: { monitors: AdminMonitor[] } | undefined) => ({
-          monitors: (old?.monitors ?? []).map((m) => (m.id === data.monitor.id ? data.monitor : m)),
-        }),
-      );
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['admin-monitors'] });
     },
   });
 
   const resumeMonitorMut = useMutation({
     mutationFn: resumeMonitor,
-    onSuccess: (data) => {
-      queryClient.setQueryData(
-        ['admin-monitors'],
-        (old: { monitors: AdminMonitor[] } | undefined) => ({
-          monitors: (old?.monitors ?? []).map((m) => (m.id === data.monitor.id ? data.monitor : m)),
-        }),
-      );
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['admin-monitors'] });
     },
   });
@@ -1022,13 +1004,7 @@ export function AdminDashboard() {
 
   const createIncidentMut = useMutation({
     mutationFn: createIncident,
-    onSuccess: (data) => {
-      queryClient.setQueryData(
-        ['admin-incidents'],
-        (old: { incidents: Incident[] } | undefined) => ({
-          incidents: [data.incident, ...(old?.incidents ?? [])],
-        }),
-      );
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['admin-incidents'] });
       closeModal();
     },
@@ -1036,15 +1012,7 @@ export function AdminDashboard() {
   const addIncidentUpdateMut = useMutation({
     mutationFn: ({ id, data }: { id: number; data: Parameters<typeof addIncidentUpdate>[1] }) =>
       addIncidentUpdate(id, data),
-    onSuccess: (data) => {
-      queryClient.setQueryData(
-        ['admin-incidents'],
-        (old: { incidents: Incident[] } | undefined) => ({
-          incidents: (old?.incidents ?? []).map((it) =>
-            it.id === data.incident.id ? data.incident : it,
-          ),
-        }),
-      );
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['admin-incidents'] });
       closeModal();
     },
@@ -1052,28 +1020,14 @@ export function AdminDashboard() {
   const resolveIncidentMut = useMutation({
     mutationFn: ({ id, data }: { id: number; data: Parameters<typeof resolveIncident>[1] }) =>
       resolveIncident(id, data),
-    onSuccess: (data) => {
-      queryClient.setQueryData(
-        ['admin-incidents'],
-        (old: { incidents: Incident[] } | undefined) => ({
-          incidents: (old?.incidents ?? []).map((it) =>
-            it.id === data.incident.id ? data.incident : it,
-          ),
-        }),
-      );
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['admin-incidents'] });
       closeModal();
     },
   });
   const deleteIncidentMut = useMutation({
     mutationFn: deleteIncident,
-    onSuccess: (_data, id) => {
-      queryClient.setQueryData(
-        ['admin-incidents'],
-        (old: { incidents: Incident[] } | undefined) => ({
-          incidents: (old?.incidents ?? []).filter((it) => it.id !== id),
-        }),
-      );
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['admin-incidents'] });
     },
     onError: (error) => {
@@ -2183,9 +2137,7 @@ export function AdminDashboard() {
                       ) : null}
                     </div>
 
-                    {/* The reference keeps sort in the group header; the flat view has no header, so it
-                        only falls back to the toolbar there. Rendering both would open two popovers. */}
-                    {monitorGroupMode === 'flat' ? sortMenu : null}
+                    {monitorGroupMode === 'flat' && filteredMonitors.length === 0 ? sortMenu : null}
 
                     <div className="ui-split-button" ref={createMenuRef}>
                       <Button
@@ -2357,14 +2309,24 @@ export function AdminDashboard() {
 
               {monitorsQuery.isLoading ? (
                 <div className="ui-monitor-groups mt-3" role="status" aria-busy="true">
-                  {[5, 3].map((rowCount, groupIndex) => (
+                  {(monitorGroupMode === 'flat' ? [5] : [5, 3]).map((rowCount, groupIndex) => (
                     <section key={groupIndex} className="ui-monitor-list">
                       <div className="ui-group-head flex w-full items-center">
+                        {monitorGroupMode === 'grouped' ? (
+                          <Skeleton className="h-3.5 w-3.5 rounded-sm" />
+                        ) : null}
                         <Skeleton className="h-3.5 w-3.5 rounded-sm" />
-                        <Skeleton className="h-3.5 w-3.5 rounded-sm" />
-                        <Skeleton className={cn('h-4', groupIndex === 0 ? 'w-14' : 'w-20')} />
+                        {monitorGroupMode === 'flat' ? (
+                          <span className="ui-group-head-name truncate">
+                            {t('admin_dashboard.tab_all_monitors')}
+                          </span>
+                        ) : (
+                          <Skeleton className={cn('h-4', groupIndex === 0 ? 'w-14' : 'w-20')} />
+                        )}
                         <div className="ml-auto flex items-center gap-2">
-                          <Skeleton className="h-5 w-5 rounded" />
+                          {monitorGroupMode === 'grouped' ? (
+                            <Skeleton className="h-5 w-5 rounded" />
+                          ) : null}
                           <Skeleton className="h-5 w-5 rounded" />
                         </div>
                       </div>

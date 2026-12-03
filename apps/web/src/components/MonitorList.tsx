@@ -371,6 +371,7 @@ export function MonitorList({
 }: MonitorListProps) {
   const { t } = useI18n();
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
+  const [allMonitorsCollapsed, setAllMonitorsCollapsed] = useState(false);
   const [draggingGroup, setDraggingGroup] = useState<string | null>(null);
   const [dragOverGroup, setDragOverGroup] = useState<string | null>(null);
 
@@ -385,8 +386,8 @@ export function MonitorList({
     return map;
   }, [monitors, groupLabelOf]);
 
-  const toggleGroupSelection = (label: string) => {
-    const members = groupMembers.get(label) ?? [];
+  const toggleGroupSelection = (label: string, groupMembersOverride?: AdminMonitor[]) => {
+    const members = groupMembersOverride ?? groupMembers.get(label) ?? [];
     const allSelectedNow =
       members.length > 0 && members.every((monitor) => selectedIds.has(monitor.id));
     for (const monitor of members) {
@@ -401,11 +402,11 @@ export function MonitorList({
     );
   };
 
-  const renderGroupHeader = (groupLabel: string, members: AdminMonitor[]) => {
-    const groupSize = groupCounts.get(groupLabel) ?? members.length;
+  const renderGroupHeader = (groupLabel: string, members: AdminMonitor[], synthetic = false) => {
+    const groupSize = synthetic ? members.length : (groupCounts.get(groupLabel) ?? members.length);
     const groupAllSelected =
       members.length > 0 && members.every((item) => selectedIds.has(item.id));
-    const collapsed = collapsedGroups.includes(groupLabel);
+    const collapsed = synthetic ? allMonitorsCollapsed : collapsedGroups.includes(groupLabel);
 
     return (
       <div className="ui-group-head group/ghead flex w-full items-center justify-between">
@@ -415,10 +416,10 @@ export function MonitorList({
             indeterminate={!groupAllSelected && members.some((item) => selectedIds.has(item.id))}
             disabled={bulkBusy || groupSize === 0}
             label={t('admin_dashboard.monitor_select_visible')}
-            onToggle={() => toggleGroupSelection(groupLabel)}
+            onToggle={() => toggleGroupSelection(groupLabel, members)}
           />
         ) : null}
-        {!selectionMode && onReorderGroup ? (
+        {!synthetic && !selectionMode && onReorderGroup ? (
           <button
             type="button"
             draggable={Boolean(onReorderGroup) && groupMembers.size > 1}
@@ -451,7 +452,10 @@ export function MonitorList({
         ) : null}
         <button
           type="button"
-          onClick={() => toggleGroup(groupLabel)}
+          onClick={() => {
+            if (synthetic) setAllMonitorsCollapsed((previous) => !previous);
+            else toggleGroup(groupLabel);
+          }}
           aria-expanded={!collapsed}
           className="ui-group-head-toggle flex min-w-0 flex-1 items-center text-left"
         >
@@ -466,11 +470,13 @@ export function MonitorList({
           >
             <path strokeLinecap="round" strokeLinejoin="round" d="M9 6l6 6-6 6" />
           </svg>
-          <span className="ui-group-head-name truncate">{groupLabelText(groupLabel)}</span>
+          <span className="ui-group-head-name truncate">
+            {synthetic ? t('admin_dashboard.tab_all_monitors') : groupLabelText(groupLabel)}
+          </span>
         </button>
         <div className="ui-group-head-actions">
           {sortControl}
-          {onCreateInGroup ? (
+          {!synthetic && onCreateInGroup ? (
             <button
               type="button"
               aria-label={t('admin_dashboard.create_monitor')}
@@ -493,16 +499,20 @@ export function MonitorList({
           <RowMenu label={t('admin_dashboard.monitor_actions')}>
             {(close) => (
               <>
-                <MenuItem
-                  icon="M12 4.5v15m7.5-7.5h-15"
-                  onClick={() => {
-                    close();
-                    onCreateInGroup?.(groupLabel);
-                  }}
-                >
-                  {t('admin_dashboard.create_monitor')}
-                </MenuItem>
-                <MenuSeparator compact />
+                {!synthetic ? (
+                  <>
+                    <MenuItem
+                      icon="M12 4.5v15m7.5-7.5h-15"
+                      onClick={() => {
+                        close();
+                        onCreateInGroup?.(groupLabel);
+                      }}
+                    >
+                      {t('admin_dashboard.create_monitor')}
+                    </MenuItem>
+                    <MenuSeparator compact />
+                  </>
+                ) : null}
                 <MenuItem
                   icon={
                     selectionMode
@@ -525,14 +535,16 @@ export function MonitorList({
                   onClick={() => {
                     close();
                     if (!selectionMode) onEnterSelectionMode?.();
-                    toggleGroupSelection(groupLabel);
+                    toggleGroupSelection(groupLabel, members);
                   }}
                 >
                   {t('admin_dashboard.monitor_select_all')}
                 </MenuItem>
                 <MenuItem
                   icon="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125"
-                  disabled={selectionMode || !onRenameGroup || isDefaultGroup(groupLabel)}
+                  disabled={
+                    synthetic || selectionMode || !onRenameGroup || isDefaultGroup(groupLabel)
+                  }
                   onClick={() => {
                     close();
                     onRenameGroup?.(groupLabel);
@@ -544,7 +556,7 @@ export function MonitorList({
                 <MenuItem
                   icon="m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0"
                   tone="danger"
-                  disabled={!onRemoveGroup || isDefaultGroup(groupLabel)}
+                  disabled={synthetic || !onRemoveGroup || isDefaultGroup(groupLabel)}
                   onClick={() => {
                     close();
                     onRemoveGroup?.(groupLabel);
@@ -855,10 +867,13 @@ export function MonitorList({
           {selectionMode ? <div className="ui-monitor-list-footer">{footer}</div> : null}
         </>
       ) : (
-        <div className="ui-monitor-list">
-          {monitors.map(renderMonitorRow)}
-          {selectionMode ? footer : null}
-        </div>
+        <>
+          <section className="ui-monitor-list">
+            {renderGroupHeader('', monitors, true)}
+            {!allMonitorsCollapsed ? monitors.map(renderMonitorRow) : null}
+          </section>
+          {selectionMode ? <div className="ui-monitor-list-footer">{footer}</div> : null}
+        </>
       )}
     </>
   );
