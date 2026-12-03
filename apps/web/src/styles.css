@@ -4666,6 +4666,16 @@ button,
   font-size: var(--admin-text);
 }
 
+.ui-admin-app .ui-monitor-page-header .ui-monitor-filter-button {
+  display: inline-flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
 .ui-admin-app .ui-monitor-page-header .ui-split-button {
   height: var(--admin-toolbar-height);
   min-width: 0;
