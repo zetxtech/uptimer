@@ -209,7 +209,11 @@ ReactDOM.createRoot(rootEl).render(
           <AuthProvider>
             <PreloadCleanup />
             <RoutePreloader />
-            <RouterProvider router={router} fallbackElement={<PageLoading />} />
+            <RouterProvider
+              router={router}
+              fallbackElement={<PageLoading />}
+              future={{ v7_startTransition: true }}
+            />
           </AuthProvider>
         </QueryClientProvider>
       </ThemeProvider>

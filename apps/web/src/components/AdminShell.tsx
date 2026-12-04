@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigation } from 'react-router-dom';
 
 import {
   ADMIN_ANALYTICS_PATH,
@@ -157,6 +157,8 @@ export function AdminShell({
   const { logout } = useAuth();
   const { pathname } = useLocation();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const navigation = useNavigation();
+  const isNavigating = navigation.state !== 'idle';
   const activeItem =
     active === 'dashboard'
       ? (dashboardTab ?? (pathname.startsWith('/admin/incidents/') ? 'incidents' : 'monitors'))
@@ -165,6 +167,9 @@ export function AdminShell({
   if (layout === 'sidebar') {
     return (
       <div className="ui-admin-app min-h-screen bg-app text-ink">
+        {isNavigating ? (
+          <div className="ui-admin-loading-bar" role="status" aria-label={t('common.loading')} />
+        ) : null}
         <aside className="ui-admin-sidebar fixed inset-y-0 left-0 z-40 hidden w-[17rem] flex-col border-r md:flex">
           {/* Sidebar brand row aligns with the 52 px workspace top bar. */}
           <div className="flex h-[52px] shrink-0 items-center px-5">
@@ -302,6 +307,9 @@ export function AdminShell({
 
   return (
     <div className="ui-admin-app min-h-screen bg-app text-ink">
+      {isNavigating ? (
+        <div className="ui-admin-loading-bar" role="status" aria-label={t('common.loading')} />
+      ) : null}
       <header className="ui-topbar sticky top-0 z-40">
         {/* Reference workspace top bar: 52 px tall. */}
         <div className="mx-auto flex h-[52px] max-w-[90rem] items-center gap-2 px-5 sm:px-8 lg:px-12">

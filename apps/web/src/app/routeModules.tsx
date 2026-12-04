@@ -1,16 +1,15 @@
-import { lazy, useState, type ComponentType } from 'react';
+import type { ComponentType } from 'react';
 
-function preloadablePage(load: () => Promise<{ default: ComponentType }>) {
-  let component: ComponentType | undefined;
-  let pending: ReturnType<typeof load> | undefined;
+type RouteComponent = ComponentType;
+type RouteModule = { default: RouteComponent };
+
+function preloadablePage(load: () => Promise<RouteModule>) {
+  let pending: Promise<RouteComponent> | undefined;
 
   function preload() {
     if (!pending) {
       pending = load().then(
-        (module) => {
-          component = module.default;
-          return module;
-        },
+        (module) => module.default,
         (error: unknown) => {
           pending = undefined;
           throw error;
@@ -20,12 +19,11 @@ function preloadablePage(load: () => Promise<{ default: ComponentType }>) {
     return pending;
   }
 
-  const LazyPage = lazy(preload);
-  function Page() {
-    const [Component] = useState<ComponentType>(() => component ?? LazyPage);
-    return <Component />;
+  async function routeLazy() {
+    return { Component: await preload() };
   }
-  return Object.assign(Page, { preload });
+
+  return { preload, routeLazy };
 }
 
 export const AdminDashboard = preloadablePage(async () => {
