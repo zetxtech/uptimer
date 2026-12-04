@@ -17,7 +17,7 @@ import {
   findOutageAwaitingScreenshot,
   markScreenshotAttempt,
 } from '../monitor/screenshot';
-import { heartbeatGraceSeconds } from '../monitor/heartbeat';
+import { heartbeatDeadlineAt } from '../monitor/heartbeat';
 import {
   computeNextState,
   resolveStateMachineConfig,
@@ -823,6 +823,10 @@ export type DueMonitorRow = {
   display_url: string | null;
   interval_sec: number;
   heartbeat_grace_sec: number | null;
+  server_timezone?: string | null;
+  heartbeat_deadline_at?: number | null;
+  heartbeat_escalation_delay_sec?: number | null;
+  heartbeat_critical_alert?: number | boolean;
   last_heartbeat_at: number | null;
   created_at: number;
   timeout_ms: number;
@@ -951,6 +955,10 @@ const LIST_DUE_MONITORS_SQL = `
     m.display_url,
     m.interval_sec,
     m.heartbeat_grace_sec,
+    m.server_timezone,
+    m.heartbeat_deadline_at,
+    m.heartbeat_escalation_delay_sec,
+    m.heartbeat_critical_alert,
     m.last_heartbeat_at,
     m.created_at,
     m.timeout_ms,
@@ -982,7 +990,18 @@ const LIST_DUE_MONITORS_SQL = `
   WHERE m.is_active = 1
     AND m.probe_mode = 'worker'
     AND (s.status IS NULL OR s.status != 'paused')
-    AND (s.last_checked_at IS NULL OR s.last_checked_at <= ?1 - m.interval_sec)
+    AND (
+      (
+        m.type = 'heartbeat'
+        AND m.heartbeat_deadline_at IS NOT NULL
+        AND m.heartbeat_deadline_at < ?1
+        AND (s.last_checked_at IS NULL OR s.last_checked_at < m.heartbeat_deadline_at)
+      )
+      OR (
+        m.type != 'heartbeat'
+        AND (s.last_checked_at IS NULL OR s.last_checked_at <= ?1 - m.interval_sec)
+      )
+    )
   ORDER BY m.id
 `;
 
@@ -1131,6 +1150,8 @@ export async function listMonitorRowsByIds(
         m.display_url,
         m.interval_sec,
         m.heartbeat_grace_sec,
+        m.server_timezone,
+        m.heartbeat_deadline_at,
         m.last_heartbeat_at,
         m.created_at,
         m.timeout_ms,
@@ -1651,13 +1672,22 @@ async function runDueMonitor(
     if (row.type === 'heartbeat') {
       // Heartbeat monitors are driven by pings, not probes: this run only decides whether the
       // silence since the last ping exceeded the grace window.
-      const graceSec = heartbeatGraceSeconds(row.interval_sec, row.heartbeat_grace_sec);
       const lastSeen = row.last_heartbeat_at;
+      const deadlineAt =
+        row.heartbeat_deadline_at ??
+        (lastSeen === null
+          ? null
+          : heartbeatDeadlineAt(
+              lastSeen,
+              row.interval_sec,
+              row.heartbeat_grace_sec,
+              row.server_timezone ?? null,
+            ));
       const silentFor = lastSeen === null ? 0 : checkedAt - lastSeen;
       outcome =
         lastSeen === null
           ? { status: 'unknown', latencyMs: null, httpStatus: null, error: null, attempts: 1 }
-          : silentFor <= graceSec
+          : deadlineAt !== null && checkedAt <= deadlineAt
             ? { status: 'up', latencyMs: null, httpStatus: null, error: null, attempts: 1 }
             : {
                 status: 'down',
@@ -2046,6 +2076,7 @@ export async function runScheduledTick(env: Env, ctx: ExecutionContext): Promise
     const notify = await notificationsModule.createNotifyContext(env, ctx);
     if (notify) {
       await notificationsModule.emitMaintenanceWindowNotifications(env, notify, now);
+      await notificationsModule.processHeartbeatEscalations(env, notify, now);
     }
     return { module: notificationsModule, notify };
   };

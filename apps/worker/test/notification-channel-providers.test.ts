@@ -225,4 +225,85 @@ describe('notification provider configuration', () => {
       error: expect.stringContaining('RESEND_KEY'),
     });
   });
+
+  it('sends critical SMS alerts through Twilio with E.164 destinations', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response('{"sid":"SM123"}', { status: 201 }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const accountSid = `AC${'a'.repeat(32)}`;
+    const config = {
+      preset: 'twilio_sms' as const,
+      account_sid: accountSid,
+      auth_token_secret_ref: 'TWILIO_AUTH_TOKEN',
+      from_number: '+12025550123',
+      to_number: '+12025550124',
+    };
+    expect(
+      createNotificationChannelInputSchema.safeParse({ name: 'SMS', config_json: config }).success,
+    ).toBe(true);
+    expect(
+      createNotificationChannelInputSchema.safeParse({
+        name: 'SMS',
+        config_json: { ...config, to_number: '2025550124' },
+      }).success,
+    ).toBe(false);
+
+    const result = await dispatchProvider({
+      env: { TWILIO_AUTH_TOKEN: 'twilio-auth-token' },
+      config,
+      channelId: 6,
+      eventType: 'monitor.down',
+      eventKey: 'event-sms',
+      message: 'API unavailable',
+      critical: true,
+    });
+
+    expect(result).toMatchObject({ status: 'success', httpStatus: 201, error: null });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe(
+      `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`,
+    );
+    expect((init?.headers as Record<string, string>).Authorization).toBe(
+      `Basic ${btoa(`${accountSid}:twilio-auth-token`)}`,
+    );
+    const body = new URLSearchParams(String(init?.body));
+    expect(body.get('To')).toBe('+12025550124');
+    expect(body.get('From')).toBe('+12025550123');
+    expect(body.get('Body')).toBe('CRITICAL: API unavailable');
+    expect(init?.redirect).toBe('manual');
+  });
+
+  it('sends voice alerts with escaped TwiML in the configured language', async () => {
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response('{"sid":"CA123"}', { status: 201 }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    const accountSid = `AC${'b'.repeat(32)}`;
+    const result = await dispatchProvider({
+      env: { TWILIO_AUTH_TOKEN: 'twilio-auth-token' },
+      config: {
+        preset: 'twilio_call',
+        account_sid: accountSid,
+        auth_token_secret_ref: 'TWILIO_AUTH_TOKEN',
+        from_number: '+12025550123',
+        to_number: '+12025550124',
+        voice_language: 'zh-CN',
+      },
+      channelId: 7,
+      eventType: 'monitor.down',
+      eventKey: 'event-call',
+      message: '<worker> stopped & needs attention',
+    });
+
+    expect(result).toMatchObject({ status: 'success', httpStatus: 201, error: null });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe(`https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Calls.json`);
+    const body = new URLSearchParams(String(init?.body));
+    expect(body.get('Twiml')).toBe(
+      '<Response><Say language="zh-CN">&lt;worker&gt; stopped &amp; needs attention</Say></Response>',
+    );
+  });
 });

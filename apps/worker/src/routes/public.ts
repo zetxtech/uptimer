@@ -1932,7 +1932,14 @@ const heartbeatPingHandler = async (c: Context<{ Bindings: Env }>) => {
 
   const db = getDb(c.env);
   const monitor = await db
-    .select({ id: monitors.id, name: monitors.name, notificationChannelIdsJson: monitors.notificationChannelIdsJson })
+    .select({
+      id: monitors.id,
+      name: monitors.name,
+      notificationChannelIdsJson: monitors.notificationChannelIdsJson,
+      intervalSec: monitors.intervalSec,
+      heartbeatGraceSec: monitors.heartbeatGraceSec,
+      serverTimezone: monitors.serverTimezone,
+    })
     .from(monitors)
     .where(
       and(
@@ -1948,13 +1955,23 @@ const heartbeatPingHandler = async (c: Context<{ Bindings: Env }>) => {
   }
 
   const now = Math.floor(Date.now() / 1000);
-  const ping = await recordHeartbeatPing(c.env, monitor.id, now);
-  if (!ping.ignored && (ping.recovered || ping.previousStatus === null || ping.previousStatus === 'unknown')) {
+  const ping = await recordHeartbeatPing(c.env, monitor.id, now, {
+    intervalSec: monitor.intervalSec,
+    graceSec: monitor.heartbeatGraceSec,
+    serverTimezone: monitor.serverTimezone,
+  });
+  if (
+    !ping.ignored &&
+    (ping.recovered || ping.previousStatus === null || ping.previousStatus === 'unknown')
+  ) {
     c.executionCtx.waitUntil(
       (async () => {
         if (ping.recovered) {
-          const { createNotifyContext, listMaintenanceSuppressedMonitorIds, queueMonitorNotification } =
-            await import('../scheduler/notifications');
+          const {
+            createNotifyContext,
+            listMaintenanceSuppressedMonitorIds,
+            queueMonitorNotification,
+          } = await import('../scheduler/notifications');
           const [notify, suppressed] = await Promise.all([
             createNotifyContext(c.env, c.executionCtx),
             listMaintenanceSuppressedMonitorIds(c.env.DB, now, [monitor.id]),
@@ -1982,8 +1999,7 @@ const heartbeatPingHandler = async (c: Context<{ Bindings: Env }>) => {
           });
         }
 
-        const { bumpHomepageMonitorGuardVersions } =
-          await import('../public/homepage-guard-state');
+        const { bumpHomepageMonitorGuardVersions } = await import('../public/homepage-guard-state');
         await bumpHomepageMonitorGuardVersions(c.env.DB);
         const { refreshPublicHomepageSnapshotIfNeeded } = await import('../snapshots');
         const { computePublicHomepagePayload } = await import('../public/homepage');
@@ -1998,7 +2014,10 @@ const heartbeatPingHandler = async (c: Context<{ Bindings: Env }>) => {
     );
   }
   c.header('Cache-Control', 'no-store');
-  return c.json({ ok: true, monitor_id: monitor.id, received_at: ping.receivedAt, ignored: ping.ignored }, 202);
+  return c.json(
+    { ok: true, monitor_id: monitor.id, received_at: ping.receivedAt, ignored: ping.ignored },
+    202,
+  );
 };
 
 // Jobs may use either verb, and pasting the URL into a browser (GET) should work too.

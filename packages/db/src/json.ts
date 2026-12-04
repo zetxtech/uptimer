@@ -342,12 +342,43 @@ export const smtpChannelConfigSchema = z.object({
 });
 export type SmtpChannelConfig = z.infer<typeof smtpChannelConfigSchema>;
 
+const twilioAccountSidSchema = z
+  .string()
+  .trim()
+  .regex(/^AC[a-f0-9]{32}$/i);
+const twilioPhoneNumberSchema = z
+  .string()
+  .trim()
+  .regex(/^\+[1-9]\d{7,14}$/);
+export const twilioSmsChannelConfigSchema = z.object({
+  preset: z.literal('twilio_sms'),
+  account_sid: twilioAccountSidSchema,
+  auth_token_secret_ref: workerSecretRefSchema,
+  from_number: twilioPhoneNumberSchema,
+  to_number: twilioPhoneNumberSchema,
+  ...sharedNotificationOptions,
+});
+export type TwilioSmsChannelConfig = z.infer<typeof twilioSmsChannelConfigSchema>;
+
+export const twilioCallChannelConfigSchema = z.object({
+  preset: z.literal('twilio_call'),
+  account_sid: twilioAccountSidSchema,
+  auth_token_secret_ref: workerSecretRefSchema,
+  from_number: twilioPhoneNumberSchema,
+  to_number: twilioPhoneNumberSchema,
+  voice_language: z.enum(['zh-CN', 'en-US']).optional(),
+  ...sharedNotificationOptions,
+});
+export type TwilioCallChannelConfig = z.infer<typeof twilioCallChannelConfigSchema>;
+
 export const webhookChannelConfigSchema = z.union([
   customWebhookChannelConfigSchema,
   telegramChannelConfigSchema,
   barkChannelConfigSchema,
   resendChannelConfigSchema,
   smtpChannelConfigSchema,
+  twilioSmsChannelConfigSchema,
+  twilioCallChannelConfigSchema,
 ]);
 export type WebhookChannelConfig = z.infer<typeof webhookChannelConfigSchema>;
 

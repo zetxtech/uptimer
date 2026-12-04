@@ -5,17 +5,21 @@
 ## 1. 结构
 
 ```text
-国内定时器 (5 min)
-  -> EdgeOne Edge Function（国内边缘节点）
+中国大陆定时器 (1 min)
+  -> EdgeOne Edge Function（中国大陆边缘节点）
      -> GET  /api/v1/probe/config
      -> 直接探测目标站点
      -> POST /api/v1/probe/ingest
 
 Cloudflare Cron (1 min)
-  -> 现有 Worker 调度器（probe_mode = 'worker'）
-     或后续的 Durable Object 分片（probe_mode = 'multi_region'）
+  -> Worker 调度器（TCP / 心跳 / worker 模式监控）
+  -> 7 个独立 Durable Object 地区探针（multi_region）
+     -> APAC Northeast / APAC Southeast
+     -> Western Europe / Eastern Europe
+     -> North America East / North America West
+     -> Oceania
 
-两条链路 -> D1（check_results / monitor_probe_state / monitor_state）
+所有地区 -> D1（check_results / monitor_probe_state / monitor_state）
          -> 公共状态快照 -> 状态页
          -> Webhook / 后续 Resend
 ```
@@ -37,17 +41,16 @@ Cloudflare Cron (1 min)
 | `check_results`       | **聚合时间线**：每个监控每次评估一行，历史查询无需按探针过滤      |
 | `monitors.probe_mode` | `worker`（现有 Cron）或 `multi_region`（探针上报）                |
 
-`monitors.probe_mode` 默认 `worker`，升级后现有行为完全不变。切换某个监控到多区域模式后，Worker Cron 不再处理它，改由探针上报驱动。
+HTTP 监控默认使用 `multi_region`：中国大陆由 EdgeOne 探测，海外由各地区 Durable Object 独立探测。现有 HTTP 监控由迁移统一切换；新建 HTTP 监控也默认启用多地区。TCP 监控仍默认走 Worker，可在管理端显式切换。
 
 ## 3. 状态聚合策略
-
 1. 每个探针先跑自己的状态机（阈值来自 `settings.state_failures_to_down_from_up` / `state_successes_to_up_from_down`），并做乱序保护。
 2. 聚合到 `monitor_state`：
    - `paused` / `maintenance` 不被探针覆盖。
-   - 任一必需探针新鲜结果为 `up` → 全局 `up`。
-   - 只有**所有必需探针**新鲜结果都为 `down` → 全局 `down`。
-   - 混合 `down` / `unknown` 且没有任何 `up` → `unknown`（区域异常，不是全局故障）。
-   - 必需探针结果过期 → 保持既有 `up` / `down`，避免探针掉线引发误报。
+   - 3 个必需探针出现新鲜 `down` 即确认全局 `down`；必需探针少于 3 个时，要求全部 `down`。
+   - 未达到故障阈值时，任一必需探针新鲜 `up` 即保持全局 `up`。
+   - 所有必需探针都有新鲜结果但没有 `up` 且未达到故障阈值时，沿用之前的 `down`，否则为 `unknown`。
+   - 必需探针缺失或结果过期时，保持既有 `up` / `down`；没有既有状态时为 `unknown`。
 3. 结果新鲜度：`max(3 × interval_sec, 300s)`，上限 3600s。
 4. 只有全局状态变化才写 `outages` 并触发通知；区域级故障不直接告警。
 
@@ -130,21 +133,11 @@ pnpm migrate:local   # 本地
 # 生产：wrangler d1 migrations apply uptimer --remote
 ```
 
-2. 创建国内探针并保存一次性 token（也可在 `/admin/probes` 页面创建）。
-3. 部署 `probes/edgeone` 到 EdgeOne，配置环境变量（见该目录 README）。
-4. 国内定时器每 5 分钟触发一次 EdgeOne 函数。
-5. 将需要国内视角的监控切换为 `probe_mode = "multi_region"`。
-6. 海外侧二选一：
-   - 继续用现有 Cloudflare Cron（`probe_mode = "worker"`）；
-   - 或启用 Durable Object 分片：先注册一个海外探针（如 `cf-do`，kind 用 `durable_object`），再在 `wrangler.toml` 设置 `UPTIMER_DO_PROBES = "1"`、`UPTIMER_DO_PROBE_ID = "cf-do"`、按需设置 `UPTIMER_DO_SHARD_COUNT`（1-8）。
-
-## 6.1 海外 DO 分片
-
-- `ProbeShard` 按 `monitor id % shard_count` 确定性分片，每个监控每个周期只由一个分片探测。
-- 分片只处理 `probe_mode = 'multi_region'` 的监控，与现有 Cron 完全隔离，默认关闭。
-- 每个分片只探测自己“到期”的监控（依据 `monitor_probe_state` 中本探针的 `last_checked_at` 与 `interval_sec`）。
-- 探测结果走同一个聚合核心，与 EdgeOne 上报共享状态机与幂等逻辑。
-- `locationHint` 是尽力而为且仅首次创建生效，不能当作“固定城市探针”。
+2. 确认中国大陆探针 `edgeone-cn` 已注册，类型 `edgeone`、Scope `domestic`、Region `cn`，并保持 EdgeOne 定时触发。
+3. 部署 `probes/edgeone`，确保生产环境变量与触发器正常。
+4. 确认 Worker 的 `UPTIMER_DO_PROBES = "1"` 已启用。调度器会自动调用七个独立地区 DO，不需要手工创建或配置地区探针 token。
+5. 七个海外地区分别使用独立的稳定 DO 名称和 `locationHint`：`apac-ne`、`apac-se`、`weur`、`eeur`、`enam`、`wnam`、`oc`。首次创建时确定放置位置。
+6. HTTP 监控默认进入 `probe_mode = "multi_region"`，每个地区按监控自身的检查间隔独立探测。
 
 ## 7. 运维注意
 
@@ -157,8 +150,6 @@ pnpm migrate:local   # 本地
 
 ## 8. 已完成与后续
 
-已完成：多区域数据面（上报、区域状态机、聚合）、EdgeOne 国内探针、海外 Durable Object 分片、区域历史曲线、探针离线与恢复告警，以及管理端探针页面。
+已完成：EdgeOne 中国大陆探针、七个海外 Durable Object 地区探针、独立区域状态机、结果聚合、区域历史曲线、探针离线与恢复告警，以及管理端探针页面。
 
-后续可做：
-
-- **DO 分片的生产验证**：启用前建议先在一个监控上验证分片分配与到期判断。
+Cloudflare 的 `locationHint` 是尽力而为的地区放置建议，不保证具体城市；每个地区使用不同的 DO 名称，避免多个地区复用同一个已创建实例。Cloudflare 当前不会在南美、非洲和中东提示区域内创建 DO，这些 hint 会落到附近已支持地区，因此暂不将它们标记为当地探针。

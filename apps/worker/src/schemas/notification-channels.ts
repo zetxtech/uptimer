@@ -6,6 +6,8 @@ import {
   notificationEventTypeSchema,
   resendChannelConfigSchema,
   smtpChannelConfigSchema,
+  twilioCallChannelConfigSchema,
+  twilioSmsChannelConfigSchema,
 } from '@uptimer/db';
 import { validateHttpTarget, validateTcpTarget } from '../monitor/targets';
 
@@ -87,6 +89,8 @@ export const createNotificationChannelInputSchema = z
       barkChannelConfigSchema,
       resendChannelConfigSchema,
       smtpChannelConfigSchema,
+      twilioSmsChannelConfigSchema,
+      twilioCallChannelConfigSchema,
     ]),
     is_active: z.boolean().optional(),
   })
@@ -123,6 +127,8 @@ export const patchNotificationChannelInputSchema = z
         barkChannelConfigSchema,
         resendChannelConfigSchema,
         smtpChannelConfigSchema,
+        twilioSmsChannelConfigSchema,
+        twilioCallChannelConfigSchema,
       ])
       .optional(),
     is_active: z.boolean().optional(),

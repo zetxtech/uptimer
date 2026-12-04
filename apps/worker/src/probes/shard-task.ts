@@ -119,8 +119,8 @@ async function checkMonitor(monitor: AssignedMonitor): Promise<ProbeResultInput>
 }
 
 /**
- * Runs one shard of the overseas probe: loads the multi-region assignment, keeps only the
- * checks this shard owns and that are due, probes them, then feeds the shared ingest core.
+ * Runs one shard for a regional Durable Object probe: loads the multi-region assignment,
+ * keeps only the checks this shard owns and that are due, then feeds the shared ingest core.
  */
 export async function runProbeShard(
   env: Env,

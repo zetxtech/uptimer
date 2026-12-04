@@ -49,13 +49,12 @@ UPTIMER_INTERNAL_CHECK_BATCH_FRAGMENT_WRITE_SPLIT = "1"
 UPTIMER_INTERNAL_CHECK_BATCH_TRUST_SCHEDULER_LEASE = "1"
 UPTIMER_SCHEDULED_REFRESH_LOGS = "0"
 
-# Overseas probe shards (Durable Object). Off when unset. Keep the deployed flag in Worker settings; CI uses --keep-vars.
-# UPTIMER_DO_PROBES = "1"
-UPTIMER_DO_PROBE_ID = "cf-do"
+# Regional Durable Object probes. Keep the deployed UPTIMER_DO_PROBES flag enabled in Worker settings.
+# Each region uses stable Durable Object names and its own best-effort location hint.
+UPTIMER_DO_PROBES = "1"
 UPTIMER_DO_SHARD_COUNT = "1"
 
-# Overseas probe shards. Sharding is deterministic (monitor id modulo shard count) and the
-# placement hint below is best-effort: a Durable Object is created once and never moves.
+# Every regional shard uses the same class and is placed independently on first creation.
 [[durable_objects.bindings]]
 name = "PROBE_SHARD"
 class_name = "ProbeShard"

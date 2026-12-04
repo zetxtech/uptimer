@@ -44,6 +44,7 @@ import {
 } from '../monitor/http-assertions';
 import { validateHttpTarget, validateTcpTarget } from '../monitor/targets';
 import { runTcpCheck } from '../monitor/tcp';
+import { heartbeatDeadlineAt } from '../monitor/heartbeat';
 import {
   dispatchWebhookToChannel,
   dispatchWebhookToChannelLegacy,
@@ -344,10 +345,15 @@ function monitorRowToApi(
     heartbeat_token: row.heartbeatToken ?? null,
     last_heartbeat_at: row.lastHeartbeatAt ?? null,
     heartbeat_grace_sec: row.heartbeatGraceSec ?? null,
-    failures_to_down_from_up: row.failuresToDownFromUp ?? null,
-    successes_to_up_from_down: row.successesToUpFromDown ?? null,
-    confirmation_period_sec: row.confirmationPeriodSec ?? null,
-    recovery_period_sec: row.recoveryPeriodSec ?? null,
+    server_timezone: row.serverTimezone ?? null,
+    heartbeat_escalation_delay_sec:
+      row.type === 'heartbeat' ? (row.heartbeatEscalationDelaySec ?? null) : null,
+    heartbeat_critical_alert: row.type === 'heartbeat' ? row.heartbeatCriticalAlert : false,
+    failures_to_down_from_up: row.type === 'heartbeat' ? null : (row.failuresToDownFromUp ?? null),
+    successes_to_up_from_down:
+      row.type === 'heartbeat' ? null : (row.successesToUpFromDown ?? null),
+    confirmation_period_sec: row.type === 'heartbeat' ? null : (row.confirmationPeriodSec ?? null),
+    recovery_period_sec: row.type === 'heartbeat' ? null : (row.recoveryPeriodSec ?? null),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
 
@@ -717,7 +723,7 @@ adminRoutes.post('/monitors', async (c) => {
       sortOrder: input.sort_order ?? 0,
       showOnStatusPage: input.show_on_status_page ?? true,
       isActive: input.is_active ?? true,
-      probeMode: input.probe_mode ?? 'worker',
+      probeMode: input.probe_mode ?? (input.type === 'http' ? 'multi_region' : 'worker'),
       notificationChannelIdsJson:
         input.notification_channel_ids !== undefined
           ? serializeDbJsonNullable(
@@ -735,10 +741,19 @@ adminRoutes.post('/monitors', async (c) => {
       domainExpiryAlertDays: input.domain_expiry_alert_days ?? null,
       keepCookies: input.type === 'http' ? (input.keep_cookies ?? false) : false,
       heartbeatGraceSec: input.type === 'heartbeat' ? (input.heartbeat_grace_sec ?? null) : null,
-      failuresToDownFromUp: input.failures_to_down_from_up ?? null,
-      successesToUpFromDown: input.successes_to_up_from_down ?? null,
-      confirmationPeriodSec: input.confirmation_period_sec ?? null,
-      recoveryPeriodSec: input.recovery_period_sec ?? null,
+      serverTimezone: input.type === 'heartbeat' ? (input.server_timezone ?? null) : null,
+      heartbeatDeadlineAt: null,
+      heartbeatEscalationDelaySec:
+        input.type === 'heartbeat' ? (input.heartbeat_escalation_delay_sec ?? 180) : null,
+      heartbeatCriticalAlert:
+        input.type === 'heartbeat' ? (input.heartbeat_critical_alert ?? false) : false,
+      failuresToDownFromUp:
+        input.type === 'heartbeat' ? null : (input.failures_to_down_from_up ?? null),
+      successesToUpFromDown:
+        input.type === 'heartbeat' ? null : (input.successes_to_up_from_down ?? null),
+      confirmationPeriodSec:
+        input.type === 'heartbeat' ? null : (input.confirmation_period_sec ?? null),
+      recoveryPeriodSec: input.type === 'heartbeat' ? null : (input.recovery_period_sec ?? null),
       createdAt: now,
       updatedAt: now,
     })
@@ -772,6 +787,37 @@ adminRoutes.patch('/monitors/:id', async (c) => {
 
   if (!existing) {
     throw new AppError(404, 'NOT_FOUND', 'Monitor not found');
+  }
+  if (existing.type !== 'heartbeat' && input.server_timezone != null) {
+    throw new AppError(
+      400,
+      'INVALID_ARGUMENT',
+      'server_timezone is only supported for heartbeat monitors',
+    );
+  }
+  if (
+    existing.type !== 'heartbeat' &&
+    (input.heartbeat_escalation_delay_sec != null || input.heartbeat_critical_alert === true)
+  ) {
+    throw new AppError(
+      400,
+      'INVALID_ARGUMENT',
+      'heartbeat escalation settings are only supported for heartbeat monitors',
+    );
+  }
+  if (existing.type === 'heartbeat') {
+    const stateFields = [
+      'successes_to_up_from_down',
+      'confirmation_period_sec',
+      'recovery_period_sec',
+    ] as const;
+    if (stateFields.some((field) => input[field] != null)) {
+      throw new AppError(
+        400,
+        'INVALID_ARGUMENT',
+        'heartbeat monitors do not support failure or recovery thresholds',
+      );
+    }
   }
 
   // Validate target if being updated
@@ -839,6 +885,17 @@ adminRoutes.patch('/monitors/:id', async (c) => {
       ? input.response_forbidden_keyword_mode
       : existing.responseForbiddenKeywordMode,
   );
+  const nextServerTimezone =
+    existing.type === 'heartbeat'
+      ? input.server_timezone !== undefined
+        ? input.server_timezone
+        : existing.serverTimezone
+      : null;
+  const nextIntervalSec = input.interval_sec ?? existing.intervalSec;
+  const nextHeartbeatGraceSec =
+    input.heartbeat_grace_sec !== undefined
+      ? input.heartbeat_grace_sec
+      : existing.heartbeatGraceSec;
 
   throwOnInvalidHttpResponseAssertionConfig({
     responseKeyword: nextResponseKeyword,
@@ -922,26 +979,51 @@ adminRoutes.patch('/monitors/:id', async (c) => {
             (input.domain_expiry_enabled === true && !existing.domainExpiryEnabled)
           ? { expiryCheckedAt: null }
           : {}),
-      heartbeatGraceSec:
-        input.heartbeat_grace_sec !== undefined
-          ? input.heartbeat_grace_sec
-          : existing.heartbeatGraceSec,
+      heartbeatGraceSec: nextHeartbeatGraceSec,
+      serverTimezone: nextServerTimezone,
+      heartbeatDeadlineAt:
+        existing.type === 'heartbeat' && existing.lastHeartbeatAt !== null
+          ? heartbeatDeadlineAt(
+              existing.lastHeartbeatAt,
+              nextIntervalSec,
+              nextHeartbeatGraceSec,
+              nextServerTimezone,
+            )
+          : null,
+      heartbeatEscalationDelaySec:
+        existing.type === 'heartbeat'
+          ? input.heartbeat_escalation_delay_sec !== undefined
+            ? input.heartbeat_escalation_delay_sec
+            : existing.heartbeatEscalationDelaySec
+          : null,
+      heartbeatCriticalAlert:
+        existing.type === 'heartbeat'
+          ? (input.heartbeat_critical_alert ?? existing.heartbeatCriticalAlert)
+          : false,
       failuresToDownFromUp:
-        input.failures_to_down_from_up !== undefined
-          ? input.failures_to_down_from_up
-          : existing.failuresToDownFromUp,
+        existing.type === 'heartbeat'
+          ? null
+          : input.failures_to_down_from_up !== undefined
+            ? input.failures_to_down_from_up
+            : existing.failuresToDownFromUp,
       successesToUpFromDown:
-        input.successes_to_up_from_down !== undefined
-          ? input.successes_to_up_from_down
-          : existing.successesToUpFromDown,
+        existing.type === 'heartbeat'
+          ? null
+          : input.successes_to_up_from_down !== undefined
+            ? input.successes_to_up_from_down
+            : existing.successesToUpFromDown,
       confirmationPeriodSec:
-        input.confirmation_period_sec !== undefined
-          ? input.confirmation_period_sec
-          : existing.confirmationPeriodSec,
+        existing.type === 'heartbeat'
+          ? null
+          : input.confirmation_period_sec !== undefined
+            ? input.confirmation_period_sec
+            : existing.confirmationPeriodSec,
       recoveryPeriodSec:
-        input.recovery_period_sec !== undefined
-          ? input.recovery_period_sec
-          : existing.recoveryPeriodSec,
+        existing.type === 'heartbeat'
+          ? null
+          : input.recovery_period_sec !== undefined
+            ? input.recovery_period_sec
+            : existing.recoveryPeriodSec,
       updatedAt: now,
     })
     .where(eq(monitors.id, id))
@@ -991,6 +1073,15 @@ adminRoutes.post('/monitors/:id/duplicate', async (c) => {
       name: `${existing.name} (copy)`,
       // A copied heartbeat needs its own ping token or both monitors would share one.
       heartbeatToken: existing.type === 'heartbeat' ? createHeartbeatToken() : null,
+      lastHeartbeatAt: null,
+      heartbeatDeadlineAt: null,
+      heartbeatEscalationDelaySec:
+        existing.type === 'heartbeat' ? config.heartbeatEscalationDelaySec : null,
+      heartbeatCriticalAlert: existing.type === 'heartbeat' ? config.heartbeatCriticalAlert : false,
+      failuresToDownFromUp: existing.type === 'heartbeat' ? null : config.failuresToDownFromUp,
+      successesToUpFromDown: existing.type === 'heartbeat' ? null : config.successesToUpFromDown,
+      confirmationPeriodSec: existing.type === 'heartbeat' ? null : config.confirmationPeriodSec,
+      recoveryPeriodSec: existing.type === 'heartbeat' ? null : config.recoveryPeriodSec,
       // Expiry values are per certificate/domain runs; the next sweep refills the copy's own.
       sslExpiresAt: null,
       sslIssuer: null,
@@ -2760,7 +2851,8 @@ adminRoutes.get('/incidents', async (c) => {
     );
   }
   const where = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : '';
-  const groupSimilar = z.enum(['0', '1']).optional().default('0').parse(c.req.query('group_similar')) === '1';
+  const groupSimilar =
+    z.enum(['0', '1']).optional().default('0').parse(c.req.query('group_similar')) === '1';
   const totalCountSql = groupSimilar
     ? `SELECT COUNT(DISTINCT COALESCE(similar_group_id, id)) AS total_count FROM incidents ${where}`
     : `SELECT COUNT(*) AS total_count FROM incidents ${where}`;
@@ -2794,7 +2886,9 @@ adminRoutes.get('/incidents', async (c) => {
        GROUP BY COALESCE(similar_group_id, id)
        ORDER BY ${groupOrderBy}
        LIMIT ?${bindings.length + 1} OFFSET ?${bindings.length + 2}`,
-    ).bind(...bindings, limit, offset).all<{ group_id: number }>();
+    )
+      .bind(...bindings, limit, offset)
+      .all<{ group_id: number }>();
     const groupIds = (groupRows ?? []).map((row) => row.group_id);
     if (groupIds.length === 0) {
       incidentsList = [];
@@ -2806,7 +2900,9 @@ adminRoutes.get('/incidents', async (c) => {
          FROM incidents
          WHERE COALESCE(similar_group_id, id) IN (${placeholders})
          ORDER BY started_at DESC, id DESC`,
-      ).bind(...groupIds).all<IncidentRow>();
+      )
+        .bind(...groupIds)
+        .all<IncidentRow>();
       const byGroup = new Map<number, IncidentRow[]>();
       for (const incident of allMembers ?? []) {
         const key = incident.similar_group_id ?? incident.id;
@@ -2823,7 +2919,9 @@ adminRoutes.get('/incidents', async (c) => {
        FROM incidents ${where}
        ORDER BY ${orderBy}
        LIMIT ?${bindings.length + 1} OFFSET ?${bindings.length + 2}`,
-    ).bind(...bindings, limit + 1, offset).all<IncidentRow>();
+    )
+      .bind(...bindings, limit + 1, offset)
+      .all<IncidentRow>();
     incidentsList = (incidentRows ?? []).slice(0, limit);
   }
   const monitorIdsByIncidentId = await listIncidentMonitorIdsByIncidentId(
@@ -3010,7 +3108,11 @@ adminRoutes.delete('/incidents/similar-groups/:id', async (c) => {
     throw new AppError(404, 'NOT_FOUND', 'Similar incident group not found');
   }
   if ((results ?? []).some((row) => row.outage_id != null)) {
-    throw new AppError(409, 'CONFLICT', 'Linked outage incidents must be managed through their outage');
+    throw new AppError(
+      409,
+      'CONFLICT',
+      'Linked outage incidents must be managed through their outage',
+    );
   }
 
   for (const ids of chunkPositiveIntegerIds(incidentIds, 80)) {
@@ -3258,7 +3360,11 @@ adminRoutes.patch('/incidents/:id/resolve', async (c) => {
     throw new AppError(404, 'NOT_FOUND', 'Incident not found');
   }
   if (existing.outage_id != null) {
-    throw new AppError(409, 'CONFLICT', 'Linked outage incidents must be resolved through their outage');
+    throw new AppError(
+      409,
+      'CONFLICT',
+      'Linked outage incidents must be resolved through their outage',
+    );
   }
   if (existing.status === 'resolved') {
     const monitorIdsByIncidentId = await listIncidentMonitorIdsByIncidentId(c.env.DB, [id]);
@@ -3365,7 +3471,11 @@ adminRoutes.delete('/incidents/:id', async (c) => {
     throw new AppError(404, 'NOT_FOUND', 'Incident not found');
   }
   if (existing.outage_id != null) {
-    throw new AppError(409, 'CONFLICT', 'Linked outage incidents must be managed through their outage');
+    throw new AppError(
+      409,
+      'CONFLICT',
+      'Linked outage incidents must be managed through their outage',
+    );
   }
 
   await c.env.DB.batch([

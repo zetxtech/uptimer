@@ -4,7 +4,7 @@ import type { Env } from '../env';
 import type { ShardRunInput, ShardRunResult } from './shard-task';
 
 /**
- * Overseas probe shard.
+ * Regional Durable Object probe shard.
  *
  * Sharding is deterministic (monitor id modulo shard count), so each monitor is probed by
  * exactly one shard per interval. A Durable Object's location is best-effort (see

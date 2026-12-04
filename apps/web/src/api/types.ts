@@ -481,6 +481,9 @@ export interface AdminMonitor {
   heartbeat_token: string | null;
   last_heartbeat_at: number | null;
   heartbeat_grace_sec: number | null;
+  server_timezone: string | null;
+  heartbeat_escalation_delay_sec: number | null;
+  heartbeat_critical_alert: boolean;
   failures_to_down_from_up: number | null;
   successes_to_up_from_down: number | null;
   confirmation_period_sec: number | null;
@@ -529,6 +532,9 @@ export interface CreateMonitorInput {
   domain_expiry_alert_days?: number | null;
   keep_cookies?: boolean;
   heartbeat_grace_sec?: number | null;
+  server_timezone?: string | null;
+  heartbeat_escalation_delay_sec?: number | null;
+  heartbeat_critical_alert?: boolean;
   failures_to_down_from_up?: number | null;
   successes_to_up_from_down?: number | null;
   confirmation_period_sec?: number | null;
@@ -566,6 +572,9 @@ export interface PatchMonitorInput {
   domain_expiry_alert_days?: number | null;
   keep_cookies?: boolean;
   heartbeat_grace_sec?: number | null;
+  server_timezone?: string | null;
+  heartbeat_escalation_delay_sec?: number | null;
+  heartbeat_critical_alert?: boolean;
   failures_to_down_from_up?: number | null;
   successes_to_up_from_down?: number | null;
   confirmation_period_sec?: number | null;
@@ -693,7 +702,14 @@ export interface MonitorTestAlertResult {
   }>;
 }
 
-export type NotificationChannelPreset = 'custom' | 'telegram' | 'bark' | 'resend' | 'smtp';
+export type NotificationChannelPreset =
+  | 'custom'
+  | 'telegram'
+  | 'bark'
+  | 'resend'
+  | 'smtp'
+  | 'twilio_sms'
+  | 'twilio_call';
 export type TelegramParseMode = 'Markdown' | 'MarkdownV2' | 'HTML';
 
 export interface CustomWebhookChannelConfig {
@@ -772,12 +788,31 @@ export interface SmtpChannelConfig extends ProviderChannelOptions {
   subject_prefix?: string;
 }
 
+export interface TwilioSmsChannelConfig extends ProviderChannelOptions {
+  preset: 'twilio_sms';
+  account_sid: string;
+  auth_token_secret_ref: string;
+  from_number: string;
+  to_number: string;
+}
+
+export interface TwilioCallChannelConfig extends ProviderChannelOptions {
+  preset: 'twilio_call';
+  account_sid: string;
+  auth_token_secret_ref: string;
+  from_number: string;
+  to_number: string;
+  voice_language?: 'zh-CN' | 'en-US';
+}
+
 export type WebhookChannelConfig =
   | CustomWebhookChannelConfig
   | TelegramChannelConfig
   | BarkChannelConfig
   | ResendChannelConfig
-  | SmtpChannelConfig;
+  | SmtpChannelConfig
+  | TwilioSmsChannelConfig
+  | TwilioCallChannelConfig;
 
 export interface NotificationChannel {
   id: number;

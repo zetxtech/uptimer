@@ -9,7 +9,7 @@ import {
 describe('status favicon', () => {
   it('maps the public status and monitor status to consistent icons', () => {
     expect(bannerFaviconStatus('operational')).toBe('up');
-    expect(bannerFaviconStatus('partial_outage')).toBe('down');
+    expect(bannerFaviconStatus('partial_outage')).toBe('partial');
     expect(bannerFaviconStatus('major_outage')).toBe('down');
     expect(bannerFaviconStatus('maintenance')).toBe('maintenance');
     expect(bannerFaviconStatus('unknown')).toBe('neutral');
@@ -21,7 +21,7 @@ describe('status favicon', () => {
   });
 
   it('uses the supplied Uptimer waveform mark with a status-specific bottom glow', () => {
-    const assets = (['neutral', 'up', 'down', 'maintenance'] as const).map((status) =>
+    const assets = (['neutral', 'up', 'down', 'maintenance', 'partial'] as const).map((status) =>
       readFileSync(new URL('../../web/public' + faviconPath(status), import.meta.url), 'utf8'),
     );
     for (const asset of assets) {
@@ -37,5 +37,26 @@ describe('status favicon', () => {
     expect(assets[2]).not.toContain('#22c55e');
     expect(assets[2]).toContain('#ff4e60');
     expect(assets[1]).not.toContain('#ff4e60');
+    expect(faviconPath('partial')).toBe('/uptimer-mark-partial-v2.svg');
+    expect(assets[4]).toContain('#facc15');
+    expect(assets[4]).not.toContain('#fbbf24');
+    expect(assets[4]).not.toContain('#ff4e60');
+    expect(assets[4]).not.toContain('#20e68c');
+  });
+
+  it('uses warning yellow for partial outages and red for major outages', () => {
+    const styles = readFileSync(new URL('../../web/src/styles.css', import.meta.url), 'utf8');
+    expect(styles).toMatch(
+      /\.ui-robot-summary-card\[data-status='partial_outage'\] \.ui-robot-summary-mark\s*\{\s*background:\s*#eab308;/,
+    );
+    expect(styles).toMatch(
+      /\.ui-robot-summary-card\[data-status='major_outage'\] \.ui-robot-summary-mark\s*\{\s*background:\s*#ed515d;/,
+    );
+    expect(styles).toMatch(
+      /\.ui-robot-summary-card\[data-status='partial_outage'\] \.ui-robot-summary-title strong\s*\{\s*color:\s*#b98508;/,
+    );
+    expect(styles).toMatch(
+      /\.ui-robot-summary-card\[data-status='major_outage'\] \.ui-robot-summary-title strong\s*\{\s*color:\s*#ed515d;/,
+    );
   });
 });

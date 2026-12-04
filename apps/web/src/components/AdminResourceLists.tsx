@@ -69,6 +69,7 @@ function channelDestination(channel: NotificationChannel): string {
   if (config.preset === 'telegram') return config.chat_id;
   if (config.preset === 'bark') return config.server_url;
   if (config.preset === 'smtp' || config.preset === 'resend') return config.to.join(', ');
+  if (config.preset === 'twilio_sms' || config.preset === 'twilio_call') return config.to_number;
   return config.url;
 }
 
@@ -130,7 +131,11 @@ export function NotificationChannelList({
                     ? 'Webhook'
                     : channel.config_json.preset === 'telegram'
                       ? t('notification_form.preset_telegram')
-                      : channel.config_json.preset.toUpperCase()}
+                      : channel.config_json.preset === 'twilio_sms'
+                        ? 'Twilio SMS'
+                        : channel.config_json.preset === 'twilio_call'
+                          ? 'Twilio Call'
+                          : channel.config_json.preset.toUpperCase()}
                   <span className="lg:hidden"> · {channelDestination(channel)}</span>
                 </span>
                 <span className="mt-1 block text-xs text-ink-2 sm:hidden">

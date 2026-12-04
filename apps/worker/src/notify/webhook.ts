@@ -41,6 +41,14 @@ function toErrorMessage(err: unknown): string {
   return String(err);
 }
 
+function isCriticalAlert(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+  const state = (payload as Record<string, unknown>).state;
+  return !!state && typeof state === 'object' && !Array.isArray(state)
+    ? (state as Record<string, unknown>).critical_alert === true
+    : false;
+}
+
 function toHex(bytes: ArrayBuffer): string {
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -406,7 +414,9 @@ async function dispatchTelegramPresetRequest(args: {
     now: args.now,
   });
 
-  const text = truncateTelegramText(message.trim().length > 0 ? message : defaultMessage);
+  const critical = isCriticalAlert(args.payload);
+  const baseText = truncateTelegramText(message.trim().length > 0 ? message : defaultMessage);
+  const text = truncateTelegramText(critical ? `CRITICAL: ${baseText}` : baseText);
   const body: Record<string, unknown> = {
     chat_id: config.chat_id,
     text,
@@ -418,8 +428,8 @@ async function dispatchTelegramPresetRequest(args: {
   if (config.parse_mode) {
     body.parse_mode = config.parse_mode;
   }
-  if (config.disable_notification !== undefined) {
-    body.disable_notification = config.disable_notification;
+  if (config.disable_notification !== undefined || critical) {
+    body.disable_notification = critical ? false : config.disable_notification;
   }
   if (config.protect_content !== undefined) {
     body.protect_content = config.protect_content;
@@ -533,6 +543,7 @@ export async function dispatchWebhookToChannel(args: {
         eventType: args.eventType,
         eventKey: args.eventKey,
         message,
+        critical: isCriticalAlert(args.payload),
       });
     }
   } catch (err) {

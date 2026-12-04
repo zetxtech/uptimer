@@ -55,12 +55,12 @@
 
 1. 确保 Uptimer Worker 和 D1 已包含 `0015_probe_regions.sql` 及后续探针迁移。
 2. 探针 `edgeone-cn` 已在 Uptimer 中注册，类型 `edgeone`、Scope `domestic`、Region `cn`。
-3. 将需要国内视角的 HTTP 监控配置为 `probe_mode=multi_region`。EdgeOne Edge Functions 不支持原始 TCP socket，因此只接收 HTTP 监控。
+3. HTTP 监控默认使用 `probe_mode=multi_region`，EdgeOne 自动获得所有启用的 HTTP 监控配置并从中国大陆边缘节点探测。EdgeOne Edge Functions 不支持原始 TCP socket，因此只接收 HTTP 监控。
 4. 确保 Makers 生产环境变量完整，域名 HTTPS 正常。
 5. 大陆定时任务每分钟触发一次。成功响应包含 `probe_id`、`probed`、`config_revision`；有分配监控时还会包含 `ingest_status` 和接收数量。
 6. 在 Uptimer 探针列表查看 `last_seen_at`、`last_result_at`、探针状态和区域延迟。
 
-现有 7 个业务计划任务保留 `probe_mode=worker`，避免多区域重复触发。独立的 Uptimer API availability 只读监控使用 `multi_region`，每 5 分钟检查一次，不显示在公开状态页。
+现有 HTTP 业务监控与 Uptimer API availability 均使用 `multi_region`。EdgeOne 负责中国大陆视角，七个独立 Durable Object 负责海外地区视角；各探针按监控自身的检查间隔独立运行。
 
 部署后可检查：
 

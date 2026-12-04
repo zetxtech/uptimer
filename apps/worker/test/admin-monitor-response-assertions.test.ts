@@ -45,6 +45,8 @@ type StoredMonitorRow = {
   maintenance_window_json: string | null;
   heartbeat_token: string | null;
   heartbeat_grace_sec: number | null;
+  server_timezone: string | null;
+  heartbeat_deadline_at: number | null;
   failures_to_down_from_up: number | null;
   successes_to_up_from_down: number | null;
   created_at: number;
@@ -85,6 +87,8 @@ function monitorRowToRaw(row: StoredMonitorRow): unknown[] {
     row.successes_to_up_from_down,
     row.created_at,
     row.updated_at,
+    row.server_timezone,
+    row.heartbeat_deadline_at,
   ];
 }
 
@@ -140,6 +144,8 @@ function createEnv(monitorsById: Map<number, StoredMonitorRow>): Env {
           successes_to_up_from_down: (args[27] as number | null) ?? null,
           created_at: Number(args[28]),
           updated_at: Number(args[29]),
+          server_timezone: (args[30] as string | null) ?? null,
+          heartbeat_deadline_at: (args[31] as number | null) ?? null,
         };
         monitorsById.set(row.id, row);
         nextMonitorId += 1;

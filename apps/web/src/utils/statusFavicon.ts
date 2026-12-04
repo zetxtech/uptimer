@@ -1,6 +1,6 @@
 import type { MonitorStatus, PublicHomepageResponse } from '../api/types';
 
-export type FaviconStatus = 'up' | 'down' | 'maintenance' | 'neutral';
+export type FaviconStatus = 'up' | 'partial' | 'down' | 'maintenance' | 'neutral';
 
 export function bannerFaviconStatus(
   status: PublicHomepageResponse['banner']['status'] | undefined,
@@ -9,6 +9,7 @@ export function bannerFaviconStatus(
     case 'operational':
       return 'up';
     case 'partial_outage':
+      return 'partial';
     case 'major_outage':
       return 'down';
     case 'maintenance':

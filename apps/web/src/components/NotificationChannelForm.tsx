@@ -6,6 +6,8 @@ import type {
   NotificationChannelPreset,
   TelegramChannelConfig,
   TelegramParseMode,
+  TwilioCallChannelConfig,
+  TwilioSmsChannelConfig,
   WebhookChannelConfig,
 } from '../api/types';
 import { useI18n } from '../app/I18nContext';
@@ -131,6 +133,9 @@ export function NotificationChannelForm({
   const initialBark = initialConfig?.preset === 'bark' ? initialConfig : undefined;
   const initialResend = initialConfig?.preset === 'resend' ? initialConfig : undefined;
   const initialSmtp = initialConfig?.preset === 'smtp' ? initialConfig : undefined;
+  const initialTwilioSms = initialConfig?.preset === 'twilio_sms' ? initialConfig : undefined;
+  const initialTwilioCall = initialConfig?.preset === 'twilio_call' ? initialConfig : undefined;
+  const initialTwilio = initialTwilioSms ?? initialTwilioCall;
   const initialEmail = initialResend ?? initialSmtp;
   const [barkServer, setBarkServer] = useState(initialBark?.server_url ?? 'https://api.day.app');
   const [barkSecret, setBarkSecret] = useState(
@@ -148,10 +153,21 @@ export function NotificationChannelForm({
   const [emailFrom, setEmailFrom] = useState(initialEmail?.from ?? '');
   const [emailTo, setEmailTo] = useState(initialEmail?.to.join(', ') ?? '');
   const [subjectPrefix, setSubjectPrefix] = useState(initialEmail?.subject_prefix ?? '');
+  const [twilioAccountSid, setTwilioAccountSid] = useState(initialTwilio?.account_sid ?? '');
+  const [twilioAuthTokenSecretRef, setTwilioAuthTokenSecretRef] = useState(
+    initialTwilio?.auth_token_secret_ref ?? 'UPTIMER_TWILIO_AUTH_TOKEN',
+  );
+  const [twilioFromNumber, setTwilioFromNumber] = useState(initialTwilio?.from_number ?? '');
+  const [twilioToNumber, setTwilioToNumber] = useState(initialTwilio?.to_number ?? '');
+  const [twilioVoiceLanguage, setTwilioVoiceLanguage] = useState(
+    initialTwilioCall?.voice_language ?? 'zh-CN',
+  );
   const [url, setUrl] = useState(customConfig?.url ?? '');
   const [method, setMethod] = useState<WebhookMethod>(customConfig?.method ?? 'POST');
 
-  const [timeoutMs, setTimeoutMs] = useState<number>(initialConfig?.timeout_ms ?? 5000);
+  const [timeoutMs, setTimeoutMs] = useState<number>(
+    initialConfig?.timeout_ms ?? (initialTwilio ? 15000 : 5000),
+  );
   const [payloadType, setPayloadType] = useState<WebhookPayloadType>(
     customConfig?.payload_type ?? 'json',
   );
@@ -276,7 +292,20 @@ export function NotificationChannelForm({
   if (preset === 'telegram' && !telegramHasUsableToken) {
     issues.push(t('notification_form.issue_bot_token'));
   }
-
+  if (preset === 'twilio_sms' || preset === 'twilio_call') {
+    if (!/^AC[a-f0-9]{32}$/i.test(twilioAccountSid.trim())) {
+      issues.push(t('notification_form.issue_twilio_account_sid'));
+    }
+    if (!/^\\+[1-9][0-9]{7,14}$/.test(twilioFromNumber.trim())) {
+      issues.push(t('notification_form.issue_twilio_from'));
+    }
+    if (!/^\\+[1-9][0-9]{7,14}$/.test(twilioToNumber.trim())) {
+      issues.push(t('notification_form.issue_twilio_to'));
+    }
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(twilioAuthTokenSecretRef.trim())) {
+      issues.push(t('notification_form.issue_twilio_secret_ref'));
+    }
+  }
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setAttempted(true);
@@ -320,6 +349,27 @@ export function NotificationChannelForm({
         }
       }
 
+      onSubmit({ name, type: 'webhook', config_json: config });
+      return;
+    }
+
+    if (preset === 'twilio_sms' || preset === 'twilio_call') {
+      const options = {
+        timeout_ms: timeoutMs,
+        ...(messageTemplate.trim() ? { message_template: messageTemplate } : {}),
+        ...(enabledEvents.length ? { enabled_events: enabledEvents } : {}),
+      };
+      const base = {
+        account_sid: twilioAccountSid.trim(),
+        auth_token_secret_ref: twilioAuthTokenSecretRef.trim(),
+        from_number: twilioFromNumber.trim(),
+        to_number: twilioToNumber.trim(),
+        ...options,
+      };
+      const config: TwilioSmsChannelConfig | TwilioCallChannelConfig =
+        preset === 'twilio_sms'
+          ? { preset, ...base }
+          : { preset, ...base, voice_language: twilioVoiceLanguage };
       onSubmit({ name, type: 'webhook', config_json: config });
       return;
     }
@@ -404,7 +454,11 @@ export function NotificationChannelForm({
           ? 'Webhook'
           : next === 'smtp'
             ? 'SMTP'
-            : next[0]!.toUpperCase() + next.slice(1),
+            : next === 'twilio_sms'
+              ? 'Twilio SMS'
+              : next === 'twilio_call'
+                ? 'Twilio Call'
+                : next[0]!.toUpperCase() + next.slice(1),
       );
     }
   };
@@ -475,6 +529,8 @@ export function NotificationChannelForm({
                   { value: 'bark', label: 'Bark', title: 'Bark' },
                   { value: 'resend', label: 'Resend', title: 'Resend' },
                   { value: 'smtp', label: 'SMTP', title: 'SMTP' },
+                  { value: 'twilio_sms', label: 'Twilio SMS', title: 'Twilio SMS' },
+                  { value: 'twilio_call', label: 'Twilio Call', title: 'Twilio Call' },
                 ] as const
               ).map((item) => {
                 const active = preset === item.value;
@@ -774,9 +830,61 @@ export function NotificationChannelForm({
                   />
                 </div>
               )}
+              {(preset === 'twilio_sms' || preset === 'twilio_call') && (
+                <>
+                  <div>
+                    <label className={labelClass}>
+                      {t('notification_form.twilio_account_sid')}
+                    </label>
+                    <input
+                      value={twilioAccountSid}
+                      onChange={(event) => setTwilioAccountSid(event.target.value)}
+                      placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                      className={cn(inputClass, 'font-mono')}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className={labelClass}>{t('notification_form.twilio_from')}</label>
+                      <input
+                        value={twilioFromNumber}
+                        onChange={(event) => setTwilioFromNumber(event.target.value)}
+                        placeholder="+12025550123"
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>{t('notification_form.twilio_to')}</label>
+                      <input
+                        value={twilioToNumber}
+                        onChange={(event) => setTwilioToNumber(event.target.value)}
+                        placeholder="+12025550124"
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+                  {preset === 'twilio_call' && (
+                    <div className="sm:max-w-xs">
+                      <label className={labelClass}>
+                        {t('notification_form.twilio_voice_language')}
+                      </label>
+                      <select
+                        value={twilioVoiceLanguage}
+                        onChange={(event) =>
+                          setTwilioVoiceLanguage(event.target.value as 'zh-CN' | 'en-US')
+                        }
+                        className={selectClass}
+                      >
+                        <option value="zh-CN">中文（普通话）</option>
+                        <option value="en-US">English (US)</option>
+                      </select>
+                    </div>
+                  )}
+                </>
+              )}
               {preset === 'smtp' && (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
                       <label className={labelClass}>{t('notification_form.smtp_host')}</label>
                       <input
@@ -817,21 +925,25 @@ export function NotificationChannelForm({
                         ? barkSecret
                         : preset === 'resend'
                           ? resendSecret
-                          : smtpSecret
+                          : preset === 'smtp'
+                            ? smtpSecret
+                            : twilioAuthTokenSecretRef
                     }
                     onChange={(event) =>
                       preset === 'bark'
                         ? setBarkSecret(event.target.value)
                         : preset === 'resend'
                           ? setResendSecret(event.target.value)
-                          : setSmtpSecret(event.target.value)
+                          : preset === 'smtp'
+                            ? setSmtpSecret(event.target.value)
+                            : setTwilioAuthTokenSecretRef(event.target.value)
                     }
                     pattern="[A-Za-z_][A-Za-z0-9_]*"
                     className={cn(inputClass, 'font-mono')}
                   />
                 </div>
               </div>
-              {preset !== 'bark' && (
+              {(preset === 'resend' || preset === 'smtp') && (
                 <>
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>

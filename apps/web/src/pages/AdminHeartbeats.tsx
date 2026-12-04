@@ -1,18 +1,37 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import { ADMIN_HEARTBEATS_PATH, adminMonitorDetailPath } from '../app/adminPaths';
 import { useApplyServerLocaleSetting } from '../app/useApplyServerLocaleSetting';
 import { useI18n } from '../app/I18nContext';
-import { ApiError, createMonitor, fetchAllAdminMonitors, fetchAdminSettings } from '../api/client';
+import {
+  ApiError,
+  createMonitor,
+  deleteMonitor,
+  fetchAllAdminMonitors,
+  fetchAdminSettings,
+  pauseMonitor,
+  resumeMonitor,
+} from '../api/client';
 import type { AdminMonitor } from '../api/types';
 import { AdminBreadcrumbs, AdminShell } from '../components/AdminShell';
+import { AdminSearchField } from '../components/AdminResourceLists';
+import { EmptyState } from '../components/AdminSection';
+import { MenuItem, MenuSeparator, MonitorStatusIcon, RowMenu } from '../components/MonitorList';
 import { MonitorForm } from '../components/MonitorForm';
 import { Button, SkeletonRows, Toast, ToastStack, cn } from '../components/ui';
 import { statusLabel } from '../i18n/labels';
 import { formatRelativeTime } from '../utils/datetime';
 import { heartbeatPingUrl } from '../utils/heartbeat';
+
+const CONFIGURE_ICON =
+  'M11 4.5a1 1 0 012 0l.2 1.1a6.6 6.6 0 011.6.7l.9-.6a1 1 0 011.4.4l1 1.7a1 1 0 01-.4 1.4l-1 .6a6.4 6.4 0 010 1.8l1 .6a1 1 0 01.4 1.4l-1 1.7a1 1 0 01-1.4.4l-.9-.6a6.6 6.6 0 01-1.6.7l-.2 1.1a1 1 0 01-2 0l-.2-1.1a6.6 6.6 0 01-1.6-.7l-.9.6a1 1 0 01-1.4-.4l-1-1.7a1 1 0 01.4-1.4l1-.6a6.4 6.4 0 010-1.8l-1-.6a1 1 0 01-.4-1.4l1-1.7a1 1 0 011.4-.4l.9.6a6.6 6.6 0 011.6-.7L11 4.5zM12 9a3 3 0 100 6 3 3 0 000-6z';
+const COPY_ICON =
+  'M8 8V5.5A1.5 1.5 0 019.5 4h9A1.5 1.5 0 0120 5.5v9a1.5 1.5 0 01-1.5 1.5H16M5.5 8h9A1.5 1.5 0 0116 9.5v9a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 014 18.5v-9A1.5 1.5 0 015.5 8z';
+const PAUSE_ICON = 'M8 5v14M16 5v14';
+const PLAY_ICON = 'm7 4 13 8-13 8V4z';
+const DELETE_ICON = 'M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3';
 
 function formatError(err: unknown): string | undefined {
   if (!err) return undefined;
@@ -22,6 +41,7 @@ function formatError(err: unknown): string | undefined {
 }
 
 function formatIntervalLabel(seconds: number): string {
+  if (seconds % 86_400 === 0) return `${seconds / 86_400}d`;
   if (seconds % 3600 === 0) return `${seconds / 3600}h`;
   if (seconds % 60 === 0) return `${seconds / 60}m`;
   return `${seconds}s`;
@@ -29,10 +49,15 @@ function formatIntervalLabel(seconds: number): string {
 
 export function AdminHeartbeats() {
   const { locale, t } = useI18n();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState('');
+  const [groupCollapsed, setGroupCollapsed] = useState(false);
+  const [introVisible, setIntroVisible] = useState(true);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const settingsQuery = useQuery({ queryKey: ['admin-settings'], queryFn: fetchAdminSettings });
   const monitorsQuery = useQuery({
@@ -52,13 +77,39 @@ export function AdminHeartbeats() {
     () => (monitorsQuery.data?.monitors ?? []).filter((monitor) => monitor.type === 'heartbeat'),
     [monitorsQuery.data?.monitors],
   );
+  const filteredHeartbeats = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase();
+    if (!query) return heartbeats;
+    return heartbeats.filter((monitor) =>
+      [monitor.name, String(monitor.id), monitor.group_name ?? '']
+        .join(' ')
+        .toLocaleLowerCase()
+        .includes(query),
+    );
+  }, [heartbeats, search]);
+
+  const refreshHeartbeats = async () => {
+    await queryClient.invalidateQueries({ queryKey: ['admin-monitors'] });
+  };
 
   const createMut = useMutation({
     mutationFn: createMonitor,
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['admin-monitors'] });
-      setCreating(false);
-    },
+    onSuccess: refreshHeartbeats,
+  });
+  const pauseMut = useMutation({
+    mutationFn: pauseMonitor,
+    onSuccess: refreshHeartbeats,
+    onError: (error) => setActionError(formatError(error) ?? t('heartbeats.action_failed')),
+  });
+  const resumeMut = useMutation({
+    mutationFn: resumeMonitor,
+    onSuccess: refreshHeartbeats,
+    onError: (error) => setActionError(formatError(error) ?? t('heartbeats.action_failed')),
+  });
+  const deleteMut = useMutation({
+    mutationFn: deleteMonitor,
+    onSuccess: refreshHeartbeats,
+    onError: (error) => setActionError(formatError(error) ?? t('heartbeats.action_failed')),
   });
 
   const copyPingUrl = async (monitor: AdminMonitor) => {
@@ -76,6 +127,8 @@ export function AdminHeartbeats() {
       setCopyFailed(true);
     }
   };
+
+  const actionPending = pauseMut.isPending || resumeMut.isPending || deleteMut.isPending;
 
   if (creating) {
     return (
@@ -97,7 +150,10 @@ export function AdminHeartbeats() {
           initialType="heartbeat"
           isLoading={createMut.isPending}
           error={createMut.error ? formatError(createMut.error) : undefined}
-          onCancel={() => setCreating(false)}
+          onCancel={() => {
+            createMut.reset();
+            setCreating(false);
+          }}
           onSubmit={(data) => createMut.mutate(data)}
         />
       </AdminShell>
@@ -106,13 +162,14 @@ export function AdminHeartbeats() {
 
   return (
     <AdminShell active="heartbeats" layout="sidebar">
-      <main className="mx-auto w-full max-w-[1040px] ui-admin-page px-5 pb-12">
-        {heartbeats.length > 0 || monitorsQuery.isLoading || monitorsQuery.isError ? (
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h1 className="ui-page-title">{t('heartbeats.title')}</h1>
-              <p className="mt-2 max-w-[46rem] ui-admin-description">{t('heartbeats.subtitle')}</p>
-            </div>
+      <main className="mx-auto w-full max-w-[1120px] ui-admin-page px-5 pb-12">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="ui-page-title">{t('heartbeats.title')}</h1>
+            <p className="mt-2 max-w-[46rem] ui-admin-description">{t('heartbeats.subtitle')}</p>
+          </div>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <AdminSearchField value={search} onChange={setSearch} label={t('heartbeats.search')} />
             <Button
               onClick={() => {
                 createMut.reset();
@@ -122,6 +179,48 @@ export function AdminHeartbeats() {
               {t('heartbeats.create')}
             </Button>
           </div>
+        </div>
+
+        {introVisible ? (
+          <section className="ui-panel mt-6 flex items-center gap-4 px-4 py-4 sm:px-5">
+            <div className="grid h-[76px] w-[116px] shrink-0 place-items-center overflow-hidden rounded-lg bg-surface-2 text-ink-3">
+              <svg className="h-9 w-20" viewBox="0 0 80 36" fill="none" aria-hidden>
+                <path
+                  d="M2 19h12l6-12 9 25 8-19 6 8h11l6-13 7 11h11"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-[14px] font-semibold text-ink">{t('heartbeats.intro_title')}</h2>
+              <p className="mt-1 text-[13px] leading-5 text-ink-2">
+                {t('heartbeats.intro_description')}
+              </p>
+              <span className="mt-2 inline-flex text-[11px] text-ink-3">
+                {t('heartbeats.intro_duration')}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIntroVisible(false)}
+              aria-label={t('common.close')}
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink"
+            >
+              <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                aria-hidden
+              >
+                <path strokeLinecap="round" d="m6 6 12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </section>
         ) : null}
 
         {settingsQuery.isError ? (
@@ -167,140 +266,200 @@ export function AdminHeartbeats() {
 
         {monitorsQuery.isLoading ? (
           <div className="ui-panel mt-5 overflow-hidden">
-            <div className="ui-heartbeat-grid ui-heartbeat-head">
-              <span>{t('common.name')}</span>
-              <span>{t('heartbeats.col_ping_url')}</span>
-              <span>{t('heartbeats.col_interval')}</span>
-              <span>{t('heartbeats.col_last_ping')}</span>
-              <span className="text-right">{t('common.state')}</span>
+            <div className="border-b border-line px-4 py-3 text-[13px] font-medium text-ink-2">
+              {t('heartbeats.group_title')}
             </div>
             <SkeletonRows
               className="divide-y divide-line-soft"
               rows={3}
-              rowClassName="ui-heartbeat-grid ui-heartbeat-row"
-              cells={['h-5 w-40', 'w-56', 'w-10', 'w-24', 'ml-auto w-16']}
+              rowClassName="flex items-center gap-4 px-4 py-4"
+              cells={['h-5 w-40', 'w-24', 'ml-auto w-12']}
             />
           </div>
         ) : heartbeats.length === 0 ? (
           !monitorsQuery.isError && (
-            <section className="mx-auto flex max-w-[24rem] items-start gap-5 py-16 md:pt-[264px]">
-              <svg
-                className="mt-1 h-10 w-10 shrink-0 text-ink-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.5}
-                aria-hidden
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M2 12h4l3-8 6 16 3-8h4" />
-              </svg>
-              <div className="min-w-0">
-                <h1 className="ui-admin-section-title">{t('heartbeats.empty_title')}</h1>
-                <p className="mt-2 text-[13px] leading-[22px] text-ink-2">
-                  {t('heartbeats.subtitle')}
-                </p>
-                <div className="mt-6">
-                  <Button
-                    onClick={() => {
-                      createMut.reset();
-                      setCreating(true);
-                    }}
-                  >
-                    {t('heartbeats.create')}
-                  </Button>
-                </div>
-              </div>
-            </section>
+            <EmptyState
+              icon="pulse"
+              className="mt-8"
+              title={t('heartbeats.empty_title')}
+              description={t('heartbeats.empty_help')}
+              action={
+                <Button
+                  onClick={() => {
+                    createMut.reset();
+                    setCreating(true);
+                  }}
+                >
+                  {t('heartbeats.create')}
+                </Button>
+              }
+            />
           )
+        ) : filteredHeartbeats.length === 0 ? (
+          <EmptyState
+            icon="pulse"
+            className="mt-8"
+            title={t('heartbeats.no_results')}
+            description={t('heartbeats.no_results_help')}
+          />
         ) : (
-          <div className="ui-panel mt-5 overflow-hidden">
-            <div className="ui-heartbeat-grid ui-heartbeat-head">
-              <span>{t('common.name')}</span>
-              <span>{t('heartbeats.col_ping_url')}</span>
-              <span>{t('heartbeats.col_interval')}</span>
-              <span>{t('heartbeats.col_last_ping')}</span>
-              <span className="text-right">{t('common.state')}</span>
+          <section className="ui-panel mt-6 overflow-hidden">
+            <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+              <button
+                type="button"
+                onClick={() => setGroupCollapsed((previous) => !previous)}
+                aria-expanded={!groupCollapsed}
+                className="flex min-w-0 items-center gap-2 text-left"
+              >
+                <svg
+                  className={cn(
+                    'h-4 w-4 shrink-0 text-ink-3 transition-transform',
+                    groupCollapsed && '-rotate-90',
+                  )}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  aria-hidden
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="m6 9 6 6 6-6" />
+                </svg>
+                <span className="text-[13px] font-semibold text-ink">
+                  {t('heartbeats.group_title')}
+                </span>
+                <span className="text-[12px] text-ink-3">{filteredHeartbeats.length}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  createMut.reset();
+                  setCreating(true);
+                }}
+                className="ui-icon-btn"
+                aria-label={t('heartbeats.create')}
+                title={t('heartbeats.create')}
+              >
+                <svg
+                  className="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  aria-hidden
+                >
+                  <path strokeLinecap="round" d="M12 5v14M5 12h14" />
+                </svg>
+              </button>
             </div>
-            <div className="divide-y divide-line-soft">
-              {heartbeats.map((monitor) => {
-                const pingUrl = heartbeatPingUrl(monitor.heartbeat_token);
-                return (
-                  <div key={monitor.id} className="ui-heartbeat-grid ui-heartbeat-row">
-                    <div className="min-w-0">
-                      <Link
-                        to={adminMonitorDetailPath(monitor.id)}
-                        className="ui-incident-name block truncate hover:underline"
-                      >
-                        {monitor.name}
-                      </Link>
-                      <div className="ui-incident-meta">#{monitor.id}</div>
-                    </div>
-                    <div className="flex min-w-0 items-center gap-2">
-                      <code className="truncate font-mono text-[12px] text-ink-2" title={pingUrl}>
-                        {pingUrl}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => void copyPingUrl(monitor)}
-                        className="ui-icon-btn"
-                        aria-label={t('heartbeats.copy_ping_url')}
-                        title={t('heartbeats.copy_ping_url')}
-                      >
-                        {copiedId === monitor.id ? (
+
+            {!groupCollapsed ? (
+              <div className="divide-y divide-line-soft">
+                {filteredHeartbeats.map((monitor) => {
+                  const lastActivityAt = monitor.last_heartbeat_at ?? monitor.created_at;
+                  const stateText =
+                    monitor.status === 'unknown' && monitor.last_heartbeat_at === null
+                      ? t('heartbeats.pending')
+                      : statusLabel(monitor.status, t);
+                  const lastActivity = formatRelativeTime(lastActivityAt, locale);
+                  const menuLabel = t('heartbeats.row_menu');
+
+                  return (
+                    <div
+                      key={monitor.id}
+                      className="flex min-w-0 items-center gap-3 px-4 py-3.5 transition-colors hover:bg-surface-2/50 sm:gap-4"
+                    >
+                      <MonitorStatusIcon status={monitor.status} />
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          to={adminMonitorDetailPath(monitor.id)}
+                          className="block truncate text-[14px] font-semibold text-ink hover:underline"
+                        >
+                          {monitor.name}
+                        </Link>
+                        <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 text-[12px] text-ink-2">
+                          <span>{stateText}</span>
+                          <span className="text-ink-3">·</span>
+                          <span>{lastActivity}</span>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-3">
+                        <span className="inline-flex items-center gap-1.5 text-[12px] tabular-nums text-ink-2">
                           <svg
-                            className="h-4 w-4"
+                            className="h-3.5 w-3.5 text-ink-3"
                             viewBox="0 0 24 24"
                             fill="none"
                             stroke="currentColor"
-                            strokeWidth={1.8}
+                            strokeWidth="1.6"
                             aria-hidden
                           >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M4 12.5l5 5L20 6.5"
-                            />
+                            <circle cx="12" cy="12" r="8.5" />
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M12 7v5l3 2" />
                           </svg>
-                        ) : (
-                          <svg
-                            className="h-4 w-4"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth={1.6}
-                            aria-hidden
-                          >
-                            <path
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M9 9V5.4A1.4 1.4 0 0 1 10.4 4h8.2A1.4 1.4 0 0 1 20 5.4v8.2a1.4 1.4 0 0 1-1.4 1.4H15M5.4 9h8.2A1.4 1.4 0 0 1 15 10.4v8.2a1.4 1.4 0 0 1-1.4 1.4H5.4A1.4 1.4 0 0 1 4 18.6v-8.2A1.4 1.4 0 0 1 5.4 9z"
-                            />
-                          </svg>
-                        )}
-                      </button>
+                          {formatIntervalLabel(monitor.interval_sec)}
+                        </span>
+                        <RowMenu label={menuLabel}>
+                          {(close) => (
+                            <>
+                              <MenuItem
+                                icon={CONFIGURE_ICON}
+                                onClick={() => {
+                                  close();
+                                  navigate(adminMonitorDetailPath(monitor.id));
+                                }}
+                              >
+                                {t('heartbeats.configure')}
+                              </MenuItem>
+                              <MenuItem
+                                icon={COPY_ICON}
+                                onClick={() => {
+                                  close();
+                                  void copyPingUrl(monitor);
+                                }}
+                              >
+                                {copiedId === monitor.id
+                                  ? t('common.copied')
+                                  : t('heartbeats.copy_ping_url')}
+                              </MenuItem>
+                              <MenuSeparator />
+                              <MenuItem
+                                icon={monitor.status === 'paused' ? PLAY_ICON : PAUSE_ICON}
+                                disabled={actionPending}
+                                onClick={() => {
+                                  close();
+                                  setActionError(null);
+                                  if (monitor.status === 'paused') resumeMut.mutate(monitor.id);
+                                  else pauseMut.mutate(monitor.id);
+                                }}
+                              >
+                                {monitor.status === 'paused'
+                                  ? t('common.resume')
+                                  : t('common.pause')}
+                              </MenuItem>
+                              <MenuSeparator />
+                              <MenuItem
+                                icon={DELETE_ICON}
+                                tone="danger"
+                                disabled={actionPending}
+                                onClick={() => {
+                                  close();
+                                  if (window.confirm(t('heartbeats.remove_confirm'))) {
+                                    setActionError(null);
+                                    deleteMut.mutate(monitor.id);
+                                  }
+                                }}
+                              >
+                                {t('common.delete')}
+                              </MenuItem>
+                            </>
+                          )}
+                        </RowMenu>
+                      </div>
                     </div>
-                    <div className="text-[13px] text-ink-2">
-                      {formatIntervalLabel(monitor.interval_sec)}
-                    </div>
-                    <div className="text-[13px] text-ink-2">
-                      {monitor.last_heartbeat_at === null
-                        ? t('heartbeats.never')
-                        : formatRelativeTime(monitor.last_heartbeat_at, locale)}
-                    </div>
-                    <div className="flex justify-end">
-                      <span
-                        className={cn('ui-heartbeat-state', `ui-monitor-state-${monitor.status}`)}
-                      >
-                        {monitor.status !== 'paused' && monitor.last_heartbeat_at === null
-                          ? t('heartbeats.pending')
-                          : statusLabel(monitor.status, t)}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </section>
         )}
 
         {heartbeats.length > 0 ? (
@@ -313,6 +472,14 @@ export function AdminHeartbeats() {
             tone="danger"
             title={t('common.copy_failed')}
             onClose={() => setCopyFailed(false)}
+            closeLabel={t('common.close')}
+          />
+        ) : null}
+        {actionError ? (
+          <Toast
+            tone="danger"
+            title={actionError}
+            onClose={() => setActionError(null)}
             closeLabel={t('common.close')}
           />
         ) : null}

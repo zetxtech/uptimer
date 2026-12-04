@@ -1229,8 +1229,8 @@ const worker = {
     const { runScheduledTick } = await import('./scheduler/scheduled');
     await runScheduledTick(env, ctx);
 
-    // Overseas probe shards are additive: they only own probe_mode = 'multi_region' monitors,
-    // so enabling this cannot change the in-Worker cron behaviour above.
+    // Regional Durable Object probes only own probe_mode = 'multi_region' monitors,
+    // leaving the in-Worker cron path above responsible for worker-mode monitors.
     const { isProbeShardDispatchEnabled, runProbeShardDispatch } =
       await import('./probes/shard-dispatch');
     if (isProbeShardDispatchEnabled(env)) {

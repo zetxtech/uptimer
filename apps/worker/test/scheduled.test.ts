@@ -182,6 +182,17 @@ function createEnv(options: CreateEnvOptions = {}): Env {
         return { meta: { changes: 1 } };
       },
     },
+    {
+      match: 'update heartbeat_escalations',
+      run: (args, normalizedSql) => {
+        onRun?.(normalizedSql, args);
+        return { meta: { changes: 0 } };
+      },
+    },
+    {
+      match: 'from heartbeat_escalations',
+      all: () => [],
+    },
   ];
 
   return {

@@ -88,6 +88,13 @@ export const monitors = sqliteTable(
     updatedAt: integer('updated_at')
       .notNull()
       .default(sql`(CAST(strftime('%s','now') AS INTEGER))`),
+    // Heartbeat schedules can follow the monitored server's local timezone across DST changes.
+    serverTimezone: text('server_timezone'),
+    heartbeatDeadlineAt: integer('heartbeat_deadline_at'),
+    heartbeatEscalationDelaySec: integer('heartbeat_escalation_delay_sec').default(180),
+    heartbeatCriticalAlert: integer('heartbeat_critical_alert', { mode: 'boolean' })
+      .notNull()
+      .default(false),
   },
   (t) => ({
     groupSortIdx: index('idx_monitors_group_sort').on(

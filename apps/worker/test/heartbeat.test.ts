@@ -14,8 +14,15 @@ vi.mock('../src/snapshots', () => ({
 
 import { runHttpCheck } from '../src/monitor/http';
 import { runTcpCheck } from '../src/monitor/tcp';
-import { heartbeatGraceSeconds } from '../src/monitor/heartbeat';
+import { heartbeatDeadlineAt, heartbeatGraceSeconds } from '../src/monitor/heartbeat';
 import { runExclusivePersistedMonitorBatch } from '../src/scheduler/scheduled';
+import {
+  processHeartbeatEscalations,
+  queueMonitorNotification,
+  type NotifyContext,
+  type WebhookChannelWithMeta,
+} from '../src/scheduler/notifications';
+import type { CompletedNotificationMonitor } from '../src/scheduler/notifications';
 import type { Env } from '../src/env';
 import { handleError, handleNotFound } from '../src/middleware/errors';
 import { adminRoutes } from '../src/routes/admin';
@@ -37,6 +44,7 @@ function createApp() {
   const waitUntil = (promise: Promise<unknown>) => {
     pending.push(promise);
   };
+  const ctx = { waitUntil } as unknown as ExecutionContext;
   const flushSideEffects = async () => {
     for (let count = 0; count < 10 && pending.length; count++) {
       await Promise.allSettled(pending.splice(0));
@@ -56,18 +64,24 @@ function createApp() {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       }),
       env,
-      { waitUntil } as unknown as ExecutionContext,
+      ctx,
     );
 
   const publicRequest = (path: string, method = 'GET') =>
-    app.fetch(new Request(`https://status.example.com${path}`, { method }), env, {
-      waitUntil,
-    } as unknown as ExecutionContext);
+    app.fetch(new Request(`https://status.example.com${path}`, { method }), env, ctx);
 
-  return { database, adminRequest, publicRequest, flushSideEffects };
+  return { database, env, ctx, adminRequest, publicRequest, flushSideEffects };
 }
 
-type HeartbeatPayload = { monitor: { id: number; type: string; heartbeat_token: string | null } };
+type HeartbeatPayload = {
+  monitor: {
+    id: number;
+    type: string;
+    heartbeat_token: string | null;
+    heartbeat_escalation_delay_sec: number | null;
+    heartbeat_critical_alert: boolean;
+  };
+};
 
 function readState(database: InstanceType<typeof DatabaseSync>, monitorId: number) {
   return database
@@ -98,6 +112,289 @@ describe('heartbeat monitors', () => {
     const body = (await created.json()) as HeartbeatPayload;
     expect(body.monitor.type).toBe('heartbeat');
     expect(body.monitor.heartbeat_token).toMatch(/^[a-f0-9]{32}$/);
+    expect(body.monitor).toMatchObject({
+      failures_to_down_from_up: null,
+      successes_to_up_from_down: null,
+      confirmation_period_sec: null,
+      recovery_period_sec: null,
+      heartbeat_escalation_delay_sec: 180,
+      heartbeat_critical_alert: false,
+    });
+  });
+
+  it('stores the escalation delay and critical-alert preference per heartbeat', async () => {
+    const { adminRequest } = createApp();
+    const created = await adminRequest('/api/v1/admin/monitors', 'POST', {
+      name: 'Critical worker',
+      type: 'heartbeat',
+      heartbeat_escalation_delay_sec: 300,
+      heartbeat_critical_alert: true,
+    });
+    expect(created.status).toBe(201);
+    const { monitor } = (await created.json()) as HeartbeatPayload;
+    expect(monitor).toMatchObject({
+      heartbeat_escalation_delay_sec: 300,
+      heartbeat_critical_alert: true,
+    });
+
+    const updated = await adminRequest('/api/v1/admin/monitors/' + monitor.id, 'PATCH', {
+      heartbeat_escalation_delay_sec: null,
+      heartbeat_critical_alert: false,
+    });
+    expect(updated.status).toBe(200);
+    expect((await updated.json()).monitor).toMatchObject({
+      heartbeat_escalation_delay_sec: null,
+      heartbeat_critical_alert: false,
+    });
+  });
+
+  it('rejects heartbeat escalation settings on non-heartbeat monitors', async () => {
+    const { adminRequest } = createApp();
+    const created = await adminRequest('/api/v1/admin/monitors', 'POST', {
+      name: 'HTTP check',
+      type: 'http',
+      target: 'https://example.com',
+      heartbeat_escalation_delay_sec: 180,
+    });
+    expect(created.status).toBe(400);
+  });
+
+  it('notifies the primary heartbeat channel first and escalates to the remaining channels', async () => {
+    const { database, env, ctx, adminRequest, flushSideEffects } = createApp();
+    const created = await adminRequest('/api/v1/admin/monitors', 'POST', {
+      name: 'Escalating worker',
+      type: 'heartbeat',
+      heartbeat_escalation_delay_sec: 180,
+      heartbeat_critical_alert: true,
+      notification_channel_ids: [1],
+    });
+    expect(created.status).toBe(201);
+    const { monitor } = (await created.json()) as HeartbeatPayload;
+    const now = Math.floor(Date.now() / 1000);
+    const barkConfig = {
+      preset: 'bark',
+      server_url: 'https://api.day.app',
+      device_key_secret_ref: 'BARK_KEY',
+    };
+    const insertChannel = database.prepare(
+      "INSERT INTO notification_channels (name, type, config_json, is_active) VALUES (?, 'webhook', ?, 1)",
+    );
+    const primaryId = Number(
+      insertChannel.run('Primary', JSON.stringify(barkConfig)).lastInsertRowid,
+    );
+    const secondaryId = Number(
+      insertChannel.run('Secondary', JSON.stringify(barkConfig)).lastInsertRowid,
+    );
+    database
+      .prepare(
+        "INSERT INTO outages (monitor_id, started_at, initial_error) VALUES (?, ?, 'No heartbeat')",
+      )
+      .run(monitor.id, now - 60);
+
+    const notify = {
+      ctx,
+      envRecord: { BARK_KEY: 'test-device-key' },
+      channels: [
+        { id: primaryId, name: 'Primary', config: barkConfig, created_at: now },
+        { id: secondaryId, name: 'Secondary', config: barkConfig, created_at: now },
+      ] as WebhookChannelWithMeta[],
+      groupsByMonitor: new Map(),
+    } as NotifyContext;
+    const completed = {
+      row: {
+        id: monitor.id,
+        name: 'Escalating worker',
+        type: 'heartbeat',
+        target: '',
+        display_url: null,
+        notification_channel_ids_json: JSON.stringify([primaryId]),
+        heartbeat_escalation_delay_sec: 180,
+        heartbeat_critical_alert: true,
+      },
+      checkedAt: now,
+      prevStatus: 'up',
+      outcome: {
+        status: 'down',
+        latencyMs: null,
+        httpStatus: null,
+        error: 'Heartbeat overdue',
+        attempts: 1,
+      },
+      next: { status: 'down', changed: true },
+      maintenanceSuppressed: false,
+    } as unknown as CompletedNotificationMonitor;
+    const originalFetch = globalThis.fetch;
+    const fetchMock = vi.fn(async () => new Response('ok', { status: 200 }));
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      queueMonitorNotification(env, notify, completed);
+      await flushSideEffects();
+
+      const scheduled = database
+        .prepare(
+          'SELECT incident_id, due_at, primary_channel_ids_json, critical_alert FROM heartbeat_escalations WHERE monitor_id = ?',
+        )
+        .get(monitor.id) as {
+        incident_id: number;
+        due_at: number;
+        primary_channel_ids_json: string | null;
+        critical_alert: number;
+      };
+      expect(scheduled).toMatchObject({
+        due_at: now + 180,
+        primary_channel_ids_json: JSON.stringify([primaryId]),
+        critical_alert: 1,
+      });
+      expect(
+        database
+          .prepare('SELECT channel_id FROM notification_deliveries WHERE event_key = ?')
+          .get(`monitor:${monitor.id}:down:${now}`),
+      ).toMatchObject({ channel_id: primaryId });
+
+      fetchMock.mockClear();
+      await processHeartbeatEscalations(env, notify, now + 180);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(String(url)).toContain('level=critical');
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        device_key: 'test-device-key',
+        title: 'CRITICAL · Uptimer',
+      });
+      expect(
+        database
+          .prepare('SELECT channel_id FROM notification_deliveries WHERE event_key = ?')
+          .get(`heartbeat-escalation:${scheduled.incident_id}:${scheduled.due_at}`),
+      ).toMatchObject({ channel_id: secondaryId });
+      expect(
+        database
+          .prepare('SELECT status FROM heartbeat_escalations WHERE incident_id = ?')
+          .get(scheduled.incident_id),
+      ).toMatchObject({ status: 'escalated' });
+    } finally {
+      globalThis.fetch = originalFetch;
+      database.close();
+    }
+  });
+
+  it('rejects failure and recovery thresholds for heartbeat monitors and clears legacy values', async () => {
+    const { database, adminRequest } = createApp();
+    const invalid = await adminRequest('/api/v1/admin/monitors', 'POST', {
+      name: 'Invalid heartbeat',
+      type: 'heartbeat',
+      confirmation_period_sec: 60,
+      recovery_period_sec: 60,
+      failures_to_down_from_up: 2,
+      successes_to_up_from_down: 2,
+    });
+    expect(invalid.status).toBe(400);
+
+    const created = await adminRequest('/api/v1/admin/monitors', 'POST', {
+      name: 'Legacy heartbeat',
+      type: 'heartbeat',
+      interval_sec: 300,
+    });
+    const { monitor } = (await created.json()) as HeartbeatPayload;
+    database
+      .prepare(
+        'UPDATE monitors SET failures_to_down_from_up = 3, successes_to_up_from_down = 4, confirmation_period_sec = 120, recovery_period_sec = 180 WHERE id = ?',
+      )
+      .run(monitor.id);
+
+    const rejected = await adminRequest('/api/v1/admin/monitors/' + monitor.id, 'PATCH', {
+      confirmation_period_sec: 60,
+    });
+    expect(rejected.status).toBe(400);
+
+    const updated = await adminRequest('/api/v1/admin/monitors/' + monitor.id, 'PATCH', {
+      name: 'Legacy heartbeat updated',
+    });
+    expect(updated.status).toBe(200);
+    expect((await updated.json()).monitor).toMatchObject({
+      failures_to_down_from_up: null,
+      successes_to_up_from_down: null,
+      confirmation_period_sec: null,
+      recovery_period_sec: null,
+    });
+    expect(
+      database
+        .prepare(
+          'SELECT failures_to_down_from_up, successes_to_up_from_down, confirmation_period_sec, recovery_period_sec FROM monitors WHERE id = ?',
+        )
+        .get(monitor.id),
+    ).toMatchObject({
+      failures_to_down_from_up: null,
+      successes_to_up_from_down: null,
+      confirmation_period_sec: null,
+      recovery_period_sec: null,
+    });
+  });
+
+  it('stores a server timezone per heartbeat and recalculates its local daily deadline', async () => {
+    const { database, adminRequest, publicRequest } = createApp();
+    const created = await adminRequest('/api/v1/admin/monitors', 'POST', {
+      name: 'Berlin nightly job',
+      type: 'heartbeat',
+      interval_sec: 86_400,
+      heartbeat_grace_sec: 0,
+      server_timezone: 'Europe/Berlin',
+    });
+    expect(created.status).toBe(201);
+    const { monitor } = (await created.json()) as {
+      monitor: { id: number; heartbeat_token: string; server_timezone: string | null };
+    };
+    expect(monitor.server_timezone).toBe('Europe/Berlin');
+
+    const lastHeartbeatAt = Date.UTC(2026, 2, 28, 8) / 1000;
+    database
+      .prepare(
+        "UPDATE monitor_state SET status = 'up', last_checked_at = ?, last_changed_at = ? WHERE monitor_id = ?",
+      )
+      .run(lastHeartbeatAt, lastHeartbeatAt, monitor.id);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(lastHeartbeatAt * 1000);
+    try {
+      const ping = await publicRequest('/api/v1/heartbeat/' + monitor.heartbeat_token, 'POST');
+      expect(ping.status).toBe(202);
+    } finally {
+      nowSpy.mockRestore();
+    }
+
+    expect(
+      database.prepare('SELECT heartbeat_deadline_at FROM monitors WHERE id = ?').get(monitor.id),
+    ).toMatchObject({ heartbeat_deadline_at: Date.UTC(2026, 2, 29, 7) / 1000 });
+
+    const cleared = await adminRequest('/api/v1/admin/monitors/' + monitor.id, 'PATCH', {
+      server_timezone: null,
+    });
+    expect(cleared.status).toBe(200);
+    expect(
+      database.prepare('SELECT heartbeat_deadline_at FROM monitors WHERE id = ?').get(monitor.id),
+    ).toMatchObject({ heartbeat_deadline_at: lastHeartbeatAt + 86_400 });
+
+    const restored = await adminRequest('/api/v1/admin/monitors/' + monitor.id, 'PATCH', {
+      server_timezone: 'Europe/Berlin',
+    });
+    expect(restored.status).toBe(200);
+    expect((await restored.json()).monitor.server_timezone).toBe('Europe/Berlin');
+    expect(
+      database.prepare('SELECT heartbeat_deadline_at FROM monitors WHERE id = ?').get(monitor.id),
+    ).toMatchObject({ heartbeat_deadline_at: Date.UTC(2026, 2, 29, 7) / 1000 });
+  });
+  it('rejects invalid and non-heartbeat server timezones', async () => {
+    const { adminRequest } = createApp();
+    const invalid = await adminRequest('/api/v1/admin/monitors', 'POST', {
+      name: 'Invalid zone',
+      type: 'heartbeat',
+      server_timezone: 'Mars/Olympus',
+    });
+    expect(invalid.status).toBe(400);
+
+    const unsupported = await adminRequest('/api/v1/admin/monitors', 'POST', {
+      name: 'HTTP check',
+      type: 'http',
+      target: 'https://example.com',
+      server_timezone: 'Europe/Berlin',
+    });
+    expect(unsupported.status).toBe(400);
   });
 
   it('rejects http-only fields on a heartbeat monitor', async () => {
@@ -369,5 +666,29 @@ describe('heartbeat monitors', () => {
     expect(heartbeatGraceSeconds(300, 0)).toBe(300);
     expect(heartbeatGraceSeconds(300, 120)).toBe(420);
     expect(heartbeatGraceSeconds(300, null)).toBe(600);
+  });
+
+  it('adjusts daily deadlines for daylight-saving transitions in the server timezone', () => {
+    const springLastPing = Date.UTC(2026, 2, 28, 8) / 1000;
+    const fallLastPing = Date.UTC(2026, 9, 24, 7) / 1000;
+
+    expect(heartbeatDeadlineAt(springLastPing, 86_400, 0, 'Europe/Berlin')).toBe(
+      Date.UTC(2026, 2, 29, 7) / 1000,
+    );
+    expect(heartbeatDeadlineAt(fallLastPing, 86_400, 0, 'Europe/Berlin')).toBe(
+      Date.UTC(2026, 9, 25, 8) / 1000,
+    );
+    expect(heartbeatDeadlineAt(springLastPing, 3_600, 0, 'Europe/Berlin')).toBe(
+      springLastPing + 3_600,
+    );
+
+    const springTwoDaysBefore = Date.UTC(2026, 2, 27, 8) / 1000;
+    const fallTwoDaysBefore = Date.UTC(2026, 9, 23, 7) / 1000;
+    expect(heartbeatDeadlineAt(springTwoDaysBefore, 86_400, null, 'Europe/Berlin')).toBe(
+      Date.UTC(2026, 2, 29, 7) / 1000,
+    );
+    expect(heartbeatDeadlineAt(fallTwoDaysBefore, 86_400, null, 'Europe/Berlin')).toBe(
+      Date.UTC(2026, 9, 25, 8) / 1000,
+    );
   });
 });

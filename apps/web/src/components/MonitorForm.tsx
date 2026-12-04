@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import type {
   AdminMonitor,
@@ -17,7 +17,7 @@ import {
   fetchAdminSettings,
   fetchNotificationChannels,
 } from '../api/client';
-import { ADMIN_PROBES_PATH } from '../app/adminPaths';
+import { ADMIN_PATH, ADMIN_PROBES_PATH } from '../app/adminPaths';
 import { useI18n } from '../app/I18nContext';
 import { Button, FIELD_HELP_CLASS, INPUT_CLASS, SELECT_CLASS, TEXTAREA_CLASS, cn } from './ui';
 import type { MessageKey } from '../i18n/messages';
@@ -625,24 +625,54 @@ export function MonitorForm(props: CreateProps | EditProps) {
   const [heartbeatUnit, setHeartbeatUnit] = useState<HeartbeatUnit>(() =>
     heartbeatUnitFor(initialIntervalSec),
   );
-  const [heartbeatGraceInput, setHeartbeatGraceInput] = useState(
-    monitor?.heartbeat_grace_sec === null || monitor?.heartbeat_grace_sec === undefined
-      ? ''
-      : String(monitor.heartbeat_grace_sec),
+  const [heartbeatGraceInput, setHeartbeatGraceInput] = useState(() =>
+    monitor
+      ? monitor.heartbeat_grace_sec === null
+        ? ''
+        : String(monitor.heartbeat_grace_sec)
+      : props.initialType === 'heartbeat'
+        ? '300'
+        : '',
   );
   const [heartbeatGraceUnit, setHeartbeatGraceUnit] = useState<HeartbeatUnit>(() =>
     heartbeatUnitFor(monitor?.heartbeat_grace_sec ?? 300),
   );
+  const [heartbeatEscalationDelayInput, setHeartbeatEscalationDelayInput] = useState(() =>
+    monitor
+      ? monitor.heartbeat_escalation_delay_sec === null
+        ? ''
+        : String(monitor.heartbeat_escalation_delay_sec)
+      : '180',
+  );
+  const [heartbeatCriticalAlert, setHeartbeatCriticalAlert] = useState(
+    monitor?.heartbeat_critical_alert ?? false,
+  );
   const [timeoutInput, setTimeoutInput] = useState(String(monitor?.timeout_ms ?? 10000));
   const [failuresToDownInput, setFailuresToDownInput] = useState(() =>
-    String(monitor?.confirmation_period_sec ??
-      (Math.max(1, monitor?.failures_to_down_from_up ??
-        props.stateThresholdDefaults?.failuresToDownFromUp ?? 2) - 1) * initialIntervalSec),
+    String(
+      monitor?.confirmation_period_sec ??
+        (Math.max(
+          1,
+          monitor?.failures_to_down_from_up ??
+            props.stateThresholdDefaults?.failuresToDownFromUp ??
+            2,
+        ) -
+          1) *
+          initialIntervalSec,
+    ),
   );
   const [successesToUpInput, setSuccessesToUpInput] = useState(() =>
-    String(monitor?.recovery_period_sec ??
-      (Math.max(1, monitor?.successes_to_up_from_down ??
-        props.stateThresholdDefaults?.successesToUpFromDown ?? 2) - 1) * initialIntervalSec),
+    String(
+      monitor?.recovery_period_sec ??
+        (Math.max(
+          1,
+          monitor?.successes_to_up_from_down ??
+            props.stateThresholdDefaults?.successesToUpFromDown ??
+            2,
+        ) -
+          1) *
+          initialIntervalSec,
+    ),
   );
   const [httpMethod, setHttpMethod] = useState<HttpMethod>(
     toHttpMethod(monitor?.http_method ?? 'GET'),
@@ -654,7 +684,14 @@ export function MonitorForm(props: CreateProps | EditProps) {
   const selectKind = (next: CheckKind) => {
     if (monitor) return;
     setKind(next);
-    setType(next === 'heartbeat' ? 'heartbeat' : next === 'host_ping' ? 'tcp' : 'http');
+    const nextType = next === 'heartbeat' ? 'heartbeat' : next === 'host_ping' ? 'tcp' : 'http';
+    setType(nextType);
+    if (nextType === 'heartbeat') {
+      if (heartbeatGraceInput.trim().length === 0) setHeartbeatGraceInput('300');
+      if (heartbeatEscalationDelayInput.trim().length === 0) {
+        setHeartbeatEscalationDelayInput('180');
+      }
+    }
   };
 
   /** Breadcrumb label for a monitor being edited, falling back to its target. */
@@ -672,9 +709,12 @@ export function MonitorForm(props: CreateProps | EditProps) {
         (monitor.group_name ?? '').length > 0 ||
         monitor.group_sort_order !== 0 ||
         monitor.sort_order !== 0 ||
+        monitor.server_timezone !== null ||
+        (monitor.metadata?.length ?? 0) > 0 ||
         monitor.maintenance_window !== null ||
-        monitor.failures_to_down_from_up !== null ||
-        monitor.successes_to_up_from_down !== null ||
+        (monitor.type !== 'heartbeat' &&
+          (monitor.failures_to_down_from_up !== null ||
+            monitor.successes_to_up_from_down !== null)) ||
         monitor.ssl_expiry_enabled ||
         monitor.domain_expiry_enabled ||
         monitor.keep_cookies ||
@@ -689,7 +729,6 @@ export function MonitorForm(props: CreateProps | EditProps) {
             (monitor.response_keyword ?? '').length > 0 ||
             (monitor.response_forbidden_keyword ?? '').length > 0))),
   );
-  const [showMetadata, setShowMetadata] = useState(() => (monitor?.metadata?.length ?? 0) > 0);
 
   const [headerRows, setHeaderRows] = useState<KeyValueRow[]>(() => initialHeaderRows(monitor));
   const [authUsername, setAuthUsername] = useState(() => initialBasicAuth(monitor)?.username ?? '');
@@ -703,6 +742,7 @@ export function MonitorForm(props: CreateProps | EditProps) {
   const [selectedChannelIds, setSelectedChannelIds] = useState<number[]>(
     () => monitor?.notification_channel_ids ?? [],
   );
+  const [primaryDefaultsInitialized, setPrimaryDefaultsInitialized] = useState(!!monitor);
 
   const [maintenanceStart, setMaintenanceStart] = useState(() =>
     monitor?.maintenance_window ? minutesToTimeInput(monitor.maintenance_window.start_minute) : '',
@@ -716,10 +756,14 @@ export function MonitorForm(props: CreateProps | EditProps) {
   const [maintenanceTimezone, setMaintenanceTimezone] = useState(
     () => monitor?.maintenance_window?.timezone ?? '',
   );
+  const [serverTimezone, setServerTimezone] = useState(() => monitor?.server_timezone ?? '');
 
-  const [metadataRows, setMetadataRows] = useState<KeyValueRow[]>(() =>
-    (monitor?.metadata ?? []).map((entry) => createKeyValueRow(entry.key, entry.value)),
-  );
+  const [metadataRows, setMetadataRows] = useState<KeyValueRow[]>(() => {
+    const rows = (monitor?.metadata ?? []).map((entry) =>
+      createKeyValueRow(entry.key, entry.value),
+    );
+    return rows.length > 0 ? rows : [createKeyValueRow()];
+  });
   const [sslExpiryEnabled, setSslExpiryEnabled] = useState(monitor?.ssl_expiry_enabled ?? false);
   const [domainExpiryEnabled, setDomainExpiryEnabled] = useState(
     monitor?.domain_expiry_enabled ?? false,
@@ -776,12 +820,30 @@ export function MonitorForm(props: CreateProps | EditProps) {
 
   const siteTimezone = settingsQuery.data?.settings.site_timezone ?? 'UTC';
   const channels = channelsQuery.data?.notification_channels ?? [];
+  const activeChannels = channels.filter((channel) => channel.is_active);
+
+  useEffect(() => {
+    if (primaryDefaultsInitialized || monitor || type !== 'heartbeat' || channelsQuery.isLoading) {
+      return;
+    }
+    if (activeChannels.length > 0) {
+      const preferred =
+        activeChannels.find(
+          (channel) =>
+            channel.config_json.preset === 'resend' || channel.config_json.preset === 'smtp',
+        ) ?? activeChannels[0]!;
+      setSelectedChannelIds([preferred.id]);
+      setEscalationMode('selected');
+    }
+    setPrimaryDefaultsInitialized(true);
+  }, [activeChannels, channelsQuery.isLoading, monitor, primaryDefaultsInitialized, type]);
   const timezones = useMemo(() => {
     const zones = listTimezones();
-    return maintenanceTimezone.length > 0 && !zones.includes(maintenanceTimezone)
-      ? [maintenanceTimezone, ...zones]
-      : zones;
-  }, [maintenanceTimezone]);
+    const selected = [maintenanceTimezone, serverTimezone].filter(
+      (zone) => zone.length > 0 && !zones.includes(zone),
+    );
+    return [...new Set([...selected, ...zones])];
+  }, [maintenanceTimezone, serverTimezone]);
   // Intl formatting for ~400 zones is too costly to redo on every form re-render.
   const timezoneOptions = useMemo(
     () => timezones.map((zone) => ({ value: zone, label: `(${formatGmtOffset(zone)}) ${zone}` })),
@@ -878,6 +940,13 @@ export function MonitorForm(props: CreateProps | EditProps) {
   const heartbeatGraceValid =
     heartbeatGraceSec === null ||
     (Number.isInteger(heartbeatGraceSec) && heartbeatGraceSec >= 0 && heartbeatGraceSec <= 86_400);
+  const heartbeatEscalationDelaySec =
+    heartbeatEscalationDelayInput.trim() === '' ? null : Number(heartbeatEscalationDelayInput);
+  const heartbeatEscalationDelayValid =
+    heartbeatEscalationDelaySec === null ||
+    (Number.isInteger(heartbeatEscalationDelaySec) &&
+      heartbeatEscalationDelaySec >= 60 &&
+      heartbeatEscalationDelaySec <= 86_400);
   const timeoutValid =
     timeoutInput.trim().length > 0 && Number.isInteger(timeoutMs) && timeoutMs >= 1000;
   const failuresToDownParse = useMemo(
@@ -925,7 +994,12 @@ export function MonitorForm(props: CreateProps | EditProps) {
     [maintenanceStart, maintenanceEnd, maintenanceDays, maintenanceTimezone, t],
   );
   const metadataParse = useMemo(() => parseMetadataRows(metadataRows, t), [metadataRows, t]);
-  const escalationValid = escalationMode === 'all' || selectedChannelIds.length > 0;
+  const escalationValid =
+    type === 'heartbeat'
+      ? activeChannels.length === 0 ||
+        escalationMode === 'all' ||
+        selectedChannelIds.some((id) => activeChannels.some((channel) => channel.id === id))
+      : escalationMode === 'all' || selectedChannelIds.length > 0;
 
   const advancedHttpValid =
     httpHeadersParse.ok &&
@@ -941,9 +1015,11 @@ export function MonitorForm(props: CreateProps | EditProps) {
         ? httpHeadersParse.error
         : !maintenanceParse.ok
           ? maintenanceParse.error
-          : !advancedHttpValid
-            ? t('monitor_form.advanced_errors')
-            : undefined;
+          : !metadataParse.ok
+            ? metadataParse.error
+            : !advancedHttpValid
+              ? t('monitor_form.advanced_errors')
+              : undefined;
 
   const derivedName = monitorNameFromTarget(target);
 
@@ -997,11 +1073,16 @@ export function MonitorForm(props: CreateProps | EditProps) {
   if (!intervalValid) issues.push(t('monitor_form.error_interval'));
   if (!timeoutValid) issues.push(t('monitor_form.error_timeout'));
   if (!heartbeatGraceValid) issues.push(t('monitor_form.issue_grace'));
+  if (type === 'heartbeat' && !heartbeatEscalationDelayValid) {
+    issues.push(t('monitor_form.issue_heartbeat_escalation_delay'));
+  }
   if (!displayUrlParse.ok) issues.push(displayUrlParse.error);
   if (!groupSortOrderParse.ok || !sortOrderParse.ok) {
     issues.push(t('monitor_form.error_sort_order'));
   }
-  if (!stateThresholdsValid) issues.push(t('monitor_form.state_thresholds_errors'));
+  if (type !== 'heartbeat' && !stateThresholdsValid) {
+    issues.push(t('monitor_form.state_thresholds_errors'));
+  }
   if (!escalationValid) issues.push(t('monitor_form.escalation_pick_channel'));
   if (type === 'http' && !httpHeadersParse.ok) issues.push(httpHeadersParse.error);
   if (type === 'http' && httpHeadersParse.ok && !advancedHttpValid) {
@@ -1020,11 +1101,11 @@ export function MonitorForm(props: CreateProps | EditProps) {
       // Opening the collapsed section is what makes the offending field reachable.
       if (
         (type === 'http' && (!httpHeadersParse.ok || !advancedHttpValid)) ||
-        !maintenanceParse.ok
+        !maintenanceParse.ok ||
+        !metadataParse.ok
       ) {
         setShowAdvanced(true);
       }
-      if (!metadataParse.ok) setShowMetadata(true);
       return;
     }
 
@@ -1042,9 +1123,17 @@ export function MonitorForm(props: CreateProps | EditProps) {
       interval_sec: intervalSec,
       timeout_ms: timeoutMs,
       display_url: displayUrlParse.ok ? displayUrlParse.value : null,
-      ...(type === 'heartbeat' ? { heartbeat_grace_sec: heartbeatGraceSec } : {}),
-      confirmation_period_sec: failuresToDown,
-      recovery_period_sec: successesToUp,
+      ...(type === 'heartbeat'
+        ? {
+            heartbeat_grace_sec: heartbeatGraceSec,
+            server_timezone: serverTimezone || null,
+            heartbeat_escalation_delay_sec: heartbeatEscalationDelaySec,
+            heartbeat_critical_alert: heartbeatCriticalAlert,
+          }
+        : {}),
+      ...(type === 'heartbeat'
+        ? {}
+        : { confirmation_period_sec: failuresToDown, recovery_period_sec: successesToUp }),
       notification_channel_ids: notificationChannelIds,
       maintenance_window: maintenanceWindow,
       metadata,
@@ -1298,7 +1387,11 @@ export function MonitorForm(props: CreateProps | EditProps) {
 
         <div className="mt-10 space-y-8 min-[900px]:space-y-10">
           <FormGroup
-            label={t('monitor_form.section_target')}
+            label={
+              type === 'heartbeat'
+                ? t('monitor_form.heartbeat_setup')
+                : t('monitor_form.section_target')
+            }
             description={
               type === 'heartbeat'
                 ? t('monitor_form.subtitle_heartbeat')
@@ -1456,224 +1549,385 @@ export function MonitorForm(props: CreateProps | EditProps) {
                     className={inputClass}
                   />
                 </FormField>
-
-                <div className="flex flex-col sm:flex-row sm:items-center">
-                  <div className="flex-1">
-                    <label
-                      htmlFor={`${formId}-interval`}
-                      className="flex items-center text-[12px] font-medium text-ink-2"
-                    >
-                      {t('monitor_form.heartbeat_every')}
-                    </label>
-                  </div>
-                  <div className="mt-3 flex items-center gap-2 sm:mt-0 sm:flex-[2]">
-                    <div className="w-16 shrink-0">
-                      <input
-                        id={`${formId}-interval`}
-                        type="number"
-                        min={1}
-                        value={heartbeatIntervalValue}
-                        onChange={(e) =>
-                          setIntervalInput(
-                            e.target.value.trim() === ''
-                              ? ''
-                              : String(Math.round(Number(e.target.value) * heartbeatUnitSeconds)),
-                          )
-                        }
-                        className={cn(inputClass, 'font-mono tabular-nums')}
-                        aria-invalid={intervalValid ? undefined : true}
-                      />
-                    </div>
-                    <div className="w-fit min-w-[120px]">
-                      <select
-                        id={`${formId}-interval-unit`}
-                        value={heartbeatUnit}
-                        onChange={(event) => {
-                          const shown = Number(intervalInput) / heartbeatUnitSeconds;
-                          const nextUnit = event.target.value as HeartbeatUnit;
-                          setHeartbeatUnit(nextUnit);
-                          const nextSeconds =
-                            HEARTBEAT_UNITS.find((unit) => unit.id === nextUnit)?.seconds ?? 1;
-                          setIntervalInput(
-                            String(Math.round((Number.isFinite(shown) ? shown : 1) * nextSeconds)),
-                          );
-                        }}
-                        className={nativeSelectClass}
-                        aria-label={t('monitor_form.heartbeat_every')}
-                      >
-                        {HEARTBEAT_UNITS.map((unit) => (
-                          <option key={unit.id} value={unit.id}>
-                            {t(unit.label)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    {attempted && !intervalValid && (
-                      <p className="ui-error mt-0 whitespace-nowrap">
-                        {t('monitor_form.error_interval')}
-                      </p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row sm:items-center">
-                  <div className="flex-1">
-                    <label
-                      htmlFor={`${formId}-grace`}
-                      className="block text-[12px] font-medium text-ink-2"
-                    >
-                      {t('monitor_form.heartbeat_grace')}
-                    </label>
-                    <p className="mt-1 text-[14px] leading-[21.7px] text-ink-2">
-                      {t('monitor_form.heartbeat_grace_help')}
-                    </p>
-                  </div>
-                  <div className="mt-3 flex items-center gap-2 sm:mt-0 sm:flex-[2]">
-                    <div className="w-16 shrink-0">
-                      <input
-                        id={`${formId}-grace`}
-                        type="number"
-                        min={0}
-                        value={heartbeatGraceValue}
-                        placeholder={t('monitor_form.heartbeat_grace_auto')}
-                        onChange={(e) =>
-                          setHeartbeatGraceInput(
-                            e.target.value.trim() === ''
-                              ? ''
-                              : String(
-                                  Math.round(Number(e.target.value) * heartbeatGraceUnitSeconds),
+                <div className="mt-6 border-t border-line-soft pt-5">
+                  <div className="grid grid-cols-1 gap-6 min-[1200px]:grid-cols-2">
+                    <div className="min-w-0">
+                      <label htmlFor={`${formId}-interval`} className="ui-admin-field-title block">
+                        {t('monitor_form.heartbeat_every')}
+                      </label>
+                      <div className="mt-3">
+                        <div className="grid max-w-[260px] grid-cols-[88px_minmax(0,1fr)] gap-2">
+                          <input
+                            id={`${formId}-interval`}
+                            type="number"
+                            min={1}
+                            value={heartbeatIntervalValue}
+                            onChange={(e) =>
+                              setIntervalInput(
+                                e.target.value.trim() === ''
+                                  ? ''
+                                  : String(
+                                      Math.round(Number(e.target.value) * heartbeatUnitSeconds),
+                                    ),
+                              )
+                            }
+                            className={cn(
+                              inputClass,
+                              'w-full min-w-0 text-center font-mono tabular-nums',
+                            )}
+                            aria-invalid={intervalValid ? undefined : true}
+                          />
+                          <select
+                            id={`${formId}-interval-unit`}
+                            value={heartbeatUnit}
+                            onChange={(event) => {
+                              const shown = Number(intervalInput) / heartbeatUnitSeconds;
+                              const nextUnit = event.target.value as HeartbeatUnit;
+                              setHeartbeatUnit(nextUnit);
+                              const nextSeconds =
+                                HEARTBEAT_UNITS.find((unit) => unit.id === nextUnit)?.seconds ?? 1;
+                              setIntervalInput(
+                                String(
+                                  Math.round((Number.isFinite(shown) ? shown : 1) * nextSeconds),
                                 ),
-                          )
-                        }
-                        className={cn(inputClass, 'font-mono tabular-nums')}
-                        aria-invalid={heartbeatGraceValid ? undefined : true}
-                      />
+                              );
+                            }}
+                            className={cn(nativeSelectClass, 'w-full min-w-0')}
+                            aria-label={t('monitor_form.heartbeat_every')}
+                          >
+                            {HEARTBEAT_UNITS.map((unit) => (
+                              <option key={unit.id} value={unit.id}>
+                                {t(unit.label)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        {attempted && !intervalValid && (
+                          <p className="ui-error mt-2">{t('monitor_form.error_interval')}</p>
+                        )}
+                      </div>
                     </div>
-                    <div className="w-fit min-w-[120px]">
-                      <select
-                        id={`${formId}-grace-unit`}
-                        value={heartbeatGraceUnit}
-                        onChange={(event) => {
-                          const shown = Number(heartbeatGraceInput) / heartbeatGraceUnitSeconds;
-                          const nextUnit = event.target.value as HeartbeatUnit;
-                          setHeartbeatGraceUnit(nextUnit);
-                          const nextSeconds =
-                            HEARTBEAT_UNITS.find((unit) => unit.id === nextUnit)?.seconds ?? 1;
-                          setHeartbeatGraceInput(
-                            String(Math.round((Number.isFinite(shown) ? shown : 1) * nextSeconds)),
-                          );
-                        }}
-                        className={nativeSelectClass}
-                        aria-label={t('monitor_form.heartbeat_grace')}
-                      >
-                        {HEARTBEAT_UNITS.map((unit) => (
-                          <option key={unit.id} value={unit.id}>
-                            {t(unit.label)}
-                          </option>
-                        ))}
-                      </select>
+
+                    <div className="min-w-0 min-[1200px]:border-l min-[1200px]:border-line-soft min-[1200px]:pl-8">
+                      <label htmlFor={`${formId}-grace`} className="ui-admin-field-title block">
+                        {t('monitor_form.heartbeat_grace')}
+                      </label>
+                      <div className="mt-3">
+                        <div className="grid max-w-[260px] grid-cols-[88px_minmax(0,1fr)] gap-2">
+                          <input
+                            id={`${formId}-grace`}
+                            type="number"
+                            min={0}
+                            value={heartbeatGraceValue}
+                            placeholder={t('monitor_form.heartbeat_grace_auto')}
+                            onChange={(e) =>
+                              setHeartbeatGraceInput(
+                                e.target.value.trim() === ''
+                                  ? ''
+                                  : String(
+                                      Math.round(
+                                        Number(e.target.value) * heartbeatGraceUnitSeconds,
+                                      ),
+                                    ),
+                              )
+                            }
+                            className={cn(
+                              inputClass,
+                              'w-full min-w-0 text-center font-mono tabular-nums',
+                            )}
+                            aria-invalid={heartbeatGraceValid ? undefined : true}
+                            aria-describedby={`${formId}-grace-help`}
+                          />
+                          <select
+                            id={`${formId}-grace-unit`}
+                            value={heartbeatGraceUnit}
+                            onChange={(event) => {
+                              const shown = Number(heartbeatGraceInput) / heartbeatGraceUnitSeconds;
+                              const nextUnit = event.target.value as HeartbeatUnit;
+                              setHeartbeatGraceUnit(nextUnit);
+                              const nextSeconds =
+                                HEARTBEAT_UNITS.find((unit) => unit.id === nextUnit)?.seconds ?? 1;
+                              setHeartbeatGraceInput(
+                                String(
+                                  Math.round((Number.isFinite(shown) ? shown : 1) * nextSeconds),
+                                ),
+                              );
+                            }}
+                            className={cn(nativeSelectClass, 'w-full min-w-0')}
+                            aria-label={t('monitor_form.heartbeat_grace')}
+                          >
+                            {HEARTBEAT_UNITS.map((unit) => (
+                              <option key={unit.id} value={unit.id}>
+                                {t(unit.label)}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        {attempted && !heartbeatGraceValid && (
+                          <p className="ui-error mt-2">{t('monitor_form.issue_grace')}</p>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
-
-                {attempted && !heartbeatGraceValid && (
-                  <p className="ui-error">{t('monitor_form.issue_grace')}</p>
-                )}
+                  <p
+                    id={`${formId}-grace-help`}
+                    className="mt-4 max-w-[72ch] text-[13px] leading-5 text-ink-2"
+                  >
+                    {t('monitor_form.heartbeat_grace_help')}
+                  </p>
+                </div>{' '}
               </>
             )}
           </FormGroup>
-
           <FormGroup
             label={t('monitor_form.section_escalation')}
-            description={t('monitor_form.section_escalation_hint')}
+            description={
+              type === 'heartbeat'
+                ? t('monitor_form.heartbeat_escalation_hint')
+                : t('monitor_form.section_escalation_hint')
+            }
             first
             last
           >
-            <div className="ui-monitor-escalation-options">
-              <label
-                className="ui-monitor-escalation-option"
-                data-selected={escalationMode === 'all'}
-              >
-                <input
-                  type="radio"
-                  name={`${formId}-escalation`}
-                  checked={escalationMode === 'all'}
-                  onChange={() => setEscalationMode('all')}
-                  className="ui-radio mt-[0.2rem]"
-                />
-                <span className="min-w-0">
-                  <span className="block text-[14px] font-medium leading-5 text-ink">
-                    {t('monitor_form.escalation_all_channels')}
-                  </span>
-                  <span className="mt-0.5 block text-[12px] leading-[18px] text-ink-2">
-                    {t('monitor_form.escalation_all_channels_help')}
-                  </span>
-                </span>
-              </label>
-
-              <label
-                className="ui-monitor-escalation-option"
-                data-selected={escalationMode === 'selected'}
-              >
-                <input
-                  type="radio"
-                  name={`${formId}-escalation`}
-                  checked={escalationMode === 'selected'}
-                  onChange={() => setEscalationMode('selected')}
-                  className="ui-radio mt-[0.2rem]"
-                />
-                <span className="min-w-0">
-                  <span className="block text-[14px] font-medium leading-5 text-ink">
-                    {t('monitor_form.escalation_selected_channels')}
-                  </span>
-                  <span className="mt-0.5 block text-[12px] leading-[18px] text-ink-2">
-                    {t('monitor_form.escalation_selected_channels_help')}
-                  </span>
-                </span>
-              </label>
-            </div>
-
-            {escalationMode === 'selected' ? (
-              <div>
-                <p className="text-[12px] font-medium text-ink-2">
-                  {t('monitor_form.escalation_channel_list')}
-                </p>
-                {channels.length === 0 ? (
-                  <p className="mt-2 text-[13px] leading-5 text-ink-3">
-                    {t('monitor_form.escalation_no_channels')}
-                  </p>
-                ) : (
-                  <div className="mt-2 space-y-2">
-                    {channels.map((channel) => (
-                      <label key={channel.id} className="flex cursor-pointer items-center gap-2.5">
-                        <input
-                          type="checkbox"
-                          checked={selectedChannelIds.includes(channel.id)}
-                          onChange={(event) =>
-                            setSelectedChannelIds((previous) =>
-                              event.target.checked
-                                ? [...previous, channel.id]
-                                : previous.filter((id) => id !== channel.id),
-                            )
-                          }
-                          className="ui-checkbox"
-                        />
-                        <span className="min-w-0 text-[14px] text-ink">{channel.name}</span>
-                        {channel.is_active ? null : (
-                          <span className="text-[12px] text-ink-3">
-                            {t('probes.health_disabled')}
-                          </span>
-                        )}
-                      </label>
-                    ))}
+            {type === 'heartbeat' ? (
+              <div className="overflow-hidden rounded-xl border border-line bg-surface">
+                <div className="space-y-4 p-5">
+                  <div className="flex items-start gap-3">
+                    <span className="mt-1 grid h-4 w-4 shrink-0 place-items-center rounded-full border-[5px] border-accent" />
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-medium leading-5 text-ink">
+                        {t('monitor_form.heartbeat_primary_responder')}
+                      </p>
+                      <p className="mt-1 text-[12px] leading-5 text-ink-2">
+                        {t('monitor_form.heartbeat_primary_responder_help')}
+                      </p>
+                    </div>
                   </div>
-                )}
-                {attempted && !escalationValid ? (
-                  <p className="ui-error">{t('monitor_form.escalation_pick_channel')}</p>
-                ) : null}
+                  <div className="flex items-start gap-3 opacity-40">
+                    <span className="mt-1 h-4 w-4 shrink-0 rounded-full border border-line-strong" />
+                    <div className="min-w-0">
+                      <p className="text-[14px] font-medium leading-5 text-ink">
+                        {t('monitor_form.heartbeat_escalation_policy')}
+                      </p>
+                      <p className="mt-1 text-[12px] leading-5 text-ink-2">
+                        {t('monitor_form.heartbeat_escalation_policy_help')}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border-t border-line-soft p-5">
+                  <p className="text-[12px] font-medium text-ink-2">
+                    {t('monitor_form.heartbeat_notify_primary')}
+                  </p>
+                  {activeChannels.length === 0 ? (
+                    <p className="mt-3 text-[13px] leading-5 text-ink-2">
+                      {t('monitor_form.heartbeat_no_channels')}{' '}
+                      <Link
+                        to={`${ADMIN_PATH}?tab=notifications`}
+                        className="font-medium text-accent underline underline-offset-2"
+                      >
+                        {t('monitor_form.heartbeat_configure_channels')}
+                      </Link>
+                    </p>
+                  ) : (
+                    <div className="mt-3 flex flex-wrap gap-x-5 gap-y-3">
+                      {activeChannels.map((channel) => {
+                        const preset = channel.config_json.preset;
+                        const methodLabel =
+                          preset === 'twilio_call'
+                            ? t('monitor_form.heartbeat_channel_call')
+                            : preset === 'twilio_sms'
+                              ? t('monitor_form.heartbeat_channel_sms')
+                              : preset === 'smtp' || preset === 'resend'
+                                ? t('monitor_form.heartbeat_channel_email')
+                                : preset === 'bark' || preset === 'telegram'
+                                  ? t('monitor_form.heartbeat_channel_push')
+                                  : t('monitor_form.heartbeat_channel_webhook');
+                        const checked =
+                          escalationMode === 'all' || selectedChannelIds.includes(channel.id);
+                        return (
+                          <label
+                            key={channel.id}
+                            className="flex min-w-0 cursor-pointer items-center gap-2"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={(event) => {
+                                if (escalationMode === 'all') {
+                                  setEscalationMode('selected');
+                                  setSelectedChannelIds(
+                                    activeChannels
+                                      .filter((item) => item.id !== channel.id)
+                                      .map((item) => item.id),
+                                  );
+                                  return;
+                                }
+                                setSelectedChannelIds((previous) =>
+                                  event.target.checked
+                                    ? [...previous, channel.id]
+                                    : previous.filter((id) => id !== channel.id),
+                                );
+                              }}
+                              className="ui-checkbox"
+                            />
+                            <span className="text-[13px] font-medium text-ink">{methodLabel}</span>
+                            <span className="max-w-40 truncate text-[12px] text-ink-3">
+                              {channel.name}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <label className="mt-5 flex cursor-pointer items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={heartbeatCriticalAlert}
+                      onChange={(event) => setHeartbeatCriticalAlert(event.target.checked)}
+                      className="ui-checkbox"
+                    />
+                    <span className="text-[13px] font-medium text-ink">
+                      {t('monitor_form.heartbeat_critical_alert')}
+                    </span>
+                    <span className="text-[12px] text-ink-3">
+                      {t('monitor_form.heartbeat_critical_alert_help')}
+                    </span>
+                  </label>
+                  {attempted && !escalationValid ? (
+                    <p role="alert" className="ui-error mt-3">
+                      {t('monitor_form.escalation_pick_channel')}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="border-t border-line-soft p-5">
+                  <label
+                    htmlFor={`${formId}-heartbeat-escalation-delay`}
+                    className="ui-admin-field-title block"
+                  >
+                    {t('monitor_form.heartbeat_escalation_after')}
+                  </label>
+                  <div className="mt-3 max-w-[28rem]">
+                    <select
+                      id={`${formId}-heartbeat-escalation-delay`}
+                      value={heartbeatEscalationDelayInput}
+                      onChange={(event) => setHeartbeatEscalationDelayInput(event.target.value)}
+                      className={cn(nativeSelectClass, 'w-full')}
+                    >
+                      <option value="">{t('monitor_form.heartbeat_escalation_never')}</option>
+                      <option value="60">{t('monitor_form.heartbeat_escalation_1m')}</option>
+                      <option value="180">{t('monitor_form.heartbeat_escalation_3m')}</option>
+                      <option value="300">{t('monitor_form.heartbeat_escalation_5m')}</option>
+                      <option value="600">{t('monitor_form.heartbeat_escalation_10m')}</option>
+                      <option value="900">{t('monitor_form.heartbeat_escalation_15m')}</option>
+                      <option value="1800">{t('monitor_form.heartbeat_escalation_30m')}</option>
+                      <option value="3600">{t('monitor_form.heartbeat_escalation_1h')}</option>
+                    </select>
+                    {attempted && !heartbeatEscalationDelayValid ? (
+                      <p role="alert" className="ui-error mt-2">
+                        {t('monitor_form.issue_heartbeat_escalation_delay')}
+                      </p>
+                    ) : null}
+                  </div>
+                  <p className="mt-2 text-[12px] leading-5 text-ink-2">
+                    {t('monitor_form.heartbeat_escalation_help')}
+                  </p>
+                </div>
               </div>
-            ) : null}
-          </FormGroup>
+            ) : (
+              <>
+                <div className="ui-monitor-escalation-options">
+                  <label
+                    className="ui-monitor-escalation-option"
+                    data-selected={escalationMode === 'all'}
+                  >
+                    <input
+                      type="radio"
+                      name={`${formId}-escalation`}
+                      checked={escalationMode === 'all'}
+                      onChange={() => setEscalationMode('all')}
+                      className="ui-radio mt-[0.2rem]"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[14px] font-medium leading-5 text-ink">
+                        {t('monitor_form.escalation_all_channels')}
+                      </span>
+                      <span className="mt-0.5 block text-[12px] leading-[18px] text-ink-2">
+                        {t('monitor_form.escalation_all_channels_help')}
+                      </span>
+                    </span>
+                  </label>
+
+                  <label
+                    className="ui-monitor-escalation-option"
+                    data-selected={escalationMode === 'selected'}
+                  >
+                    <input
+                      type="radio"
+                      name={`${formId}-escalation`}
+                      checked={escalationMode === 'selected'}
+                      onChange={() => setEscalationMode('selected')}
+                      className="ui-radio mt-[0.2rem]"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[14px] font-medium leading-5 text-ink">
+                        {t('monitor_form.escalation_selected_channels')}
+                      </span>
+                      <span className="mt-0.5 block text-[12px] leading-[18px] text-ink-2">
+                        {t('monitor_form.escalation_selected_channels_help')}
+                      </span>
+                    </span>
+                  </label>
+                </div>
+
+                {escalationMode === 'selected' ? (
+                  <div>
+                    <p className="text-[12px] font-medium text-ink-2">
+                      {t('monitor_form.escalation_channel_list')}
+                    </p>
+                    {channels.length === 0 ? (
+                      <p className="mt-2 text-[13px] leading-5 text-ink-3">
+                        {t('monitor_form.escalation_no_channels')}
+                      </p>
+                    ) : (
+                      <div className="mt-2 space-y-2">
+                        {channels.map((channel) => (
+                          <label
+                            key={channel.id}
+                            className="flex cursor-pointer items-center gap-2.5"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={selectedChannelIds.includes(channel.id)}
+                              onChange={(event) =>
+                                setSelectedChannelIds((previous) =>
+                                  event.target.checked
+                                    ? [...previous, channel.id]
+                                    : previous.filter((id) => id !== channel.id),
+                                )
+                              }
+                              className="ui-checkbox"
+                            />
+                            <span className="min-w-0 text-[14px] text-ink">{channel.name}</span>
+                            {channel.is_active ? null : (
+                              <span className="text-[12px] text-ink-3">
+                                {t('probes.health_disabled')}
+                              </span>
+                            )}
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    {attempted && !escalationValid ? (
+                      <p className="ui-error">{t('monitor_form.escalation_pick_channel')}</p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </>
+            )}
+          </FormGroup>{' '}
         </div>
 
         <div className="mt-10 space-y-2">
@@ -1685,12 +1939,20 @@ export function MonitorForm(props: CreateProps | EditProps) {
             onToggle={() => setShowAdvanced((previous) => !previous)}
             error={advancedError}
           >
-            <div className="space-y-8 min-[900px]:space-y-0">
+            <div className={cn('space-y-8', type !== 'heartbeat' && 'min-[900px]:space-y-0')}>
               <FormGroup
-                label={t('monitor_form.section_advanced')}
-                description={t('monitor_form.section_advanced_group_hint')}
+                label={
+                  type === 'heartbeat'
+                    ? t('monitor_form.state_display_section')
+                    : t('monitor_form.section_advanced')
+                }
+                description={
+                  type === 'heartbeat'
+                    ? t('monitor_form.state_display_hint')
+                    : t('monitor_form.section_advanced_group_hint')
+                }
                 first
-                last={false}
+                last={type === 'heartbeat'}
               >
                 {type === 'heartbeat' ? null : (
                   <FormField
@@ -1714,67 +1976,78 @@ export function MonitorForm(props: CreateProps | EditProps) {
                   </FormField>
                 )}
 
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-x-8">
-                  <FormField
-                    htmlFor={`${formId}-failures-to-down`}
-                    label={t('monitor_form.confirmation_period')}
-                    help={t('monitor_form.confirmation_help')}
-                  >
-                    <input
-                      id={`${formId}-failures-to-down`}
-                      type="number"
-                      min={0}
-                      max={86400}
-                      value={failuresToDownInput}
-                      onChange={(e) => setFailuresToDownInput(e.target.value)}
-                      placeholder={thresholdPlaceholder(
-                        Math.max(0, ((props.stateThresholdDefaults?.failuresToDownFromUp ?? 2) - 1) * intervalSec),
-                      )}
-                      className={cn(inputClass, 'font-mono tabular-nums')}
-                    />
-                  </FormField>
+                {type === 'heartbeat' ? null : (
+                  <>
+                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-x-8">
+                      <FormField
+                        htmlFor={`${formId}-failures-to-down`}
+                        label={t('monitor_form.confirmation_period')}
+                        help={t('monitor_form.confirmation_help')}
+                      >
+                        <input
+                          id={`${formId}-failures-to-down`}
+                          type="number"
+                          min={0}
+                          max={86400}
+                          value={failuresToDownInput}
+                          onChange={(e) => setFailuresToDownInput(e.target.value)}
+                          placeholder={thresholdPlaceholder(
+                            Math.max(
+                              0,
+                              ((props.stateThresholdDefaults?.failuresToDownFromUp ?? 2) - 1) *
+                                intervalSec,
+                            ),
+                          )}
+                          className={cn(inputClass, 'font-mono tabular-nums')}
+                        />
+                      </FormField>
 
-                  <FormField
-                    htmlFor={`${formId}-successes-to-up`}
-                    label={t('monitor_form.recovery_period')}
-                    help={t('monitor_form.recovery_help')}
-                  >
-                    <input
-                      id={`${formId}-successes-to-up`}
-                      type="number"
-                      min={0}
-                      max={86400}
-                      value={successesToUpInput}
-                      onChange={(e) => setSuccessesToUpInput(e.target.value)}
-                      placeholder={thresholdPlaceholder(
-                        Math.max(0, ((props.stateThresholdDefaults?.successesToUpFromDown ?? 2) - 1) * intervalSec),
-                      )}
-                      className={cn(inputClass, 'font-mono tabular-nums')}
-                    />
-                  </FormField>
-                </div>
+                      <FormField
+                        htmlFor={`${formId}-successes-to-up`}
+                        label={t('monitor_form.recovery_period')}
+                        help={t('monitor_form.recovery_help')}
+                      >
+                        <input
+                          id={`${formId}-successes-to-up`}
+                          type="number"
+                          min={0}
+                          max={86400}
+                          value={successesToUpInput}
+                          onChange={(e) => setSuccessesToUpInput(e.target.value)}
+                          placeholder={thresholdPlaceholder(
+                            Math.max(
+                              0,
+                              ((props.stateThresholdDefaults?.successesToUpFromDown ?? 2) - 1) *
+                                intervalSec,
+                            ),
+                          )}
+                          className={cn(inputClass, 'font-mono tabular-nums')}
+                        />
+                      </FormField>
+                    </div>
 
-                {stateThresholdsValid ? null : (
-                  <p role="alert" className="text-[14px] text-status-down">
-                    {t('monitor_form.state_thresholds_errors')}
-                  </p>
+                    {stateThresholdsValid ? null : (
+                      <p role="alert" className="text-[14px] text-status-down">
+                        {t('monitor_form.state_thresholds_errors')}
+                      </p>
+                    )}
+
+                    {hasStateThresholdOverride ? (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFailuresToDownInput('');
+                            setSuccessesToUpInput('');
+                          }}
+                          className="text-[13px] font-medium text-ink-2 underline decoration-line underline-offset-2 transition-colors hover:text-ink"
+                        >
+                          {t('monitor_form.use_site_defaults')}
+                        </button>
+                      </div>
+                    ) : null}
+                  </>
                 )}
-
-                {hasStateThresholdOverride ? (
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFailuresToDownInput('');
-                        setSuccessesToUpInput('');
-                      }}
-                      className="text-[13px] font-medium text-ink-2 underline decoration-line underline-offset-2 transition-colors hover:text-ink"
-                    >
-                      {t('monitor_form.use_site_defaults')}
-                    </button>
-                  </div>
-                ) : null}
-
                 {type === 'heartbeat' ? null : (
                   <FormField
                     htmlFor={`${formId}-interval`}
@@ -1824,6 +2097,34 @@ export function MonitorForm(props: CreateProps | EditProps) {
                   onChange={setShowOnStatusPage}
                 />
               </FormGroup>
+
+              {type === 'heartbeat' ? (
+                <div>
+                  <FormGroup
+                    label={t('monitor_form.location_timezone')}
+                    description={t('monitor_form.location_timezone_hint')}
+                  >
+                    <FormField
+                      htmlFor={`${formId}-server-timezone`}
+                      label={t('monitor_form.server_timezone')}
+                    >
+                      <Select
+                        value={serverTimezone}
+                        onChange={setServerTimezone}
+                        className={cn(selectClass, '!w-fit !min-w-[8.5rem]')}
+                        aria-label={t('monitor_form.server_timezone')}
+                      >
+                        <option value="">{t('monitor_form.timezone_none')}</option>
+                        {timezoneOptions.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </FormField>
+                  </FormGroup>
+                </div>
+              ) : null}
 
               {type === 'heartbeat' ? null : (
                 <FormGroup
@@ -2219,103 +2520,105 @@ export function MonitorForm(props: CreateProps | EditProps) {
                 </>
               )}
 
-              <FormGroup
-                label={t('monitor_form.section_maintenance')}
-                description={t('monitor_form.section_maintenance_hint')}
-                first={false}
-                last={false}
-              >
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[14px] font-medium text-ink-2">
-                      {t('monitor_form.maintenance_between')}
-                    </span>
-                    <input
-                      type="time"
-                      value={maintenanceStart}
-                      onChange={(e) => setMaintenanceStart(e.target.value)}
-                      aria-label={t('monitor_form.maintenance_start')}
-                      className={cn(inputClass, 'w-[7.5rem] font-mono tabular-nums')}
-                    />
-                    <span className="text-[13px] text-ink-3">
-                      {t('monitor_form.maintenance_and')}
-                    </span>
-                    <input
-                      type="time"
-                      value={maintenanceEnd}
-                      onChange={(e) => setMaintenanceEnd(e.target.value)}
-                      aria-label={t('monitor_form.maintenance_end')}
-                      className={cn(inputClass, 'w-[7.5rem] font-mono tabular-nums')}
-                    />
-                    <Select
-                      value={maintenanceTimezone}
-                      onChange={setMaintenanceTimezone}
-                      className={cn(selectClass, 'w-fit min-w-[14rem]')}
-                      aria-label={t('monitor_form.maintenance_timezone')}
-                    >
-                      {timezoneOptions.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-
-                  <p className="mt-2 text-[14px] leading-[21.7px] text-ink-2">
-                    {t('monitor_form.maintenance_now', {
-                      time: formatTimeInZone(maintenanceTimezone),
-                      timezone: `${formatGmtOffset(maintenanceTimezone)} ${maintenanceTimezone}`,
-                    })}
-                  </p>
-
-                  <div
-                    role="group"
-                    aria-label={t('monitor_form.maintenance_days')}
-                    className="mt-4 flex flex-wrap items-center gap-2"
-                  >
-                    {WEEKDAYS.map(({ day, label }) => {
-                      const active = maintenanceDays.includes(day);
-                      return (
-                        <button
-                          key={day}
-                          type="button"
-                          aria-pressed={active}
-                          data-active={active}
-                          onClick={() =>
-                            setMaintenanceDays((previous) =>
-                              active
-                                ? previous.filter((value) => value !== day)
-                                : [...previous, day],
-                            )
-                          }
-                          className="ui-day-chip"
-                        >
-                          {t(label)}
-                        </button>
-                      );
-                    })}
-                    {maintenanceStart.length > 0 ||
-                    maintenanceEnd.length > 0 ||
-                    maintenanceDays.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMaintenanceStart('');
-                          setMaintenanceEnd('');
-                          setMaintenanceDays([]);
-                        }}
-                        className="ml-1 text-[13px] font-medium text-ink-2 underline decoration-line underline-offset-2 transition-colors hover:text-ink"
+              <div>
+                <FormGroup
+                  label={t('monitor_form.section_maintenance')}
+                  description={t('monitor_form.section_maintenance_hint')}
+                  first={type === 'heartbeat'}
+                  last={type === 'heartbeat'}
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[14px] font-medium text-ink-2">
+                        {t('monitor_form.maintenance_between')}
+                      </span>
+                      <input
+                        type="time"
+                        value={maintenanceStart}
+                        onChange={(e) => setMaintenanceStart(e.target.value)}
+                        aria-label={t('monitor_form.maintenance_start')}
+                        className={cn(inputClass, '!w-[7.5rem] shrink-0 font-mono tabular-nums')}
+                      />
+                      <span className="text-[13px] text-ink-3">
+                        {t('monitor_form.maintenance_and')}
+                      </span>
+                      <input
+                        type="time"
+                        value={maintenanceEnd}
+                        onChange={(e) => setMaintenanceEnd(e.target.value)}
+                        aria-label={t('monitor_form.maintenance_end')}
+                        className={cn(inputClass, '!w-[7.5rem] shrink-0 font-mono tabular-nums')}
+                      />
+                      <Select
+                        value={maintenanceTimezone}
+                        onChange={setMaintenanceTimezone}
+                        className={cn(selectClass, '!w-fit !min-w-[14rem]')}
+                        aria-label={t('monitor_form.maintenance_timezone')}
                       >
-                        {t('monitor_form.maintenance_clear')}
-                      </button>
-                    ) : null}
-                  </div>
+                        {timezoneOptions.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
 
-                  {maintenanceParse.ok ? null : (
-                    <p className="ui-error">{maintenanceParse.error}</p>
-                  )}
-                </div>
-              </FormGroup>
+                    <p className="mt-2 text-[14px] leading-[21.7px] text-ink-2">
+                      {t('monitor_form.maintenance_now', {
+                        time: formatTimeInZone(maintenanceTimezone),
+                        timezone: `${formatGmtOffset(maintenanceTimezone)} ${maintenanceTimezone}`,
+                      })}
+                    </p>
+
+                    <div
+                      role="group"
+                      aria-label={t('monitor_form.maintenance_days')}
+                      className="mt-4 grid grid-cols-4 gap-2 min-[900px]:grid-cols-7"
+                    >
+                      {WEEKDAYS.map(({ day, label }) => {
+                        const active = maintenanceDays.includes(day);
+                        return (
+                          <button
+                            key={day}
+                            type="button"
+                            aria-pressed={active}
+                            data-active={active}
+                            onClick={() =>
+                              setMaintenanceDays((previous) =>
+                                active
+                                  ? previous.filter((value) => value !== day)
+                                  : [...previous, day],
+                              )
+                            }
+                            className="ui-day-chip whitespace-nowrap"
+                          >
+                            {t(label)}
+                          </button>
+                        );
+                      })}
+                      {maintenanceStart.length > 0 ||
+                      maintenanceEnd.length > 0 ||
+                      maintenanceDays.length > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMaintenanceStart('');
+                            setMaintenanceEnd('');
+                            setMaintenanceDays([]);
+                          }}
+                          className="col-span-full justify-self-end text-[13px] font-medium text-ink-2 underline decoration-line underline-offset-2 transition-colors hover:text-ink"
+                        >
+                          {t('monitor_form.maintenance_clear')}
+                        </button>
+                      ) : null}
+                    </div>
+
+                    {maintenanceParse.ok ? null : (
+                      <p className="ui-error">{maintenanceParse.error}</p>
+                    )}
+                  </div>
+                </FormGroup>
+              </div>
 
               {type === 'heartbeat' ? null : (
                 <FormGroup
@@ -2343,7 +2646,7 @@ export function MonitorForm(props: CreateProps | EditProps) {
                       </div>
                     )}
                     <p className={FIELD_HELP_CLASS}>
-                      {monitor?.probe_mode === 'multi_region'
+                      {monitor?.probe_mode === 'multi_region' || (!monitor && type === 'http')
                         ? t('monitor_form.regions_multi_note')
                         : t('monitor_form.regions_worker_note')}
                     </p>
@@ -2405,91 +2708,91 @@ export function MonitorForm(props: CreateProps | EditProps) {
                 </FormGroup>
               ) : null}
 
-              <FormGroup
-                label={t('monitor_form.grouping_section')}
-                description={t('monitor_form.grouping_hint')}
-                first={false}
-                last
-              >
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-[minmax(0,1fr)_7rem_7rem] sm:gap-x-8">
-                  <FormField htmlFor={`${formId}-group`} label={t('monitor_form.group_optional')}>
-                    <input
-                      id={`${formId}-group`}
-                      type="text"
-                      value={groupName}
-                      onChange={(e) => setGroupName(e.target.value)}
-                      className={inputClass}
-                      placeholder={t('monitor_form.group_placeholder')}
-                      list="monitor-group-options"
-                    />
-                    {groupOptions.length > 0 && (
-                      <datalist id="monitor-group-options">
-                        {groupOptions.map((group) => (
-                          <option key={group} value={group} />
-                        ))}
-                      </datalist>
-                    )}
-                  </FormField>
-                  <FormField
-                    htmlFor={`${formId}-group-order`}
-                    label={t('monitor_form.group_order')}
-                    error={groupSortOrderParse.ok ? undefined : t('monitor_form.error_sort_order')}
-                  >
-                    <input
-                      id={`${formId}-group-order`}
-                      type="number"
-                      value={groupSortOrderInput}
-                      placeholder="0"
-                      onChange={(e) => {
-                        setGroupSortOrderInput(e.target.value);
-                        setGroupSortOrderTouched(true);
-                      }}
-                      min={-100000}
-                      max={100000}
-                      className={cn(inputClass, 'font-mono tabular-nums')}
-                    />
-                  </FormField>
-                  <FormField
-                    htmlFor={`${formId}-sort-order`}
-                    label={t('monitor_form.sort_order')}
-                    error={sortOrderParse.ok ? undefined : t('monitor_form.error_sort_order')}
-                  >
-                    <input
-                      id={`${formId}-sort-order`}
-                      type="number"
-                      value={sortOrderInput}
-                      onChange={(e) => setSortOrderInput(e.target.value)}
-                      min={-100000}
-                      max={100000}
-                      className={cn(inputClass, 'font-mono tabular-nums')}
-                    />
-                  </FormField>
-                </div>
-              </FormGroup>
-            </div>
-          </FormCollapse>
+              <div>
+                <FormGroup
+                  label={t('monitor_form.grouping_section')}
+                  description={t('monitor_form.grouping_hint')}
+                  first={type === 'heartbeat'}
+                  last
+                >
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-[minmax(0,1fr)_7rem_7rem] sm:gap-x-8">
+                    <FormField htmlFor={`${formId}-group`} label={t('monitor_form.group_optional')}>
+                      <input
+                        id={`${formId}-group`}
+                        type="text"
+                        value={groupName}
+                        onChange={(e) => setGroupName(e.target.value)}
+                        className={inputClass}
+                        placeholder={t('monitor_form.group_placeholder')}
+                        list="monitor-group-options"
+                      />
+                      {groupOptions.length > 0 && (
+                        <datalist id="monitor-group-options">
+                          {groupOptions.map((group) => (
+                            <option key={group} value={group} />
+                          ))}
+                        </datalist>
+                      )}
+                    </FormField>
+                    <FormField
+                      htmlFor={`${formId}-group-order`}
+                      label={t('monitor_form.group_order')}
+                      error={
+                        groupSortOrderParse.ok ? undefined : t('monitor_form.error_sort_order')
+                      }
+                    >
+                      <input
+                        id={`${formId}-group-order`}
+                        type="number"
+                        value={groupSortOrderInput}
+                        placeholder="0"
+                        onChange={(e) => {
+                          setGroupSortOrderInput(e.target.value);
+                          setGroupSortOrderTouched(true);
+                        }}
+                        min={-100000}
+                        max={100000}
+                        className={cn(inputClass, 'font-mono tabular-nums')}
+                      />
+                    </FormField>
+                    <FormField
+                      htmlFor={`${formId}-sort-order`}
+                      label={t('monitor_form.sort_order')}
+                      error={sortOrderParse.ok ? undefined : t('monitor_form.error_sort_order')}
+                    >
+                      <input
+                        id={`${formId}-sort-order`}
+                        type="number"
+                        value={sortOrderInput}
+                        onChange={(e) => setSortOrderInput(e.target.value)}
+                        min={-100000}
+                        max={100000}
+                        className={cn(inputClass, 'font-mono tabular-nums')}
+                      />
+                    </FormField>
+                  </div>
+                </FormGroup>
+              </div>
 
-          <FormCollapse
-            id={`${formId}-metadata`}
-            title={t('monitor_form.section_metadata')}
-            compact
-            open={showMetadata}
-            onToggle={() => setShowMetadata((previous) => !previous)}
-            error={metadataParse.ok ? undefined : metadataParse.error}
-          >
-            <div className="rounded-xl border border-line bg-surface p-6">
-              <p className="mb-5 text-[14px] leading-[21.7px] text-ink-2">
-                {t('monitor_form.metadata_hint')}
-              </p>
-              <KeyValueRows
-                rows={metadataRows}
-                onChange={setMetadataRows}
-                nameLabel={t('monitor_form.metadata_name')}
-                valueLabel={t('monitor_form.metadata_value')}
-                addLabel={t('monitor_form.add_metadata')}
-                removeLabel={t('monitor_form.remove_row')}
-              />
-              {metadataParse.ok ? null : <p className="ui-error">{metadataParse.error}</p>}
+              <div className={cn(type !== 'heartbeat' && 'min-[900px]:mt-8')}>
+                <FormGroup
+                  label={t('monitor_form.section_metadata')}
+                  description={t('monitor_form.metadata_hint')}
+                >
+                  <KeyValueRows
+                    rows={metadataRows}
+                    onChange={setMetadataRows}
+                    nameLabel={t('monitor_form.metadata_name')}
+                    valueLabel={t('monitor_form.metadata_value')}
+                    namePlaceholder={t('monitor_form.metadata_key_placeholder')}
+                    valuePlaceholder={t('monitor_form.metadata_value_placeholder')}
+                    stackOnMobile
+                    addLabel={t('monitor_form.add_metadata')}
+                    removeLabel={t('monitor_form.remove_row')}
+                  />
+                  {metadataParse.ok ? null : <p className="ui-error">{metadataParse.error}</p>}
+                </FormGroup>
+              </div>
             </div>
           </FormCollapse>
         </div>

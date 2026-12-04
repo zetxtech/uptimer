@@ -11,6 +11,7 @@ import {
   HTTP_RESPONSE_MATCH_MODES,
   validateHttpResponseAssertionConfig,
 } from '../monitor/http-assertions';
+import { isValidIanaTimezone } from '../monitor/heartbeat';
 import { validateHttpTarget, validateTcpTarget } from '../monitor/targets';
 
 const monitorGroupNameSchema = z.string().trim().min(1).max(64);
@@ -22,6 +23,16 @@ const stateThresholdSchema = z.number().int().min(1).max(10);
 const statePeriodSchema = z.number().int().min(0).max(86_400).nullable().optional();
 // Extra silence allowed on top of interval_sec for heartbeat monitors; null = default policy.
 const heartbeatGraceSchema = z.number().int().min(0).max(86_400).nullable().optional();
+const heartbeatEscalationDelaySchema = z.number().int().min(60).max(86_400).nullable().optional();
+const heartbeatCriticalAlertSchema = z.boolean().optional();
+const serverTimezoneSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .refine(isValidIanaTimezone, 'server_timezone must be a valid IANA timezone')
+  .nullable()
+  .optional();
 // Explicit channel selection; null = every enabled channel, empty list is rejected so a monitor
 // can never be saved into a state where nothing could ever reach the operator.
 // Days before expiry an alert fires; NULL means "use the shared ladder".
@@ -105,6 +116,9 @@ export const createMonitorInputSchema = z
     confirmation_period_sec: statePeriodSchema,
     recovery_period_sec: statePeriodSchema,
     heartbeat_grace_sec: heartbeatGraceSchema,
+    server_timezone: serverTimezoneSchema,
+    heartbeat_escalation_delay_sec: heartbeatEscalationDelaySchema,
+    heartbeat_critical_alert: heartbeatCriticalAlertSchema,
 
     notification_channel_ids: notificationChannelIdsSchema,
     maintenance_window: maintenanceWindowSchema,
@@ -117,7 +131,40 @@ export const createMonitorInputSchema = z
     keep_cookies: z.boolean().optional(),
   })
   .superRefine((val, ctx) => {
+    if (val.type !== 'heartbeat' && val.server_timezone != null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'server_timezone is only supported for heartbeat monitors',
+        path: ['server_timezone'],
+      });
+    }
+    if (
+      val.type !== 'heartbeat' &&
+      (val.heartbeat_escalation_delay_sec != null || val.heartbeat_critical_alert === true)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'heartbeat escalation settings are only supported for heartbeat monitors',
+        path: ['heartbeat_escalation_delay_sec'],
+      });
+    }
+
     if (val.type === 'heartbeat') {
+      for (const field of [
+        'failures_to_down_from_up',
+        'successes_to_up_from_down',
+        'confirmation_period_sec',
+        'recovery_period_sec',
+      ] as const) {
+        if (val[field] != null) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: 'heartbeat monitors do not support failure or recovery thresholds',
+            path: [field],
+          });
+        }
+      }
+
       if (val.target !== undefined && val.target.length > 0) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -240,6 +287,9 @@ export const patchMonitorInputSchema = z
     confirmation_period_sec: statePeriodSchema,
     recovery_period_sec: statePeriodSchema,
     heartbeat_grace_sec: heartbeatGraceSchema,
+    server_timezone: serverTimezoneSchema,
+    heartbeat_escalation_delay_sec: heartbeatEscalationDelaySchema,
+    heartbeat_critical_alert: heartbeatCriticalAlertSchema,
 
     notification_channel_ids: notificationChannelIdsSchema,
     maintenance_window: maintenanceWindowSchema,

@@ -11,12 +11,16 @@ Mainland scheduler (1 min)
      -> POST /api/v1/probe/ingest
 
 Cloudflare Cron (1 min)
-  -> existing Worker scheduler (probe_mode = 'worker')
-     or Durable Object shards later (probe_mode = 'multi_region')
+  -> Worker scheduler (TCP / heartbeat / worker-mode monitors)
+  -> 7 independent regional Durable Object probes (multi_region)
+     -> APAC Northeast / APAC Southeast
+     -> Western Europe / Eastern Europe
+     -> North America East / North America West
+     -> Oceania
 
-Both -> D1 (check_results / monitor_probe_state / monitor_state)
-     -> public snapshots -> status page
-     -> webhooks / Resend
+All regions -> D1 (check_results / monitor_probe_state / monitor_state)
+            -> public snapshots -> status page
+            -> webhooks / Resend
 ```
 
 ## Data model
@@ -30,8 +34,7 @@ Both -> D1 (check_results / monitor_probe_state / monitor_state)
 | `check_results`       | **Aggregated timeline**: one row per monitor per evaluation                    |
 | `monitors.probe_mode` | `worker` (existing cron) or `multi_region` (probe ingest)                      |
 
-`probe_mode` defaults to `worker`, so existing deployments keep their current behaviour until a
-monitor is explicitly switched.
+HTTP monitors use `multi_region` by default: EdgeOne probes mainland China and seven independent Durable Object probes cover overseas regions. The migration switches existing HTTP monitors; newly created HTTP monitors also default to multi-region. TCP monitors remain on the Worker path unless explicitly switched.
 
 ## Aggregation
 
@@ -87,16 +90,26 @@ The checks increase DNS requests and are a preflight defense, not DNS pinning: t
 outbound transport capable of connecting to validated IPs is required for complete rebinding
 protection.
 
-## Overseas Durable Object shards
+## Overseas Durable Object regions
 
-Enabled by `UPTIMER_DO_PROBES = "1"` plus a registered probe (default id `cf-do`,
-`kind = durable_object`). `UPTIMER_DO_SHARD_COUNT` (1-8) controls the shard count.
+The Worker dispatches seven independent Durable Object probes when `UPTIMER_DO_PROBES = "1"`:
 
-- Deterministic sharding: `monitor id % shard_count`, so each monitor is probed by exactly one
-  shard per interval.
-- Only `probe_mode = 'multi_region'` monitors are touched, so the in-Worker cron is unaffected.
-- Each shard probes only what is due for that probe (`monitor_probe_state.last_checked_at`).
-- Results go through the same aggregation core as the HTTP ingest path.
-- `locationHint` is best-effort and only applies at creation; a shard is not a pinned city.
+| Probe ID | Region | Location hint |
+| --- | --- | --- |
+| `cf-do-apac-ne` | APAC Northeast | `apac-ne` |
+| `cf-do-apac-se` | APAC Southeast | `apac-se` |
+| `cf-do-weur` | Western Europe | `weur` |
+| `cf-do-eeur` | Eastern Europe | `eeur` |
+| `cf-do-enam` | North America East | `enam` |
+| `cf-do-wnam` | North America West | `wnam` |
+| `cf-do-oc` | Oceania | `oc` |
+
+- Every region has a separate probe ID, per-probe state, history, heartbeat, and stable Durable Object name.
+- `UPTIMER_DO_SHARD_COUNT` (1-8) controls the shard count within each region.
+- Deterministic sharding uses `monitor id % shard_count`, so each region checks every assigned monitor exactly once per interval.
+- Only `probe_mode = 'multi_region'` monitors are assigned to these probes.
+- The first creation uses the region's `locationHint`; Cloudflare placement hints are best-effort and do not pin an exact city.
+- The legacy `cf-do` global probe is retired by the migration. Existing history is retained.
+- Cloudflare does not currently spawn Durable Objects in South America, Africa, or the Middle East. Those hints fall back to nearby supported locations, so they are not represented as local probes here.
 
 See `probes/edgeone/README.md` for the mainland probe deployment.

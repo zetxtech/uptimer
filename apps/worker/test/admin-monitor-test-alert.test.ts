@@ -57,8 +57,12 @@ function createApp(channels: Array<{ id: number; name: string; enabledEvents?: s
       heartbeat_token TEXT,
       heartbeat_grace_sec INTEGER,
       last_heartbeat_at INTEGER,
+      server_timezone TEXT,
+      heartbeat_deadline_at INTEGER,
       confirmation_period_sec INTEGER,
-      recovery_period_sec INTEGER
+      recovery_period_sec INTEGER,
+      heartbeat_escalation_delay_sec INTEGER,
+      heartbeat_critical_alert INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE notification_channels (
       id INTEGER PRIMARY KEY,

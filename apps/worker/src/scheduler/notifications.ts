@@ -62,6 +62,8 @@ export type CompletedNotificationMonitor = {
     display_url: string | null;
     /** JSON array of channel ids; null/absent notifies every enabled channel. */
     notification_channel_ids_json?: string | null;
+    heartbeat_escalation_delay_sec?: number | null;
+    heartbeat_critical_alert?: number | boolean;
   };
   checkedAt: number;
   prevStatus: MonitorStatus | null;
@@ -428,6 +430,9 @@ export function queueMonitorNotification(
       http_status: outcome.httpStatus,
       error: outcome.error,
       location: null,
+      critical_alert:
+        row.type === 'heartbeat' &&
+        (row.heartbeat_critical_alert === true || row.heartbeat_critical_alert === 1),
     },
   };
 
@@ -459,6 +464,50 @@ export function queueMonitorNotification(
     );
   }
 
+  if (row.type === 'heartbeat' && eventType === 'monitor.down') {
+    const delaySec = row.heartbeat_escalation_delay_sec ?? null;
+    if (delaySec !== null) {
+      notify.ctx.waitUntil(
+        env.DB.prepare(
+          `INSERT OR IGNORE INTO heartbeat_escalations (
+             incident_id, monitor_id, due_at, primary_channel_ids_json,
+             critical_alert, status, created_at
+           )
+           SELECT i.id, ?1, ?2, ?3, ?4, 'pending', ?5
+           FROM incidents i
+           JOIN outages o ON o.id = i.outage_id
+           WHERE o.monitor_id = ?1 AND o.ended_at IS NULL
+           ORDER BY o.started_at DESC
+           LIMIT 1`,
+        )
+          .bind(
+            row.id,
+            checkedAt + delaySec,
+            row.notification_channel_ids_json ?? null,
+            row.heartbeat_critical_alert === true || row.heartbeat_critical_alert === 1 ? 1 : 0,
+            checkedAt,
+          )
+          .run()
+          .catch((err) => {
+            console.error('notify: failed to schedule heartbeat escalation', err);
+          }),
+      );
+    }
+  } else if (row.type === 'heartbeat' && eventType === 'monitor.up') {
+    notify.ctx.waitUntil(
+      env.DB.prepare(
+        `UPDATE heartbeat_escalations
+         SET status = 'cancelled'
+         WHERE monitor_id = ?1 AND status = 'pending'`,
+      )
+        .bind(row.id)
+        .run()
+        .catch((err) => {
+          console.error('notify: failed to cancel heartbeat escalation', err);
+        }),
+    );
+  }
+
   // Notification groups are independent of the legacy channel fan-out above, so a monitor can
   // feed an immediate group, a debounced group and a digest schedule at the same time.
   // The registry comes from the shared context, so monitors outside every group do not queue
@@ -478,6 +527,136 @@ export function queueMonitorNotification(
           console.error('notify: failed to record notification group events', err);
         }),
     );
+  }
+}
+
+/** Dispatches overdue heartbeat escalations to active channels outside the primary responder set. */
+export async function processHeartbeatEscalations(
+  env: Env,
+  notify: NotifyContext,
+  now: number,
+): Promise<void> {
+  await env.DB.prepare(
+    `UPDATE heartbeat_escalations
+     SET status = 'cancelled'
+     WHERE status = 'pending'
+       AND incident_id IN (
+         SELECT i.id
+         FROM incidents i
+         LEFT JOIN outages o ON o.id = i.outage_id
+         WHERE i.acknowledged_at IS NOT NULL
+            OR i.resolved_at IS NOT NULL
+            OR o.ended_at IS NOT NULL
+       )`,
+  ).run();
+
+  if (notify.channels.length === 0) return;
+
+  const { results } = await env.DB.prepare(
+    `SELECT e.incident_id, e.monitor_id, e.due_at, e.primary_channel_ids_json,
+            e.critical_alert, i.title AS incident_title, i.message AS incident_message,
+            i.started_at, m.name AS monitor_name
+     FROM heartbeat_escalations e
+     JOIN incidents i ON i.id = e.incident_id
+     JOIN outages o ON o.id = i.outage_id
+     JOIN monitors m ON m.id = e.monitor_id
+     WHERE e.status = 'pending'
+       AND e.due_at <= ?1
+       AND i.acknowledged_at IS NULL
+       AND i.resolved_at IS NULL
+       AND o.ended_at IS NULL
+     ORDER BY e.due_at, e.incident_id
+     LIMIT 100`,
+  )
+    .bind(now)
+    .all<{
+      incident_id: number;
+      monitor_id: number;
+      due_at: number;
+      primary_channel_ids_json: string | null;
+      critical_alert: number | boolean;
+      incident_title: string;
+      incident_message: string | null;
+      started_at: number;
+      monitor_name: string;
+    }>();
+
+  for (const escalation of results ?? []) {
+    const primaryChannelIds = parseSelectedChannelIds(escalation.primary_channel_ids_json);
+    if (primaryChannelIds === null) {
+      await env.DB.prepare(
+        `UPDATE heartbeat_escalations SET status = 'cancelled'
+         WHERE incident_id = ?1 AND status = 'pending'`,
+      )
+        .bind(escalation.incident_id)
+        .run();
+      continue;
+    }
+
+    const escalationChannels = notify.channels.filter(
+      (channel) => !primaryChannelIds.has(channel.id),
+    );
+    if (escalationChannels.length === 0) {
+      await env.DB.prepare(
+        `UPDATE heartbeat_escalations SET status = 'cancelled'
+         WHERE incident_id = ?1 AND status = 'pending'`,
+      )
+        .bind(escalation.incident_id)
+        .run();
+      continue;
+    }
+
+    const eventKey = `heartbeat-escalation:${escalation.incident_id}:${escalation.due_at}`;
+    const criticalAlert = escalation.critical_alert === true || escalation.critical_alert === 1;
+    const payload = {
+      event: 'monitor.down',
+      event_id: eventKey,
+      timestamp: now,
+      monitor: {
+        id: escalation.monitor_id,
+        name: escalation.monitor_name,
+        type: 'heartbeat',
+        target: null,
+        display_url: null,
+      },
+      state: {
+        status: 'down',
+        latency_ms: null,
+        http_status: null,
+        error: escalation.incident_message ?? 'Heartbeat is overdue',
+        location: null,
+        critical_alert: criticalAlert,
+        escalated: true,
+      },
+      incident: {
+        id: escalation.incident_id,
+        title: escalation.incident_title,
+        message: escalation.incident_message,
+        started_at: escalation.started_at,
+      },
+      escalation: { reason: 'primary_responder_unacknowledged', due_at: escalation.due_at },
+    };
+
+    try {
+      const { dispatchWebhookToChannels } = await getWebhookDispatchModule();
+      await dispatchWebhookToChannels({
+        db: env.DB,
+        env: notify.envRecord,
+        channels: escalationChannels,
+        eventType: 'monitor.down',
+        eventKey,
+        payload,
+      });
+      await env.DB.prepare(
+        `UPDATE heartbeat_escalations
+         SET status = 'escalated', escalated_at = ?2
+         WHERE incident_id = ?1 AND status = 'pending'`,
+      )
+        .bind(escalation.incident_id, now)
+        .run();
+    } catch (error) {
+      console.error('notify: heartbeat escalation delivery failed', escalation.incident_id, error);
+    }
   }
 }
 

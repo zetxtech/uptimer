@@ -122,6 +122,7 @@ export function KeyValueRows({
   removeLabel,
   mono = false,
   disabled = false,
+  stackOnMobile = false,
 }: {
   rows: KeyValueRow[];
   onChange: (rows: KeyValueRow[]) => void;
@@ -133,6 +134,7 @@ export function KeyValueRows({
   removeLabel: string;
   mono?: boolean | undefined;
   disabled?: boolean | undefined;
+  stackOnMobile?: boolean | undefined;
 }) {
   const updateRow = (id: number, patch: Partial<Pick<KeyValueRow, 'name' | 'value'>>) => {
     onChange(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
@@ -141,7 +143,7 @@ export function KeyValueRows({
   return (
     <div>
       {rows.length > 0 && (
-        <div className="flex items-center gap-2">
+        <div className={cn('flex items-center gap-2', stackOnMobile && 'hidden sm:flex')}>
           <span className="min-w-0 flex-1 text-[12px] font-medium text-ink-2">{nameLabel}</span>
           <span className="min-w-0 flex-1 text-[12px] font-medium text-ink-2">{valueLabel}</span>
           <span className="w-8 shrink-0" aria-hidden />
@@ -150,7 +152,13 @@ export function KeyValueRows({
 
       <div className="mt-1.5 space-y-2">
         {rows.map((row) => (
-          <div key={row.id} className="flex items-center gap-2">
+          <div
+            key={row.id}
+            className={cn(
+              'flex items-center gap-2',
+              stackOnMobile && 'flex-col items-stretch sm:flex-row sm:items-center',
+            )}
+          >
             <input
               type="text"
               value={row.name}
@@ -175,7 +183,10 @@ export function KeyValueRows({
               aria-label={removeLabel}
               title={removeLabel}
               disabled={disabled}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+              className={cn(
+                'grid h-8 w-8 shrink-0 place-items-center rounded-lg text-ink-3 transition-colors hover:bg-surface-2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50',
+                stackOnMobile && 'self-end sm:self-auto',
+              )}
             >
               <svg
                 className="h-3.5 w-3.5"
