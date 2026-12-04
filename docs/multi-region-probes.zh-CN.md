@@ -135,7 +135,7 @@ pnpm migrate:local   # 本地
 
 2. 确认中国大陆探针 `edgeone-cn` 已注册，类型 `edgeone`、Scope `domestic`、Region `cn`，并保持 EdgeOne 定时触发。
 3. 部署 `probes/edgeone`，确保生产环境变量与触发器正常。
-4. 确认 Worker 的 `UPTIMER_DO_PROBES = "1"` 已启用。调度器会自动调用七个独立地区 DO，不需要手工创建或配置地区探针 token。
+4. 确认 Worker 的 `UPTIMER_DO_PROBES = "1"` 已启用，`UPTIMER_DO_SHARD_COUNT = "3"`。调度器会自动调用七个地区探针组，每个地区由 3 个独立 DO 分片分担监控任务，不需要手工创建或配置地区探针 token。
 5. 七个海外地区分别使用独立的稳定 DO 名称和 `locationHint`：`apac-ne`、`apac-se`、`weur`、`eeur`、`enam`、`wnam`、`oc`。首次创建时确定放置位置。
 6. HTTP 监控默认进入 `probe_mode = "multi_region"`，每个地区按监控自身的检查间隔独立探测。
 

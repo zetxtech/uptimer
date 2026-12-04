@@ -105,7 +105,7 @@ The Worker dispatches seven independent Durable Object probes when `UPTIMER_DO_P
 | `cf-do-oc` | Oceania | `oc` |
 
 - Every region has a separate probe ID, per-probe state, history, heartbeat, and stable Durable Object name.
-- `UPTIMER_DO_SHARD_COUNT` (1-8) controls the shard count within each region.
+- `UPTIMER_DO_SHARD_COUNT` (1-8, default 3) controls the shard count within each region; three shards keep regional invocations below the Workers subrequest budget as the monitor set grows.
 - Deterministic sharding uses `monitor id % shard_count`, so each region checks every assigned monitor exactly once per interval.
 - Only `probe_mode = 'multi_region'` monitors are assigned to these probes.
 - The first creation uses the region's `locationHint`; Cloudflare placement hints are best-effort and do not pin an exact city.

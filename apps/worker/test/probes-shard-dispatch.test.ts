@@ -39,10 +39,10 @@ describe('regional Durable Object probe dispatch', () => {
   });
 
   it('bounds the configured shard count', () => {
-    expect(resolveShardCount({} as Env)).toBe(1);
+    expect(resolveShardCount({} as Env)).toBe(3);
     expect(resolveShardCount({ UPTIMER_DO_SHARD_COUNT: '3' } as Env)).toBe(3);
     expect(resolveShardCount({ UPTIMER_DO_SHARD_COUNT: '99' } as Env)).toBe(8);
-    expect(resolveShardCount({ UPTIMER_DO_SHARD_COUNT: 'invalid' } as Env)).toBe(1);
+    expect(resolveShardCount({ UPTIMER_DO_SHARD_COUNT: 'invalid' } as Env)).toBe(3);
   });
 
   it('dispatches each region to its own stable Durable Object with the matching location hint', async () => {
@@ -63,26 +63,30 @@ describe('regional Durable Object probe dispatch', () => {
     const env = {
       PROBE_SHARD: namespace,
       UPTIMER_DO_PROBES: '1',
-      UPTIMER_DO_SHARD_COUNT: '1',
+      UPTIMER_DO_SHARD_COUNT: '3',
     } as unknown as Env;
 
     const summary = await runProbeShardDispatch(env, {} as ExecutionContext);
 
-    expect(namespace.get).toHaveBeenCalledTimes(REGIONAL_PROBES.length);
-    expect(calls).toHaveLength(REGIONAL_PROBES.length);
-    expect(new Set(calls.map((call) => call.objectName)).size).toBe(REGIONAL_PROBES.length);
+    expect(namespace.get).toHaveBeenCalledTimes(REGIONAL_PROBES.length * 3);
+    expect(calls).toHaveLength(REGIONAL_PROBES.length * 3);
+    expect(new Set(calls.map((call) => call.objectName)).size).toBe(REGIONAL_PROBES.length * 3);
     expect(calls.map((call) => call.input.probeId)).toEqual(
-      REGIONAL_PROBES.map((probe) => probe.id),
+      REGIONAL_PROBES.flatMap((probe) => [probe.id, probe.id, probe.id]),
     );
     expect(calls.map((call) => call.locationHint)).toEqual(
-      REGIONAL_PROBES.map((probe) => probe.locationHint),
+      REGIONAL_PROBES.flatMap((probe) => [
+        probe.locationHint,
+        probe.locationHint,
+        probe.locationHint,
+      ]),
     );
     expect(summary).toMatchObject({
       enabled: true,
       regionCount: REGIONAL_PROBES.length,
-      probed: REGIONAL_PROBES.length,
-      accepted: REGIONAL_PROBES.length,
-      applied: REGIONAL_PROBES.length,
+      probed: REGIONAL_PROBES.length * 3,
+      accepted: REGIONAL_PROBES.length * 3,
+      applied: REGIONAL_PROBES.length * 3,
       failures: [],
     });
   });
@@ -104,6 +108,7 @@ describe('regional Durable Object probe dispatch', () => {
     const env = {
       PROBE_SHARD: namespace,
       UPTIMER_DO_PROBES: '1',
+      UPTIMER_DO_SHARD_COUNT: '1',
     } as unknown as Env;
 
     const summary = await runProbeShardDispatch(env, {} as ExecutionContext);

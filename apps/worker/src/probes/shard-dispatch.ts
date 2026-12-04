@@ -1,7 +1,7 @@
 import type { Env } from '../env';
 import type { ShardRunInput, ShardRunResult } from './shard-task';
 
-const DEFAULT_SHARD_COUNT = 1;
+const DEFAULT_SHARD_COUNT = 3;
 const MAX_SHARD_COUNT = 8;
 
 type RegionalProbeConfig = {
