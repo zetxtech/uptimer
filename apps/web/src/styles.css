@@ -948,25 +948,6 @@ a {
   }
 }
 
-/* Route and tab switches fade the arriving content in, so a swap never reads as a blank flash.
-   Opacity plus a 4px rise that ends at `transform: none`, so no containing block survives the
-   animation and fixed descendants (toasts, page editors) keep their viewport anchoring. */
-@keyframes pageEnter {
-  from {
-    opacity: 0;
-  }
-}
-
-.ui-page-enter {
-  animation: pageEnter 0.18s ease-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ui-page-enter {
-    animation: none;
-  }
-}
-
 @media (min-width: 640px) {
   .ui-modal-overlay {
     align-items: center;
@@ -1948,47 +1929,40 @@ button,
   background: color-mix(in srgb, var(--color-accent) 13%, transparent);
 }
 
-/* Floating selection bar, anchored to the bottom of the workspace like the reference. */
+/* Floating selection bar stays compact on desktop and switches to icon actions on narrow screens. */
 .ui-bulk-bar {
   position: fixed;
-  /* The reference bar sits 60 px above the viewport edge and is exactly 32 px tall. */
   bottom: 60px;
   left: calc(50% + 8.5rem);
   z-index: 30;
   display: flex;
-  width: 377px;
-  height: 32px;
+  width: max-content;
+  max-width: min(760px, calc(100vw - 32px));
+  min-height: 56px;
   align-items: center;
-  justify-content: space-between;
-  gap: 0;
-  padding: 0;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 6px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--color-card);
   box-shadow: var(--shadow-panel);
   transform: translateX(-50%);
 }
 
-@media (max-width: 767px) {
-  .ui-bulk-bar {
-    left: 50%;
-    right: 12px;
-    width: auto;
-    bottom: 12px;
-    transform: none;
-  }
-}
-
 .ui-bulk-bar button {
-  height: 32px;
+  height: 40px;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .ui-bulk-bar-count {
-  flex: 0 0 70px;
-  padding: 0 8px;
-  font-size: calc(13px + var(--admin-font-step, 0px));
-  font-weight: 500;
+  flex: 0 0 auto;
+  padding: 0 12px;
   color: var(--color-text-primary);
+  font-size: calc(14px + var(--admin-font-step, 0px));
+  font-weight: 600;
+  line-height: 20px;
   white-space: nowrap;
 }
 
@@ -2001,15 +1975,18 @@ button,
 
 .ui-bulk-bar-action {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
-  gap: 7px;
-  /* Reference actions match the 32px selection bar height. */
-  height: 32px;
-  padding: 0 10px;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px;
   border-radius: 8px;
-  font-size: calc(13px + var(--admin-font-step, 0px));
-  font-weight: 500;
   color: var(--color-text-secondary);
+  font-size: calc(14px + var(--admin-font-step, 0px));
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
   transition:
     background-color 0.13s ease,
     color 0.13s ease,
@@ -2020,7 +1997,6 @@ button,
   opacity: 0.45;
 }
 
-/* The reference frames each selection action as its own outlined button. */
 .ui-bulk-bar-action-boxed {
   border: 1px solid var(--color-border);
   background: transparent;
@@ -2031,36 +2007,23 @@ button,
   background: var(--color-bg-secondary);
 }
 
-.ui-bulk-bar-more {
-  flex: 0 0 32px;
-  width: 32px;
-  padding: 0;
-  justify-content: center;
+.ui-bulk-bar-move {
+  min-width: 104px;
 }
 
 .ui-bulk-bar-create-group {
-  flex: 0 0 131px;
-  width: 131px;
-  justify-content: center;
+  min-width: 124px;
 }
 
 .ui-bulk-bar-pause {
-  flex: 0 0 105px;
-  width: 105px;
-  justify-content: center;
+  min-width: 88px;
 }
 
-@media (max-width: 767px) {
-  .ui-bulk-bar-count {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  .ui-bulk-bar-create-group,
-  .ui-bulk-bar-pause {
-    flex: 0 1 auto;
-    width: auto;
-  }
+.ui-bulk-bar-more {
+  flex: 0 0 40px;
+  width: 40px;
+  padding: 0;
+  justify-content: center;
 }
 
 .ui-bulk-bar-more svg {
@@ -2069,8 +2032,9 @@ button,
 }
 
 .ui-bulk-bar-action svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
 }
 
 .ui-bulk-bar-action:hover:not(:disabled) {
@@ -2099,9 +2063,9 @@ button,
 
 .ui-bulk-bar-close {
   display: grid;
-  flex: 0 0 32px;
-  width: 32px;
-  height: 32px;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
   place-items: center;
   border-radius: 8px;
   color: var(--color-text-muted);
@@ -2111,8 +2075,8 @@ button,
 }
 
 .ui-bulk-bar-close svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 .ui-bulk-bar-close:hover {
@@ -2120,7 +2084,63 @@ button,
   color: var(--color-text-primary);
 }
 
-/* Sort menu: option list with a leading marker, then a detached direction section. */
+@media (max-width: 767px) {
+  .ui-bulk-bar {
+    right: 12px;
+    left: 12px;
+    width: auto;
+    max-width: none;
+    min-height: 48px;
+    bottom: 12px;
+    gap: 4px;
+    padding: 5px;
+    transform: none;
+  }
+
+  .ui-bulk-bar-count {
+    min-width: 0;
+    flex: 0 0 auto;
+    padding: 0 4px;
+    font-size: calc(13px + var(--admin-font-step, 0px));
+  }
+
+  .ui-bulk-bar-action {
+    min-width: 0;
+    height: 36px;
+    padding: 0 6px;
+    gap: 4px;
+    font-size: calc(13px + var(--admin-font-step, 0px));
+  }
+
+  .ui-bulk-bar-more,
+  .ui-bulk-bar-close {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    flex: 0 0 36px;
+  }
+}
+
+@media (max-width: 420px) {
+  .ui-bulk-bar-count {
+    flex: 1 1 auto;
+  }
+
+  .ui-bulk-bar-action,
+  .ui-bulk-bar-more,
+  .ui-bulk-bar-close {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    flex: 0 0 36px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .ui-bulk-bar-label {
+    display: none;
+  }
+} /* Sort menu: option list with a leading marker, then a detached direction section. */
 .ui-sort-menu {
   position: absolute;
   top: 34px;
@@ -2372,7 +2392,6 @@ button,
   --monitor-status-color: var(--color-paused);
 }
 
-.ui-monitor-status-pulse,
 .ui-monitor-status-core {
   grid-area: 1 / 1;
   place-self: center;
@@ -2380,43 +2399,10 @@ button,
   height: 0.625rem;
   border-radius: 50%;
   background: var(--monitor-status-color);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--monitor-status-color) 22%, transparent),
+    0 0 10px color-mix(in srgb, var(--monitor-status-color) 18%, transparent);
 }
-
-.ui-monitor-status-pulse {
-  animation: ui-monitor-status-pulse 1.8s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
-  opacity: 0;
-}
-
-.ui-monitor-status-pulse:nth-child(2) {
-  animation-delay: 0.35s;
-}
-
-.ui-monitor-status-pulse:nth-child(3) {
-  animation-delay: 0.7s;
-}
-
-.ui-monitor-status-core {
-  z-index: 1;
-}
-
-@keyframes ui-monitor-status-pulse {
-  0% {
-    opacity: 0.42;
-    transform: scale(1);
-  }
-
-  100% {
-    opacity: 0;
-    transform: scale(4);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ui-monitor-status-pulse {
-    display: none;
-  }
-}
-
 .ui-monitor-name {
   color: var(--color-text-primary);
   font-size: calc(12.5px + var(--admin-font-step, 0px));

@@ -137,7 +137,7 @@ type ModalState =
   | { type: 'resolve-incident'; incident: Incident }
   | { type: 'create-maintenance' }
   | { type: 'edit-maintenance'; window: MaintenanceWindow }
-  | { type: 'bulk-move' }
+  | { type: 'bulk-move'; createNew?: boolean }
   | { type: 'bulk-edit' }
   | { type: 'rename-group'; label: string }
   | { type: 'remove-group'; label: string }
@@ -153,6 +153,11 @@ const BULK_CONFIG_PROPERTIES: Array<{
     property: 'frequency',
     labelKey: 'admin_dashboard.bulk_frequency',
     icon: 'M12 6v6h4.5m4.5 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  },
+  {
+    property: 'heartbeat-escalation',
+    labelKey: 'admin_dashboard.bulk_heartbeat_escalation',
+    icon: 'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4',
   },
   {
     property: 'confirmation',
@@ -1279,13 +1284,6 @@ export function AdminDashboard() {
       Number(bulkSortOrderText) <= 100000);
   const intervalValue = Number(bulkInterval);
   const timeoutValue = Number(bulkTimeout);
-  const bulkEditValid =
-    (bulkInterval.trim() === '' || (Number.isSafeInteger(intervalValue) && intervalValue >= 60)) &&
-    (bulkTimeout.trim() === '' || (Number.isSafeInteger(timeoutValue) && timeoutValue >= 1000)) &&
-    (bulkInterval.trim() !== '' ||
-      bulkTimeout.trim() !== '' ||
-      bulkActive !== '' ||
-      bulkVisibility !== '');
 
   useEffect(() => {
     const available = new Set(monitors.map((m) => m.id));
@@ -1604,6 +1602,35 @@ export function AdminDashboard() {
   );
   const toUiGroupLabel = (groupLabel: string) => displayGroupLabel(groupLabel, ungroupedLabel);
   const selectedMonitors = monitors.filter((monitor) => selectedMonitorIds.includes(monitor.id));
+  const selectedTypeById = new Map(monitors.map((monitor) => [monitor.id, monitor.type] as const));
+  const selectedContainsHeartbeat = selectedMonitorIds.some(
+    (id) => selectedTypeById.get(id) === 'heartbeat' || !selectedTypeById.has(id),
+  );
+  const selectedAllHeartbeat =
+    selectedMonitorIds.length > 0 &&
+    selectedMonitorIds.every((id) => selectedTypeById.get(id) === 'heartbeat');
+  const selectedAllHttp =
+    selectedMonitorIds.length > 0 &&
+    selectedMonitorIds.every((id) => selectedTypeById.get(id) === 'http');
+  const selectedAllPaused =
+    selectedMonitorIds.length > 0 && selectedMonitorIds.every((id) => pausedMonitorIds.has(id));
+  const availableBulkConfigProperties = BULK_CONFIG_PROPERTIES.filter(({ property }) => {
+    if (property === 'heartbeat-escalation') return selectedAllHeartbeat;
+    if (property === 'confirmation' || property === 'recovery') return !selectedContainsHeartbeat;
+    if (['request', 'headers', 'http-auth', 'ssl', 'domain'].includes(property)) {
+      return selectedAllHttp;
+    }
+    return true;
+  });
+  const bulkEditValid =
+    (bulkInterval.trim() === '' || (Number.isSafeInteger(intervalValue) && intervalValue >= 60)) &&
+    (!selectedContainsHeartbeat ||
+      bulkTimeout.trim() === '' ||
+      (Number.isSafeInteger(timeoutValue) && timeoutValue >= 1000)) &&
+    (bulkInterval.trim() !== '' ||
+      (!selectedContainsHeartbeat && bulkTimeout.trim() !== '') ||
+      bulkActive !== '' ||
+      bulkVisibility !== '');
   const toggleMonitor = (id: number) => {
     setSelectedMonitorIds((previous) =>
       previous.includes(id)
@@ -1740,7 +1767,7 @@ export function AdminDashboard() {
         if (!bulkEditValid || bulkBusy) return;
         const patch: PatchMonitorInput = {};
         if (bulkInterval.trim()) patch.interval_sec = intervalValue;
-        if (bulkTimeout.trim()) patch.timeout_ms = timeoutValue;
+        if (bulkTimeout.trim() && !selectedContainsHeartbeat) patch.timeout_ms = timeoutValue;
         if (bulkActive) patch.is_active = bulkActive === 'true';
         if (bulkVisibility) patch.show_on_status_page = bulkVisibility === 'true';
         bulkEditMut.mutate({ ids: [...selectedMonitorIds], patch });
@@ -1759,19 +1786,21 @@ export function AdminDashboard() {
           onChange={(event) => setBulkInterval(event.target.value)}
         />
       </label>
-      <label className="min-w-0 text-xs text-ink-2 dark:text-ink-3">
-        {t('monitor_form.timeout_ms')}
-        <input
-          className="ui-input mt-1"
-          type="number"
-          min={1000}
-          step={1}
-          value={bulkTimeout}
-          disabled={bulkBusy}
-          placeholder={t('admin_dashboard.bulk_keep')}
-          onChange={(event) => setBulkTimeout(event.target.value)}
-        />
-      </label>
+      {!selectedContainsHeartbeat ? (
+        <label className="min-w-0 text-xs text-ink-2 dark:text-ink-3">
+          {t('monitor_form.timeout_ms')}
+          <input
+            className="ui-input mt-1"
+            type="number"
+            min={1000}
+            step={1}
+            value={bulkTimeout}
+            disabled={bulkBusy}
+            placeholder={t('admin_dashboard.bulk_keep')}
+            onChange={(event) => setBulkTimeout(event.target.value)}
+          />
+        </label>
+      ) : null}
       <label className="min-w-0 text-xs text-ink-2 dark:text-ink-3">
         {t('admin_dashboard.bulk_active')}
         <Select
@@ -1817,10 +1846,38 @@ export function AdminDashboard() {
       </span>
       <button
         type="button"
-        disabled={bulkBusy}
+        disabled={bulkBusy || selectedMonitorIds.length === 0}
+        aria-label={t('admin_dashboard.bulk_move')}
+        title={t('admin_dashboard.bulk_move')}
         onClick={() => {
+          setBulkTargetGroup('');
+          setBulkNewGroupName('');
+          setBulkTargetGroupSortOrderInput('');
           setMonitorGroupManageError(null);
           setModal({ type: 'bulk-move' });
+        }}
+        className="ui-bulk-bar-action ui-bulk-bar-action-boxed ui-bulk-bar-move"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden>
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M3.75 7.5A2.25 2.25 0 0 1 6 5.25h3.879a2.25 2.25 0 0 1 1.59.659l1.122 1.121H18A2.25 2.25 0 0 1 20.25 9.28v8.47A2.25 2.25 0 0 1 18 20H6a2.25 2.25 0 0 1-2.25-2.25V7.5Z"
+          />
+        </svg>
+        <span className="ui-bulk-bar-label">{t('admin_dashboard.bulk_move')}</span>
+      </button>
+      <button
+        type="button"
+        disabled={bulkBusy || selectedMonitorIds.length === 0}
+        aria-label={t('admin_dashboard.bulk_assign_new_group')}
+        title={t('admin_dashboard.bulk_assign_new_group')}
+        onClick={() => {
+          setBulkTargetGroup(BULK_NEW_GROUP);
+          setBulkNewGroupName('');
+          setBulkTargetGroupSortOrderInput('');
+          setMonitorGroupManageError(null);
+          setModal({ type: 'bulk-move', createNew: true });
         }}
         className="ui-bulk-bar-action ui-bulk-bar-action-boxed ui-bulk-bar-create-group"
       >
@@ -1831,30 +1888,40 @@ export function AdminDashboard() {
             d="M12 10.5v6m3-3H9m4.06-7.19-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z"
           />
         </svg>
-        {t('admin_dashboard.bulk_move')}
+        <span className="ui-bulk-bar-label">{t('admin_dashboard.bulk_assign_new_group')}</span>
       </button>
-      {/* Reference: with nothing selected the action reads Unpause and becomes Pause once rows are
-            selected; there is nothing to act on at zero, so it stays disabled until then. */}
       <button
         type="button"
         disabled={bulkBusy || selectedMonitorIds.length === 0}
+        aria-label={selectedAllPaused ? t('common.resume') : t('common.pause')}
+        title={selectedAllPaused ? t('common.resume') : t('common.pause')}
         onClick={() =>
           bulkEditMut.mutate({
             ids: [...selectedMonitorIds],
-            patch: { is_active: selectedMonitorIds.length === 0 },
+            patch: { is_active: selectedAllPaused },
           })
         }
         className="ui-bulk-bar-action ui-bulk-bar-action-boxed ui-bulk-bar-pause"
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 5.25v13.5m-7.5-13.5v13.5" />
+          {selectedAllPaused ? (
+            <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 4.5v15l12-7.5-12-7.5Z" />
+          ) : (
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M15.75 5.25v13.5m-7.5-13.5v13.5"
+            />
+          )}
         </svg>
-        {selectedMonitorIds.length === 0 ? t('common.resume') : t('common.pause')}
+        <span className="ui-bulk-bar-label">
+          {selectedAllPaused ? t('common.resume') : t('common.pause')}
+        </span>
       </button>
       <div className="relative" ref={bulkMenuRef}>
         <button
           type="button"
-          disabled={bulkBusy}
+          disabled={bulkBusy || selectedMonitorIds.length === 0}
           aria-haspopup="menu"
           aria-expanded={showBulkMenu}
           aria-label={t('admin_dashboard.bulk_actions')}
@@ -1897,7 +1964,7 @@ export function AdminDashboard() {
               </svg>
               {t('common.resume')}
             </button>
-            {BULK_CONFIG_PROPERTIES.map(({ property, labelKey, icon }) => (
+            {availableBulkConfigProperties.map(({ property, labelKey, icon }) => (
               <button
                 key={property}
                 type="button"
@@ -2020,8 +2087,7 @@ export function AdminDashboard() {
         {tab === 'incidents' && incidentListQuery.isFetching ? (
           <div className="ui-admin-loading-bar" role="status" aria-label={t('common.loading')} />
         ) : null}
-        {/* Tab bodies swap in place with a short fade instead of an instant clear. */}
-        <div key={tab} className="ui-page-enter">
+        <div key={tab}>
           {tab === 'monitors' && (
             <div className="space-y-7">
               <AdminPageHeader
@@ -3952,7 +4018,10 @@ export function AdminDashboard() {
                 {modal.type === 'resolve-incident' && t('admin_dashboard.resolve_incident')}
                 {modal.type === 'create-maintenance' && t('admin_dashboard.create_maintenance')}
                 {modal.type === 'edit-maintenance' && t('admin_dashboard.edit_maintenance')}
-                {modal.type === 'bulk-move' && t('admin_dashboard.bulk_move')}
+                {modal.type === 'bulk-move' &&
+                  (modal.createNew
+                    ? t('admin_dashboard.bulk_assign_new_group')
+                    : t('admin_dashboard.bulk_move'))}
                 {modal.type === 'bulk-edit' && t('admin_dashboard.bulk_edit')}
                 {modal.type === 'rename-group' && t('common.rename')}
                 {modal.type === 'remove-group' && t('common.remove')}
@@ -4041,6 +4110,9 @@ export function AdminDashboard() {
               <BulkConfigureDialog
                 property={modal.property}
                 selected={selectedMonitors}
+                channels={(channelsQuery.data?.notification_channels ?? []).filter(
+                  (channel) => channel.is_active,
+                )}
                 busy={bulkBusy}
                 onCancel={closeModal}
                 onSave={(patchOrFactory) => {

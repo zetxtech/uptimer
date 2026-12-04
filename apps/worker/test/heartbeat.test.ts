@@ -433,6 +433,7 @@ describe('heartbeat monitors', () => {
     expect(state?.status).toBe('up');
     expect(state?.last_checked_at).not.toBeNull();
     expect(state?.consecutive_failures).toBe(0);
+    expect(state?.consecutive_successes).toBe(0);
 
     const checks = database
       .prepare("SELECT COUNT(*) AS n FROM check_results WHERE monitor_id = ? AND status = 'up'")
@@ -530,14 +531,22 @@ describe('heartbeat monitors', () => {
       stateMachineConfig: { failuresToDownFromUp: 5, successesToUpFromDown: 5 },
     });
 
-    expect(readState(database, monitor.id)?.status).toBe('down');
+    expect(readState(database, monitor.id)).toMatchObject({
+      status: 'down',
+      consecutive_failures: 0,
+      consecutive_successes: 0,
+    });
     // Heartbeats are never probed over the network.
     expect(vi.mocked(runHttpCheck)).not.toHaveBeenCalled();
     expect(vi.mocked(runTcpCheck)).not.toHaveBeenCalled();
 
     const recovered = await publicRequest(`/api/v1/heartbeat/${monitor.heartbeat_token}`, 'POST');
     expect(recovered.status).toBe(202);
-    expect(readState(database, monitor.id)?.status).toBe('up');
+    expect(readState(database, monitor.id)).toMatchObject({
+      status: 'up',
+      consecutive_failures: 0,
+      consecutive_successes: 0,
+    });
   });
 
   it('uses the configured grace period instead of the two-interval default', async () => {

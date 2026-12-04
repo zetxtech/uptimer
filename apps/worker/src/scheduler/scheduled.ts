@@ -1780,8 +1780,7 @@ async function runDueMonitor(
     };
   }
 
-  // A heartbeat is already judged on a grace window, so a missed ping flips it immediately
-  // instead of waiting for consecutive-failure thresholds.
+  // The grace window is the only heartbeat threshold; its state never tracks streak counters.
   const stateConfig =
     row.type === 'heartbeat'
       ? { failuresToDownFromUp: 1, successesToUpFromDown: 1 }
@@ -1791,7 +1790,18 @@ async function runDueMonitor(
           confirmationPeriodSec: row.confirmation_period_sec ?? null,
           recoveryPeriodSec: row.recovery_period_sec ?? null,
         });
-  const { next, outageAction } = computeNextState(prev, outcome, checkedAt, stateConfig);
+  const computedState = computeNextState(prev, outcome, checkedAt, stateConfig);
+  const next =
+    row.type === 'heartbeat'
+      ? {
+          ...computedState.next,
+          consecutiveFailures: 0,
+          consecutiveSuccesses: 0,
+          failureStartedAt: null,
+          recoveryStartedAt: null,
+        }
+      : computedState.next;
+  const { outageAction } = computedState;
   const stateLastError = computeStateLastError(next.status, outcome, row.state_last_error);
 
   return {

@@ -297,7 +297,7 @@ export function AdminShell({
             </div>
             {workspaceHeader ? <div className="px-4 pb-2">{workspaceHeader}</div> : null}
           </header>
-          <div key={pathname} className="ui-page-enter">
+          <div key={pathname}>
             {children}
           </div>
         </div>
@@ -356,7 +356,7 @@ export function AdminShell({
         </div>
         {tabs ? <div className="mx-auto max-w-[90rem] px-5 sm:px-8 lg:px-12">{tabs}</div> : null}
       </header>
-      <div key={pathname} className="ui-page-enter">
+      <div key={pathname}>
         {children}
       </div>
     </div>

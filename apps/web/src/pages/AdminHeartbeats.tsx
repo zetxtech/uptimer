@@ -168,9 +168,10 @@ export function AdminHeartbeats() {
             <h1 className="ui-page-title">{t('heartbeats.title')}</h1>
             <p className="mt-2 max-w-[46rem] ui-admin-description">{t('heartbeats.subtitle')}</p>
           </div>
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+          <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:flex-nowrap sm:items-center">
             <AdminSearchField value={search} onChange={setSearch} label={t('heartbeats.search')} />
             <Button
+              className="min-w-[104px] shrink-0 whitespace-nowrap"
               onClick={() => {
                 createMut.reset();
                 setCreating(true);

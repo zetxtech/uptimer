@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import type { AdminMonitor, PatchMonitorInput } from '../api/types';
+import type { AdminMonitor, NotificationChannel, PatchMonitorInput } from '../api/types';
 import { useI18n } from '../app/I18nContext';
 import { listTimezones } from '../utils/timezone';
 import { Button } from './ui';
@@ -15,7 +15,8 @@ export type BulkConfigProperty =
   | 'ssl'
   | 'domain'
   | 'maintenance'
-  | 'metadata';
+  | 'metadata'
+  | 'heartbeat-escalation';
 
 export type BulkPatchFactory = (monitor: AdminMonitor) => PatchMonitorInput;
 
@@ -47,12 +48,14 @@ function minutesFromTime(value: string): number | null {
 export function BulkConfigureDialog({
   property,
   selected,
+  channels,
   busy,
   onCancel,
   onSave,
 }: {
   property: BulkConfigProperty;
   selected: AdminMonitor[];
+  channels: NotificationChannel[];
   busy: boolean;
   onCancel: () => void;
   onSave: (patch: PatchMonitorInput | BulkPatchFactory) => void;
@@ -82,6 +85,10 @@ export function BulkConfigureDialog({
   );
   const [metaKey, setMetaKey] = useState('');
   const [metaValue, setMetaValue] = useState('');
+  const [heartbeatNotificationMode, setHeartbeatNotificationMode] = useState('');
+  const [heartbeatChannelIds, setHeartbeatChannelIds] = useState<number[]>([]);
+  const [heartbeatEscalationDelay, setHeartbeatEscalationDelay] = useState('');
+  const [heartbeatCriticalAlert, setHeartbeatCriticalAlert] = useState('');
 
   const patchFor = (monitor: AdminMonitor): PatchMonitorInput => {
     switch (property) {
@@ -133,6 +140,21 @@ export function BulkConfigureDialog({
         next.push({ key: metaKey.trim(), value: metaValue });
         return { metadata: next };
       }
+      case 'heartbeat-escalation': {
+        const patch: PatchMonitorInput = {};
+        if (heartbeatNotificationMode === 'all') patch.notification_channel_ids = null;
+        if (heartbeatNotificationMode === 'selected' && heartbeatChannelIds.length > 0) {
+          patch.notification_channel_ids = heartbeatChannelIds;
+        }
+        if (heartbeatEscalationDelay) {
+          patch.heartbeat_escalation_delay_sec =
+            heartbeatEscalationDelay === 'never' ? null : Number(heartbeatEscalationDelay);
+        }
+        if (heartbeatCriticalAlert) {
+          patch.heartbeat_critical_alert = heartbeatCriticalAlert === 'on';
+        }
+        return patch;
+      }
       default:
         return {};
     }
@@ -149,6 +171,7 @@ export function BulkConfigureDialog({
     domain: t('admin_dashboard.bulk_domain'),
     maintenance: t('admin_dashboard.bulk_maintenance'),
     metadata: t('admin_dashboard.bulk_metadata'),
+    'heartbeat-escalation': t('admin_dashboard.bulk_heartbeat_escalation'),
   }[property];
 
   const select = (
@@ -216,6 +239,76 @@ export function BulkConfigureDialog({
               t('admin_dashboard.bulk_frequency'),
             )
           : null}
+        {property === 'heartbeat-escalation' ? (
+          <>
+            <label className="block text-[12px] font-medium text-ink-2">
+              {t('monitor_form.heartbeat_notify_primary')}
+              <select
+                className="ui-select mt-1.5"
+                value={heartbeatNotificationMode}
+                onChange={(event) => {
+                  setHeartbeatNotificationMode(event.target.value);
+                  setHeartbeatChannelIds([]);
+                }}
+              >
+                <option value="">{t('admin_dashboard.bulk_keep')}</option>
+                <option value="all">{t('monitor_form.escalation_all_channels')}</option>
+                <option value="selected">{t('monitor_form.escalation_selected_channels')}</option>
+              </select>
+            </label>
+            {heartbeatNotificationMode === 'selected' ? (
+              channels.length > 0 ? (
+                <div className="max-h-48 space-y-2 overflow-y-auto rounded-lg border border-line p-3">
+                  {channels.map((channel) => (
+                    <label
+                      key={channel.id}
+                      className="flex cursor-pointer items-center gap-2 text-[13px]"
+                    >
+                      <input
+                        type="checkbox"
+                        className="ui-checkbox"
+                        checked={heartbeatChannelIds.includes(channel.id)}
+                        onChange={(event) =>
+                          setHeartbeatChannelIds((previous) =>
+                            event.target.checked
+                              ? [...previous, channel.id]
+                              : previous.filter((id) => id !== channel.id),
+                          )
+                        }
+                      />
+                      <span className="min-w-0 truncate">{channel.name}</span>
+                    </label>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[12px] text-ink-3">{t('monitor_form.heartbeat_no_channels')}</p>
+              )
+            ) : null}
+            <div className="grid gap-4 sm:grid-cols-2">
+              {select(
+                heartbeatEscalationDelay,
+                setHeartbeatEscalationDelay,
+                [
+                  ['never', t('monitor_form.heartbeat_escalation_never')],
+                  ['60', t('monitor_form.heartbeat_escalation_1m')],
+                  ['180', t('monitor_form.heartbeat_escalation_3m')],
+                  ['300', t('monitor_form.heartbeat_escalation_5m')],
+                  ['600', t('monitor_form.heartbeat_escalation_10m')],
+                  ['900', t('monitor_form.heartbeat_escalation_15m')],
+                  ['1800', t('monitor_form.heartbeat_escalation_30m')],
+                  ['3600', t('monitor_form.heartbeat_escalation_1h')],
+                ],
+                t('monitor_form.heartbeat_escalation_after'),
+              )}
+              {select(
+                heartbeatCriticalAlert,
+                setHeartbeatCriticalAlert,
+                toggleOption,
+                t('monitor_form.heartbeat_critical_alert'),
+              )}
+            </div>
+          </>
+        ) : null}
         {property === 'confirmation' || property === 'recovery' ? (
           <label className="block text-[12px] font-medium text-ink-2">
             {title}
@@ -433,7 +526,15 @@ export function BulkConfigureDialog({
         <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
           {t('common.cancel')}
         </Button>
-        <Button type="submit" disabled={busy}>
+        <Button
+          type="submit"
+          disabled={
+            busy ||
+            (property === 'heartbeat-escalation' &&
+              heartbeatNotificationMode === 'selected' &&
+              heartbeatChannelIds.length === 0)
+          }
+        >
           {t('common.save')}
         </Button>
       </div>

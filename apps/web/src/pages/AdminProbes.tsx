@@ -6,17 +6,13 @@ import {
   bumpAdminProbeConfig,
   createAdminProbe,
   deleteAdminProbe,
-  fetchAllAdminMonitors,
   fetchAdminProbes,
   patchAdminProbe,
   rotateAdminProbeToken,
-  updateMonitor,
 } from '../api/client';
 import type {
-  AdminMonitor,
   AdminProbe,
   CreateAdminProbeInput,
-  MonitorProbeMode,
   ProbeKind,
   ProbeScope,
   SupportedLocale,
@@ -39,11 +35,8 @@ import { formatDateTime, formatRelativeTime } from '../utils/datetime';
 
 const PROBE_KINDS: ProbeKind[] = ['edgeone', 'durable_object', 'worker', 'server'];
 const PROBE_SCOPES: ProbeScope[] = ['domestic', 'overseas'];
-const PROBE_MODES: MonitorProbeMode[] = ['worker', 'multi_region'];
 
 const PROBES_QUERY_KEY = ['admin-probes'] as const;
-const MONITORS_QUERY_KEY = ['admin-monitors', 'all'] as const;
-
 type Translate = ReturnType<typeof useI18n>['t'];
 type ProbeFormState = {
   id: string;
@@ -693,10 +686,6 @@ export function AdminProbes() {
     queryFn: fetchAdminProbes,
     refetchInterval: 30000,
   });
-  const monitorsQuery = useQuery({
-    queryKey: MONITORS_QUERY_KEY,
-    queryFn: () => fetchAllAdminMonitors(),
-  });
 
   const invalidateProbes = () => {
     void queryClient.invalidateQueries({ queryKey: PROBES_QUERY_KEY });
@@ -739,11 +728,6 @@ export function AdminProbes() {
       invalidateProbes();
     },
   });
-  const monitorModeMutation = useMutation({
-    mutationFn: (input: { id: number; probe_mode: MonitorProbeMode }) =>
-      updateMonitor(input.id, { probe_mode: input.probe_mode }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: MONITORS_QUERY_KEY }),
-  });
 
   const openCreateDialog = () => {
     createMutation.reset();
@@ -760,8 +744,6 @@ export function AdminProbes() {
   const probes = probesQuery.data?.probes ?? [];
   const enabledProbes = probes.filter((probe) => probe.is_enabled);
   const disabledProbes = probes.filter((probe) => !probe.is_enabled);
-  const monitors: AdminMonitor[] = monitorsQuery.data?.monitors ?? [];
-  const multiRegionMonitors = monitors.filter((monitor) => monitor.probe_mode === 'multi_region');
   const healthCounts = enabledProbes.reduce(
     (counts, probe) => {
       counts[probe.health_status] += 1;
@@ -774,8 +756,7 @@ export function AdminProbes() {
     errorMessage(patchMutation.error) ??
     errorMessage(rotateMutation.error) ??
     errorMessage(bumpMutation.error) ??
-    errorMessage(deleteMutation.error) ??
-    errorMessage(monitorModeMutation.error);
+    errorMessage(deleteMutation.error);
   const settingsError =
     errorMessage(patchMutation.error) ??
     errorMessage(rotateMutation.error) ??
@@ -805,8 +786,8 @@ export function AdminProbes() {
             <Button
               size="sm"
               variant="secondary"
-              disabled={probesQuery.isFetching || monitorsQuery.isFetching}
-              onClick={() => void Promise.all([probesQuery.refetch(), monitorsQuery.refetch()])}
+              disabled={probesQuery.isFetching}
+              onClick={() => void probesQuery.refetch()}
             >
               <svg
                 viewBox="0 0 24 24"
@@ -999,122 +980,6 @@ export function AdminProbes() {
               </div>
             </details>
           ) : null}
-        </section>
-
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-ink">
-                {t('probes.routing_title')}
-              </h2>
-              <p className="mt-1 text-[12px] text-ink-2">{t('probes.routing_description')}</p>
-            </div>
-            {monitorsQuery.data ? (
-              <div className="text-[12px] tabular-nums text-ink-2">
-                <span className="font-semibold text-ink">{multiRegionMonitors.length}</span> /{' '}
-                {monitors.length} {t('probes.multi_region_monitors')}
-              </div>
-            ) : null}
-          </div>
-
-          {monitorsQuery.isError ? (
-            <div
-              role="alert"
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-4 text-[13px] text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
-            >
-              <p>{errorMessage(monitorsQuery.error)}</p>
-              <Button
-                size="sm"
-                variant="secondary"
-                className="mt-3"
-                disabled={monitorsQuery.isFetching}
-                onClick={() => void monitorsQuery.refetch()}
-              >
-                {t('common.retry')}
-              </Button>
-            </div>
-          ) : monitorsQuery.isLoading ? (
-            <div className="grid gap-3 md:grid-cols-2" role="status" aria-busy="true">
-              {Array.from({ length: 4 }, (_, index) => (
-                <div
-                  key={index}
-                  className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4 sm:flex-row sm:items-center"
-                >
-                  <Skeleton className="h-9 w-9 rounded-lg" />
-                  <div className="flex-1 space-y-2">
-                    <Skeleton className="h-4 w-40" />
-                    <Skeleton className="h-3 w-24" />
-                  </div>
-                  <Skeleton className="h-9 w-full sm:w-40" />
-                </div>
-              ))}
-            </div>
-          ) : monitors.length === 0 ? (
-            <div className="rounded-xl border border-line bg-surface px-5">
-              <EmptyState
-                icon="pulse"
-                title={t('admin_dashboard.no_monitors_yet')}
-                description={t('probes.monitor_mode_hint')}
-              />
-            </div>
-          ) : (
-            <div className="grid gap-2 md:grid-cols-2">
-              {monitors.map((monitor) => (
-                <div
-                  key={monitor.id}
-                  className="flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface px-4 py-3 transition-colors hover:border-line-strong sm:flex-row sm:items-center"
-                >
-                  <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-surface-2 text-ink-2">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.7"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="h-[17px] w-[17px]"
-                      aria-hidden="true"
-                    >
-                      <rect x="3" y="4" width="18" height="13" rx="2" />
-                      <path d="M8 21h8m-4-4v4" />
-                    </svg>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] font-medium text-ink">{monitor.name}</div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-3">
-                      <span className="uppercase">{monitor.type}</span>
-                      {monitor.display_url || monitor.target ? (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="truncate">{monitor.display_url ?? monitor.target}</span>
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
-                  <Select
-                    className={cn(SELECT_CLASS, 'ui-compact w-full shrink-0 sm:w-[10.5rem]')}
-                    value={monitor.probe_mode ?? 'worker'}
-                    disabled={monitorModeMutation.isPending}
-                    aria-label={`${t('probes.region_mode')}: ${monitor.name}`}
-                    onChange={(value) =>
-                      monitorModeMutation.mutate({
-                        id: monitor.id,
-                        probe_mode: value as MonitorProbeMode,
-                      })
-                    }
-                  >
-                    {PROBE_MODES.map((mode) => (
-                      <option key={mode} value={mode}>
-                        {mode === 'worker'
-                          ? t('probes.mode_worker')
-                          : t('probes.mode_multi_region')}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-              ))}
-            </div>
-          )}
         </section>
       </main>
 

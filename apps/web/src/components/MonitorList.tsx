@@ -288,9 +288,6 @@ function formatStateDuration(seconds: number): string {
 export function MonitorStatusIcon({ status }: { status: AdminMonitor['status'] }) {
   return (
     <span className="ui-monitor-status" data-status={status} aria-hidden="true">
-      <span className="ui-monitor-status-pulse" />
-      <span className="ui-monitor-status-pulse" />
-      <span className="ui-monitor-status-pulse" />
       <span className="ui-monitor-status-core" />
     </span>
   );

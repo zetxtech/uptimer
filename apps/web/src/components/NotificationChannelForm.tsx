@@ -296,10 +296,10 @@ export function NotificationChannelForm({
     if (!/^AC[a-f0-9]{32}$/i.test(twilioAccountSid.trim())) {
       issues.push(t('notification_form.issue_twilio_account_sid'));
     }
-    if (!/^\\+[1-9][0-9]{7,14}$/.test(twilioFromNumber.trim())) {
+    if (!/^\+[1-9][0-9]{7,14}$/.test(twilioFromNumber.trim())) {
       issues.push(t('notification_form.issue_twilio_from'));
     }
-    if (!/^\\+[1-9][0-9]{7,14}$/.test(twilioToNumber.trim())) {
+    if (!/^\+[1-9][0-9]{7,14}$/.test(twilioToNumber.trim())) {
       issues.push(t('notification_form.issue_twilio_to'));
     }
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(twilioAuthTokenSecretRef.trim())) {

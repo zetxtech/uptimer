@@ -26,13 +26,12 @@ export async function recordHeartbeatPing(
   config: HeartbeatMonitorConfig,
 ): Promise<HeartbeatPingResult> {
   const previous = await env.DB.prepare(
-    'SELECT status, last_changed_at, consecutive_successes FROM monitor_state WHERE monitor_id = ?1',
+    'SELECT status, last_changed_at FROM monitor_state WHERE monitor_id = ?1',
   )
     .bind(monitorId)
     .first<{
       status: MonitorStatus;
       last_changed_at: number | null;
-      consecutive_successes: number;
     }>();
 
   const previousStatus = previous?.status ?? null;
@@ -41,7 +40,6 @@ export async function recordHeartbeatPing(
   }
 
   const lastChangedAt = previousStatus === 'up' ? (previous?.last_changed_at ?? now) : now;
-  const successes = Math.min(1000, (previous?.consecutive_successes ?? 0) + 1);
   const deadlineAt = heartbeatDeadlineAt(
     now,
     config.intervalSec,
@@ -55,17 +53,17 @@ export async function recordHeartbeatPing(
       `INSERT INTO monitor_state (
          monitor_id, status, last_checked_at, last_changed_at, last_latency_ms,
          last_error, consecutive_failures, consecutive_successes
-       ) VALUES (?1, 'up', ?2, ?3, NULL, NULL, 0, ?4)
+       ) VALUES (?1, 'up', ?2, ?3, NULL, NULL, 0, 0)
        ON CONFLICT(monitor_id) DO UPDATE SET
          status = 'up', last_checked_at = excluded.last_checked_at,
          last_changed_at = excluded.last_changed_at, last_latency_ms = NULL,
          last_error = NULL, consecutive_failures = 0,
-         consecutive_successes = excluded.consecutive_successes,
+         consecutive_successes = 0,
          failure_started_at = NULL, recovery_started_at = NULL
        WHERE monitor_state.status != 'paused'
          AND (monitor_state.last_checked_at IS NULL
            OR monitor_state.last_checked_at <= excluded.last_checked_at)`,
-    ).bind(monitorId, now, lastChangedAt, successes),
+    ).bind(monitorId, now, lastChangedAt),
     env.DB.prepare(
       `UPDATE monitors SET last_heartbeat_at = ?2, heartbeat_deadline_at = ?3
        WHERE id = ?1 AND type = 'heartbeat' AND is_active = 1
