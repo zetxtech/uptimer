@@ -247,7 +247,7 @@ describe('response time history', () => {
         CREATE TABLE outages (monitor_id INTEGER, started_at INTEGER, ended_at INTEGER, initial_error TEXT, last_error TEXT);
         INSERT INTO outages VALUES (1, ${today - 7200}, ${today + 1200}, 'HTTP 500', 'HTTP 503'), (1, ${today + 1800}, NULL, 'Request timeout', NULL);
         CREATE TABLE check_results (monitor_id INTEGER, checked_at INTEGER, status TEXT, latency_ms INTEGER, error TEXT, http_status INTEGER);
-        CREATE TABLE probes (id TEXT PRIMARY KEY, name TEXT, scope TEXT, region TEXT);
+        CREATE TABLE probes (id TEXT PRIMARY KEY, name TEXT, kind TEXT, scope TEXT, region TEXT, is_enabled INTEGER NOT NULL DEFAULT 1);
         CREATE TABLE probe_check_results (monitor_id INTEGER, probe_id TEXT, checked_at INTEGER, status TEXT, latency_ms INTEGER, error TEXT, http_status INTEGER);
         INSERT INTO check_results VALUES
           (1, ${today - 3600}, 'down', 100, 'HTTP 500', 500),
@@ -256,7 +256,7 @@ describe('response time history', () => {
           (1, ${today + 300}, 'down', 2132, 'Unexpected HTTP status: 500', 500),
           (1, ${today + 600}, 'down', 98, NULL, 404),
           (1, ${today + 900}, 'unknown', NULL, NULL, NULL);
-        INSERT INTO probes VALUES ('cn', 'China', 'domestic', 'cn'), ('cf', 'Cloudflare', 'overseas', 'global');
+        INSERT INTO probes VALUES ('cn', 'China', 'edgeone', 'domestic', 'cn', 1), ('cf', 'Cloudflare', 'durable_object', 'overseas', 'global', 1);
         INSERT INTO probe_check_results VALUES
           (1, 'cn', ${today + 300}, 'up', 995, NULL, 200),
           (1, 'cf', ${today + 300}, 'down', 2132, 'Unexpected HTTP status: 500', 500),

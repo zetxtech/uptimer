@@ -405,13 +405,17 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
   }
   const monitorId = parsedId.data;
   const range = parsedRange.data;
-  const monitor = await c.env.DB.prepare('SELECT id FROM monitors WHERE id = ?1')
+  const monitor = await c.env.DB.prepare('SELECT id, type FROM monitors WHERE id = ?1')
     .bind(monitorId)
-    .first<{ id: number }>();
+    .first<{ id: number; type: string }>();
   if (!monitor) {
     return c.json({ error: { code: 'NOT_FOUND', message: 'Monitor not found' } }, 404);
   }
 
+  const probeKindFilter =
+    monitor.type === 'http'
+      ? "p.kind IN ('edgeone', 'durable_object')"
+      : "p.kind = 'durable_object'";
   const rangeSeconds = { '1h': 3600, '24h': 86400, '7d': 604800, '30d': 2592000, '90d': 7776000 }[
     range
   ];
@@ -422,10 +426,8 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
     range === '7d' || range === '30d'
       ? ((
           await c.env.DB.prepare(
-            'SELECT COUNT(DISTINCT r.probe_id) AS probe_count FROM probe_check_results r INNER JOIN probes p ON p.id = r.probe_id AND p.is_enabled = 1 WHERE r.monitor_id = ?1 AND r.checked_at >= ?2 AND r.checked_at <= ?3',
-          )
-            .bind(monitorId, start, end)
-            .first<{ probe_count: number }>()
+            `SELECT COUNT(*) AS probe_count FROM probes p WHERE p.is_enabled = 1 AND ${probeKindFilter}`,
+          ).first<{ probe_count: number }>()
         )?.probe_count ?? 1)
       : 1;
   const bucketSeconds =
@@ -433,17 +435,19 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
     Math.max(1, Math.ceil(((rangeSeconds / baseBucketSeconds + 1) * probeCount) / 4800));
   const { results } = await c.env.DB.prepare(
     `
-      SELECT r.probe_id, COALESCE(p.name, r.probe_id) AS probe_name,
+      SELECT p.id AS probe_id, COALESCE(p.name, p.id) AS probe_name,
         p.scope, p.region, CAST(r.checked_at / ?2 AS INTEGER) * ?2 AS bucket_at,
         ROUND(AVG(CASE WHEN r.status = 'up' AND r.latency_ms >= 0 THEN r.latency_ms END)) AS avg_latency_ms,
         MIN(CASE WHEN r.status = 'down' THEN COALESCE(NULLIF(r.error, ''), CASE WHEN r.http_status IS NOT NULL THEN 'HTTP ' || r.http_status END) END) AS failure_error,
         SUM(CASE WHEN r.status = 'up' THEN 1 ELSE 0 END) AS checks_up,
         SUM(CASE WHEN r.status = 'down' THEN 1 ELSE 0 END) AS checks_down,
         SUM(CASE WHEN r.status NOT IN ('up', 'down') THEN 1 ELSE 0 END) AS checks_unknown
-      FROM probe_check_results r INNER JOIN probes p ON p.id = r.probe_id AND p.is_enabled = 1
-      WHERE r.monitor_id = ?1 AND r.checked_at >= ?3 AND r.checked_at <= ?4
-      GROUP BY r.probe_id, bucket_at
-      ORDER BY r.probe_id, bucket_at
+      FROM probes p
+      LEFT JOIN probe_check_results r ON r.probe_id = p.id
+        AND r.monitor_id = ?1 AND r.checked_at >= ?3 AND r.checked_at <= ?4
+      WHERE p.is_enabled = 1 AND ${probeKindFilter}
+      GROUP BY p.id, bucket_at
+      ORDER BY p.id, bucket_at
       LIMIT 5001
     `,
   )
@@ -453,7 +457,7 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
       probe_name: string;
       scope: string | null;
       region: string | null;
-      bucket_at: number;
+      bucket_at: number | null;
       avg_latency_ms: number | null;
       failure_error: string | null;
       checks_up: number;
@@ -491,6 +495,7 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
       };
       series.set(row.probe_id, probe);
     }
+    if (row.bucket_at === null) continue;
     probe.points.push({
       checked_at: row.bucket_at,
       avg_latency_ms: row.avg_latency_ms,

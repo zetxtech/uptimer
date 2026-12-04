@@ -18,9 +18,9 @@ describe('probe history API', () => {
     let queryArgs: unknown[] = [];
     const env = {
       DB: createFakeD1Database([
-        { match: 'select id from monitors', first: () => ({ id: 1 }) },
+        { match: 'select id, type from monitors', first: () => ({ id: 1, type: 'http' }) },
         {
-          match: 'from probe_check_results',
+          match: 'left join probe_check_results',
           all: (args) => {
             queryArgs = args;
             return [
@@ -81,9 +81,9 @@ describe('probe history API', () => {
     let queryArgs: unknown[] = [];
     const env = {
       DB: createFakeD1Database([
-        { match: 'select id from monitors', first: () => ({ id: 1 }) },
+        { match: 'select id, type from monitors', first: () => ({ id: 1, type: 'http' }) },
         {
-          match: 'from probe_check_results',
+          match: 'left join probe_check_results',
           all: (args) => {
             queryArgs = args;
             return [];
@@ -114,7 +114,7 @@ describe('probe history API', () => {
 
   it('rejects an invalid range and a missing monitor', async () => {
     const env = {
-      DB: createFakeD1Database([{ match: 'select id from monitors', first: () => null }]),
+      DB: createFakeD1Database([{ match: 'select id, type from monitors', first: () => null }]),
     } as Env;
     const missing = await adminAnalyticsRoutes.request('/monitors/123/probe-history', {}, env);
     expect(missing.status).toBe(404);
@@ -130,9 +130,9 @@ describe('probe history API', () => {
     const now = 1_800_000_000;
     vi.spyOn(Date, 'now').mockReturnValue(now * 1000);
     const database = new DatabaseSync(':memory:');
-    database.exec(`CREATE TABLE monitors (id INTEGER PRIMARY KEY); INSERT INTO monitors VALUES (1);
-      CREATE TABLE probes (id TEXT PRIMARY KEY, name TEXT, scope TEXT, region TEXT, is_enabled INTEGER NOT NULL DEFAULT 1);
-      INSERT INTO probes VALUES ('cn', 'China', 'domestic', 'cn', 1), ('us', 'US', 'overseas', 'us', 1), ('cf-do', 'Retired global probe', 'overseas', 'legacy-global', 0);`);
+    database.exec(`CREATE TABLE monitors (id INTEGER PRIMARY KEY, type TEXT NOT NULL); INSERT INTO monitors VALUES (1, 'http');
+      CREATE TABLE probes (id TEXT PRIMARY KEY, name TEXT, kind TEXT NOT NULL, scope TEXT, region TEXT, is_enabled INTEGER NOT NULL DEFAULT 1);
+      INSERT INTO probes VALUES ('apac-ne', 'Asia-Pacific Northeast', 'durable_object', 'overseas', 'apac-ne', 1), ('cn', 'China', 'edgeone', 'domestic', 'cn', 1), ('us', 'US', 'durable_object', 'overseas', 'us', 1), ('cf-do', 'Retired global probe', 'durable_object', 'overseas', 'legacy-global', 0);`);
     database.exec(
       readFileSync(new URL('../migrations/0016_probe_check_results.sql', import.meta.url), 'utf8'),
     );
@@ -151,11 +151,14 @@ describe('probe history API', () => {
         env,
       );
       const body = await response.json();
+      expect(body.bucket_seconds).toBe(600);
       expect(body.probes.map((probe: { probe_id: string }) => probe.probe_id)).toEqual([
+        'apac-ne',
         'cn',
         'us',
       ]);
       expect(body.probes).toMatchObject([
+        { probe_id: 'apac-ne', points: [] },
         { probe_id: 'cn', points: [{ avg_latency_ms: 100, checks_up: 2, checks_down: 1 }] },
         { probe_id: 'us', points: [{ avg_latency_ms: 250, checks_up: 1, checks_down: 0 }] },
       ]);
