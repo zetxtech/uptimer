@@ -3372,7 +3372,7 @@ export function AdminDashboard() {
           )}
 
           {tab === 'incidents' && (
-            <div className="ui-incidents-page space-y-12">
+            <div className="ui-incidents-page space-y-10">
               <AdminPageHeader
                 title={t('admin_dashboard.tab.incidents')}
                 description={
@@ -3513,20 +3513,12 @@ export function AdminDashboard() {
                   />
                 }
               />
-
               {incidentListQuery.isLoading ? (
                 <SkeletonRows
                   className="ui-incident-list overflow-hidden"
                   rows={4}
                   rowClassName="ui-incident-row ui-incident-grid"
-                  cells={[
-                    'w-4',
-                    'w-56',
-                    'hidden w-32 lg:block',
-                    'w-16',
-                    'hidden w-24 sm:block',
-                    'ml-auto h-5 w-5',
-                  ]}
+                  cells={['w-4', 'w-56', 'w-16', 'hidden w-24 sm:block', 'ml-auto h-5 w-5']}
                 />
               ) : incidentListQuery.isError ? (
                 <div
@@ -3617,7 +3609,6 @@ export function AdminDashboard() {
                   }}
                 />
               )}
-
               {incidentPageCount > 1 ? (
                 <nav
                   className="ui-incident-pagination"

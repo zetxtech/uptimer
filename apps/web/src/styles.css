@@ -2236,7 +2236,12 @@ button,
 }
 
 .ui-monitor-list {
+  overflow: visible;
   border-color: color-mix(in srgb, var(--color-border) 72%, transparent);
+}
+
+.ui-monitor-list > .ui-monitor-row:last-child {
+  border-radius: 0 0 11px 11px;
 }
 
 .ui-monitor-list[data-drag-over='true'] {
@@ -2288,17 +2293,7 @@ button,
   flex: 0 0 auto;
   align-items: center;
   gap: 4px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.14s ease;
 }
-
-.ui-group-head:hover .ui-group-head-actions,
-.ui-group-head:focus-within .ui-group-head-actions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
 .ui-group-head-actions .ui-icon-btn {
   width: 26px;
   height: 26px;
@@ -2818,34 +2813,19 @@ button,
 
 .ui-incident-grid {
   display: grid;
-  grid-template-columns: 1.25rem minmax(0, 2fr) minmax(0, 1fr) 8rem 8rem 1.75rem;
+  grid-template-columns: 1.25rem minmax(0, 1fr) minmax(7rem, 17%) minmax(6rem, 14%) 68px;
   align-items: center;
   gap: 12px;
-  padding: 11px 16px;
+  padding: 12px 16px;
 }
 
 .ui-incident-grid-no-selection {
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 8rem 8rem 1.75rem;
+  grid-template-columns: minmax(0, 1fr) minmax(7rem, 17%) minmax(6rem, 14%) 68px;
 }
 
 .ui-incident-grid-no-selection .ui-incident-select-cell {
   display: none;
 }
-
-@media (max-width: 1023px) {
-  .ui-incident-grid {
-    grid-template-columns: 1.25rem minmax(0, 1fr) 7rem 7.5rem 1.75rem;
-  }
-
-  .ui-incident-grid-no-selection {
-    grid-template-columns: minmax(0, 1fr) 7rem 7.5rem 1.75rem;
-  }
-
-  .ui-incident-monitors {
-    display: none;
-  }
-}
-
 .ui-incident-monitor-filter {
   display: inline-flex;
   flex-wrap: wrap;
@@ -2898,23 +2878,29 @@ button,
   white-space: nowrap;
 }
 
-.ui-incident-list {
-  overflow: hidden;
+.ui-incident-list,
+.ui-event-list {
   border: 1px solid var(--color-border);
   border-radius: 12px;
   background: var(--color-card);
-  box-shadow: var(--shadow-card);
 }
 
-.ui-incident-table-head {
-  height: 42px;
+.ui-incident-table-head,
+.ui-event-head {
+  min-height: 44px;
   padding-top: 0;
   padding-bottom: 0;
   border-bottom: 1px solid var(--color-border);
+  border-radius: 11px 11px 0 0;
+  background: color-mix(in srgb, var(--color-bg) 65%, var(--color-card));
   font-size: calc(13px + var(--admin-font-step, 0px));
   color: var(--color-text-secondary);
 }
 
+.ui-incident-list .ui-incident-row:last-child,
+.ui-event-list .ui-event-row:last-child {
+  border-radius: 0 0 11px 11px;
+}
 .ui-incident-select-cell {
   display: flex;
   align-items: center;
@@ -2952,21 +2938,20 @@ button,
 }
 
 .ui-incident-row {
-  min-height: 82px;
+  min-height: 88px;
   transition: background-color 0.14s ease;
 }
 
-.ui-incident-row:hover {
+.ui-incident-row:hover,
+.ui-event-row:not(.ui-event-head):hover {
   background: color-mix(in srgb, var(--color-bg-secondary) 62%, transparent);
 }
-
 .ui-incident-name {
-  font-size: calc(13px + var(--admin-font-step, 0px));
-  font-weight: 500;
-  line-height: calc(19px + var(--admin-font-step, 0px));
+  font-size: calc(14px + var(--admin-font-step, 0px));
+  font-weight: 600;
+  line-height: calc(20px + var(--admin-font-step, 0px));
   color: var(--color-text-primary);
 }
-
 .ui-incident-meta {
   font-size: calc(13px + var(--admin-font-step, 0px));
   line-height: calc(19px + var(--admin-font-step, 0px));
@@ -3027,53 +3012,70 @@ button,
 }
 
 .ui-incident-row-status {
-  display: inline-flex;
-  width: 32px;
-  height: 32px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid color-mix(in srgb, var(--color-down) 20%, transparent);
+  position: relative;
+  display: inline-grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--color-border);
   border-radius: 8px;
-  background: color-mix(in srgb, var(--color-down) 20%, transparent);
-  color: var(--color-down);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
 }
 
-.ui-incident-row-status-resolved {
-  border-color: color-mix(in srgb, var(--color-up) 20%, transparent);
-  background: color-mix(in srgb, var(--color-up) 20%, transparent);
-  color: var(--color-up);
+.ui-incident-status-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: grid;
+  width: 13px;
+  height: 13px;
+  place-items: center;
+  border: 1px solid var(--color-bg-secondary);
+  border-radius: 50%;
+  background: var(--color-down);
+  color: white;
 }
 
+.ui-incident-row-status-resolved .ui-incident-status-badge {
+  background: var(--color-up);
+}
 .ui-incidents-page > .ui-panel {
   border-radius: 12px;
 }
 
+.ui-incident-mobile-ack {
+  display: none;
+}
+
 @media (max-width: 639px) {
   .ui-incident-grid {
-    grid-template-columns: 1.25rem minmax(0, 1fr) 4.5rem 6rem 26px;
+    grid-template-columns: 1.25rem minmax(0, 1fr) minmax(4rem, 23%) 68px;
     gap: 8px;
     padding-right: 8px;
     padding-left: 8px;
   }
 
   .ui-incident-grid-no-selection {
-    grid-template-columns: minmax(0, 1fr) 4.5rem 6rem 26px;
+    grid-template-columns: minmax(0, 1fr) minmax(4rem, 23%) 68px;
+  }
+
+  .ui-incident-grid > .ui-incident-acknowledged {
+    display: none;
+  }
+
+  .ui-incident-mobile-ack {
+    display: flex;
   }
 }
 
-.ui-incident-monitors {
-  font-size: calc(13px + var(--admin-font-step, 0px));
-  color: var(--color-text-secondary);
-}
-
 .ui-incident-length {
-  text-align: right;
+  text-align: left;
   font-size: calc(13px + var(--admin-font-step, 0px));
   font-variant-numeric: tabular-nums;
   color: var(--color-text-secondary);
 }
-
 .ui-incident-acknowledged {
   color: var(--color-text-muted);
   font-size: calc(12px + var(--admin-font-step, 0px));
@@ -3361,62 +3363,76 @@ button,
 
 .ui-event-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 10rem 8rem;
+  grid-template-columns: minmax(0, 1fr) 32px;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   padding: 12px 16px;
-  min-height: 82px;
+  min-height: 88px;
   transition: background-color 0.14s ease;
 }
 
-.ui-event-list {
-  /* Bare list, same as the monitors and incidents surfaces. */
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-}
-
 .ui-event-head {
-  min-height: 37px;
-  border-bottom: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
+  min-height: 44px;
+  padding-block: 0;
+}
+
+.ui-event-row-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(7rem, 17%) minmax(6rem, 14%);
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ui-event-row-content:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.ui-event-duration,
+.ui-event-state {
   font-size: calc(13px + var(--admin-font-step, 0px));
-  font-weight: 500;
+  color: var(--color-text-secondary);
 }
 
-.ui-event-row:hover {
-  background: color-mix(in srgb, var(--color-bg-secondary) 62%, transparent);
+.ui-event-state[data-open='true'] {
+  color: var(--color-down);
 }
 
-@media (max-width: 1023px) {
+.ui-event-filter {
+  width: 9rem;
+  flex: 0 0 auto;
+}
+
+.ui-event-filter .ui-select {
+  min-height: var(--admin-control-height);
+}
+
+@media (max-width: 639px) {
   .ui-event-row {
-    grid-template-columns: minmax(0, 1fr) 6.5rem;
-    gap: 12px;
+    gap: 8px;
+    padding-inline: 10px;
   }
 
-  .ui-event-row > *:nth-child(2),
-  .ui-event-row > *:nth-child(3) {
+  .ui-event-row-content {
+    grid-template-columns: minmax(0, 1fr) minmax(4.5rem, 30%);
+    gap: 4px 8px;
+  }
+
+  .ui-event-main {
+    grid-row: span 2;
+  }
+
+  .ui-event-state {
+    grid-column: 2;
+    font-size: calc(12px + var(--admin-font-step, 0px));
+  }
+
+  .ui-event-head .ui-event-state {
     display: none;
   }
 }
-
-.ui-event-mark {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  flex: 0 0 auto;
-  place-items: center;
-  border-radius: 9999px;
-  color: var(--color-down);
-  background: color-mix(in srgb, var(--color-down) 14%, transparent);
-}
-
-.ui-event-mark-resolved {
-  color: var(--color-up);
-  background: color-mix(in srgb, var(--color-up) 14%, transparent);
-}
-
 /* Monitor detail: reference-style stat cards and uptime table. */
 .ui-stat-card {
   border-radius: var(--radius-lg);

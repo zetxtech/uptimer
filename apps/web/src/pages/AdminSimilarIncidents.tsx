@@ -149,13 +149,7 @@ export function AdminSimilarIncidents() {
               className="ui-incident-list overflow-hidden"
               rows={3}
               rowClassName="ui-incident-row ui-incident-grid ui-incident-grid-no-selection"
-              cells={[
-                'w-56',
-                'hidden w-32 lg:block',
-                'w-16',
-                'hidden w-24 sm:block',
-                'ml-auto h-5 w-5',
-              ]}
+              cells={['w-56', 'w-16', 'hidden w-24 sm:block', 'ml-auto h-5 w-5']}
             />
           ) : groupQuery.isError ? (
             <div role="alert" className="ui-panel p-4 text-status-down">

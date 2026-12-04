@@ -279,7 +279,7 @@ function EventDetail({ eventId }: { eventId: number }) {
             className="overflow-hidden rounded-lg border border-line bg-surface"
             rows={4}
             rowClassName="ui-event-row"
-            cells={['w-52', 'hidden w-40 lg:block', 'hidden w-24 lg:block', 'w-20']}
+            cells={['w-52', 'ml-auto h-5 w-5']}
           />
         </main>
       </AdminShell>

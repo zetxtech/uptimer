@@ -8,10 +8,10 @@ import {
   type IncidentSortMode,
 } from './IncidentSortControl';
 import { MenuItem, MenuSeparator, RowMenu } from './MonitorList';
+import { IncidentStatusMark } from './IncidentStatusMark';
 import { cn } from './ui';
 import { incidentImpactLabel, incidentStatusLabel } from '../i18n/labels';
-import { formatDuration, formatRelativeTime } from '../utils/datetime';
-
+import { formatProseDuration, formatRelativeTime } from '../utils/datetime';
 type IncidentDisplayRow = {
   id: number;
   groupId: number | null;
@@ -197,9 +197,10 @@ export function AdminIncidentList({
           <span className="ui-incident-header-label">
             {t('admin_dashboard.incident_col_incident')}
           </span>
-          <span className="ui-incident-monitors">{t('common.monitors')}</span>
           <span>{t('admin_dashboard.incident_col_length')}</span>
-          <span>{t('admin_dashboard.incident_col_acknowledged')}</span>
+          <span className="ui-incident-acknowledged">
+            {t('admin_dashboard.incident_col_acknowledged')}
+          </span>
           <div className="flex items-center justify-end gap-1">
             {showHeaderControls ? (
               <>
@@ -291,33 +292,10 @@ export function AdminIncidentList({
                   ) : null}
                 </div>
                 <div className="flex min-w-0 items-start gap-3">
-                  <span
-                    className={cn(
-                      'ui-incident-row-status',
-                      !ongoing && 'ui-incident-row-status-resolved',
-                    )}
-                    role="img"
-                    aria-label={`${incidentStatusLabel(incident.status, t)} · ${incidentImpactLabel(incident.impact, t)}`}
-                  >
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={1.5}
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d={
-                          ongoing
-                            ? 'M12 9v3.75m0 3h.008M20.618 5.984A15.557 15.557 0 0 1 12 2.25a15.557 15.557 0 0 1-8.618 3.734A15.58 15.58 0 0 0 3 9.75c0 6.116 3.52 11.154 9 12.75 5.48-1.596 9-6.634 9-12.75 0-1.293-.132-2.554-.382-3.766Z'
-                            : 'm9 12.75 2.25 2.25L15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z'
-                        }
-                      />
-                    </svg>
-                  </span>
+                  <IncidentStatusMark
+                    resolved={!ongoing}
+                    label={`${incidentStatusLabel(incident.status, t)} · ${incidentImpactLabel(incident.impact, t)}`}
+                  />
                   <div className="min-w-0">
                     <div className="ui-incident-name truncate" title={incident.title}>
                       {row.isSimilar
@@ -355,15 +333,25 @@ export function AdminIncidentList({
                         </span>
                       ) : null}
                     </div>
+                    {monitorNames && monitorNames !== incident.title ? (
+                      <div className="ui-incident-row-meta truncate" title={monitorNames}>
+                        {monitorNames}
+                      </div>
+                    ) : null}
+                    {acknowledgedCount > 0 ? (
+                      <div className="ui-incident-mobile-ack ui-incident-row-meta">
+                        {t('admin_dashboard.incident_acknowledged_label')}
+                        {row.isSimilar && acknowledgedCount < row.incidents.length
+                          ? ` ${acknowledgedCount}/${row.incidents.length}`
+                          : ''}
+                      </div>
+                    ) : null}
                   </div>
-                </div>
-                <div className="ui-incident-monitors truncate" title={monitorNames}>
-                  {monitorNames || '—'}
                 </div>
                 <div className="ui-incident-length">
                   {ongoing
                     ? t('admin_dashboard.incident_ongoing')
-                    : formatDuration(Math.max(0, resolvedAt - startedAt))}
+                    : formatProseDuration(Math.max(0, resolvedAt - startedAt), locale, true)}{' '}
                 </div>
                 <div className="ui-incident-acknowledged">
                   {acknowledgedCount > 0 ? (
