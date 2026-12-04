@@ -131,8 +131,8 @@ describe('probe history API', () => {
     vi.spyOn(Date, 'now').mockReturnValue(now * 1000);
     const database = new DatabaseSync(':memory:');
     database.exec(`CREATE TABLE monitors (id INTEGER PRIMARY KEY); INSERT INTO monitors VALUES (1);
-      CREATE TABLE probes (id TEXT PRIMARY KEY, name TEXT, scope TEXT, region TEXT);
-      INSERT INTO probes VALUES ('cn', 'China', 'domestic', 'cn'), ('us', 'US', 'overseas', 'us');`);
+      CREATE TABLE probes (id TEXT PRIMARY KEY, name TEXT, scope TEXT, region TEXT, is_enabled INTEGER NOT NULL DEFAULT 1);
+      INSERT INTO probes VALUES ('cn', 'China', 'domestic', 'cn', 1), ('us', 'US', 'overseas', 'us', 1), ('cf-do', 'Retired global probe', 'overseas', 'legacy-global', 0);`);
     database.exec(
       readFileSync(new URL('../migrations/0016_probe_check_results.sql', import.meta.url), 'utf8'),
     );
@@ -142,10 +142,19 @@ describe('probe history API', () => {
     insert.run(1, 'cn', now - 30, 'up', 120);
     insert.run(1, 'cn', now - 20, 'down', null);
     insert.run(1, 'us', now - 10, 'up', 250);
+    insert.run(1, 'cf-do', now - 5, 'up', 90);
     try {
       const env = { DB: sqliteD1(database) } as Env;
-      const response = await adminAnalyticsRoutes.request('/monitors/1/probe-history', {}, env);
+      const response = await adminAnalyticsRoutes.request(
+        '/monitors/1/probe-history?range=7d',
+        {},
+        env,
+      );
       const body = await response.json();
+      expect(body.probes.map((probe: { probe_id: string }) => probe.probe_id)).toEqual([
+        'cn',
+        'us',
+      ]);
       expect(body.probes).toMatchObject([
         { probe_id: 'cn', points: [{ avg_latency_ms: 100, checks_up: 2, checks_down: 1 }] },
         { probe_id: 'us', points: [{ avg_latency_ms: 250, checks_up: 1, checks_down: 0 }] },

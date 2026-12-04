@@ -422,7 +422,7 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
     range === '7d' || range === '30d'
       ? ((
           await c.env.DB.prepare(
-            'SELECT COUNT(DISTINCT probe_id) AS probe_count FROM probe_check_results WHERE monitor_id = ?1 AND checked_at >= ?2 AND checked_at <= ?3',
+            'SELECT COUNT(DISTINCT r.probe_id) AS probe_count FROM probe_check_results r INNER JOIN probes p ON p.id = r.probe_id AND p.is_enabled = 1 WHERE r.monitor_id = ?1 AND r.checked_at >= ?2 AND r.checked_at <= ?3',
           )
             .bind(monitorId, start, end)
             .first<{ probe_count: number }>()
@@ -440,7 +440,7 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
         SUM(CASE WHEN r.status = 'up' THEN 1 ELSE 0 END) AS checks_up,
         SUM(CASE WHEN r.status = 'down' THEN 1 ELSE 0 END) AS checks_down,
         SUM(CASE WHEN r.status NOT IN ('up', 'down') THEN 1 ELSE 0 END) AS checks_unknown
-      FROM probe_check_results r LEFT JOIN probes p ON p.id = r.probe_id
+      FROM probe_check_results r INNER JOIN probes p ON p.id = r.probe_id AND p.is_enabled = 1
       WHERE r.monitor_id = ?1 AND r.checked_at >= ?3 AND r.checked_at <= ?4
       GROUP BY r.probe_id, bucket_at
       ORDER BY r.probe_id, bucket_at
