@@ -653,6 +653,35 @@ describe('public homepage route', () => {
     expect(bodyReads).toEqual(['homepage']);
   });
 
+  it('uses the last successful edge snapshot only when D1 is unavailable', async () => {
+    const store = new Map<string, Response>();
+    installCacheMock(store);
+    const payload = samplePayload(190);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(200 * 1000);
+    const handlers: FakeD1QueryHandler[] = [
+      {
+        match: 'from public_snapshots',
+        first: (args) =>
+          args[0] === 'homepage'
+            ? { generated_at: payload.generated_at, body_json: JSON.stringify(payload) }
+            : null,
+      },
+    ];
+    const path = '/api/v1/public/homepage';
+    const origin = 'https://one.example.com';
+    expect((await requestHomepageViaApp(path, handlers, origin)).status).toBe(200);
+    await Promise.resolve();
+    const freshKey = [...store.keys()].find((key) => !key.includes('__uptimer_stale_cache_key'));
+    expect(freshKey).toBeTruthy();
+    store.delete(freshKey!);
+    clock.mockReturnValue(3_800 * 1000);
+    const failure = await requestHomepageViaApp(path, [], origin);
+    expect(failure.status).toBe(200);
+    expect(failure.headers.get('X-Uptimer-Snapshot-Stale')).toBe('1');
+    expect(failure.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await failure.json()).toEqual(payload);
+  });
+
   it('serves a fresh homepage snapshot at the max-age boundary via the worker hot path', async () => {
     const payload = samplePayload(140);
     let metadataReads = 0;

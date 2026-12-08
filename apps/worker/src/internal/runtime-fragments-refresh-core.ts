@@ -5,6 +5,7 @@ import {
   type MonitorRuntimeUpdate,
 } from '../public/monitor-runtime';
 import { rebuildPublicMonitorRuntimeSnapshot } from '../public/monitor-runtime-bootstrap';
+import { refreshRegionalMonitorRuntimeSnapshot } from '../public/regional-runtime';
 import {
   readMonitorRuntimeUpdateFragments,
   readMonitorRuntimeUpdateFragmentsPage,
@@ -112,6 +113,10 @@ export async function refreshMonitorRuntimeSnapshotFromUpdateFragments(opts: {
     opts.trace?.setLabel('now', opts.now);
     opts.trace?.setLabel('fragment_max_age_s', maxAgeSeconds);
 
+    if (opts.env.UPTIMER_DO_PROBES === '1') {
+      await refreshRegionalMonitorRuntimeSnapshot(opts.env.DB, opts.now);
+    }
+
     const fragmentRead = opts.trace
       ? await opts.trace.timeAsync(
           'runtime_fragments_read',
@@ -187,6 +192,10 @@ export async function refreshMonitorRuntimeSnapshotFromUpdateFragmentsPage(opts:
     opts.trace?.setLabel('fragment_max_age_s', maxAgeSeconds);
     opts.trace?.setLabel('runtime_update_offset', updateOffset);
     opts.trace?.setLabel('runtime_update_limit', updateLimit);
+
+    if (updateOffset === 0 && opts.env.UPTIMER_DO_PROBES === '1') {
+      await refreshRegionalMonitorRuntimeSnapshot(opts.env.DB, opts.now);
+    }
 
     const fragmentRead = opts.trace
       ? await opts.trace.timeAsync(

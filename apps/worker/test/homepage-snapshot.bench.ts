@@ -177,7 +177,7 @@ function createDbForScenario(scenario: Scenario, now: number) {
       first: () => ({ value: '3' }),
     },
     {
-      match: 'row_number() over',
+      match: 'order by checked_at desc, id desc limit ?1',
       all: () => rows.heartbeats,
     },
     {

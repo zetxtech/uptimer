@@ -339,42 +339,37 @@ export async function listHeartbeatsByMonitorId(
 ): Promise<Map<number, PublicStatusResponse['monitors'][number]['heartbeats']>> {
   const byMonitor = new Map<number, PublicStatusResponse['monitors'][number]['heartbeats']>();
 
-  const ids = [...new Set(monitorIds)].filter((id) => Number.isFinite(id));
-  if (ids.length === 0) return byMonitor;
+  if (!Number.isFinite(limitPerMonitor) || limitPerMonitor < 1) return byMonitor;
 
-  const placeholders = ids.map((_, idx) => `?${idx + 2}`).join(', ');
-  const sql = `
-    SELECT monitor_id, checked_at, status, latency_ms
-    FROM (
-      SELECT
-        id,
-        monitor_id,
-        checked_at,
-        status,
-        latency_ms,
-        ROW_NUMBER() OVER (
-          PARTITION BY monitor_id
-          ORDER BY checked_at DESC, id DESC
-        ) AS rn
-      FROM check_results
-      WHERE monitor_id IN (${placeholders})
-    )
-    WHERE rn <= ?1
-    ORDER BY monitor_id, checked_at DESC, id DESC
-  `;
-
-  const { results } = await db
-    .prepare(sql)
-    .bind(limitPerMonitor, ...ids)
-    .all<HeartbeatRow>();
-  for (const r of results ?? []) {
-    appendMapValue(byMonitor, r.monitor_id, {
-      checked_at: r.checked_at,
-      status: toCheckStatus(r.status),
-      latency_ms: r.latency_ms,
-    });
+  for (const ids of chunkPositiveIntegerIds(monitorIds, 24)) {
+    const queries = ids.map(
+      (_, index) => `
+      SELECT id, monitor_id, checked_at, status, latency_ms
+      FROM (
+        SELECT id, monitor_id, checked_at, status, latency_ms
+        FROM check_results
+        WHERE monitor_id = ?${index + 2}
+        ORDER BY checked_at DESC, id DESC
+        LIMIT ?1
+      )`,
+    );
+    const sql = `
+      SELECT monitor_id, checked_at, status, latency_ms
+      FROM (${queries.join(' UNION ALL ')})
+      ORDER BY monitor_id, checked_at DESC, id DESC
+    `;
+    const { results } = await db
+      .prepare(sql)
+      .bind(Math.floor(limitPerMonitor), ...ids)
+      .all<HeartbeatRow>();
+    for (const r of results ?? []) {
+      appendMapValue(byMonitor, r.monitor_id, {
+        checked_at: r.checked_at,
+        status: toCheckStatus(r.status),
+        latency_ms: r.latency_ms,
+      });
+    }
   }
-
   return byMonitor;
 }
 
@@ -645,9 +640,8 @@ async function computeTodayPartialUptimeBatchSql(
             PARTITION BY cr.monitor_id
             ORDER BY cr.checked_at
           ) AS prev_status
-        FROM check_results cr
-        JOIN effective e ON e.monitor_id = cr.monitor_id
-        WHERE e.start_at IS NOT NULL
+        FROM effective e
+        CROSS JOIN check_results cr ON cr.monitor_id = e.monitor_id        WHERE e.start_at IS NOT NULL
           AND cr.checked_at >= max(0, e.start_at - e.interval_sec * 2)
           AND cr.checked_at < ?2
       ),

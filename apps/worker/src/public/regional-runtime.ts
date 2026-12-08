@@ -1,0 +1,169 @@
+import { computeTodayPartialUptimeBatch, listHeartbeatsByMonitorId } from './data';
+import {
+  MONITOR_RUNTIME_HEARTBEAT_POINTS,
+  readPublicMonitorRuntimeSnapshot,
+  runtimeEntryToHeartbeats,
+  runtimeHeartbeatsToGapSec,
+  toRuntimeStatusCode,
+  utcDayStart,
+  writePublicMonitorRuntimeSnapshot,
+  type PublicMonitorRuntimeEntry,
+} from './monitor-runtime';
+import { rebuildPublicMonitorRuntimeSnapshot } from './monitor-runtime-bootstrap';
+
+type RegionalMonitorRow = {
+  id: number;
+  interval_sec: number;
+  created_at: number;
+  state_status: string | null;
+  last_checked_at: number | null;
+};
+
+type HistoryPoint = ReturnType<typeof runtimeEntryToHeartbeats>[number];
+
+function historyChangedBefore(
+  previous: PublicMonitorRuntimeEntry,
+  history: readonly HistoryPoint[],
+  checkpoint: number,
+): boolean {
+  const oldHistory = runtimeEntryToHeartbeats(previous);
+  if (oldHistory.length === 0 || history.length === 0) return false;
+  const sharedStart = Math.max(
+    oldHistory[oldHistory.length - 1]!.checked_at,
+    history[history.length - 1]!.checked_at,
+  );
+  const signature = (points: readonly HistoryPoint[]) =>
+    points
+      .filter((point) => point.checked_at > sharedStart && point.checked_at < checkpoint)
+      .map((point) => `${point.checked_at}:${point.status}`)
+      .join(',');
+  return signature(oldHistory) !== signature(history);
+}
+
+export async function refreshRegionalMonitorRuntimeSnapshot(
+  db: D1Database,
+  now: number,
+): Promise<boolean> {
+  const { results } = await db
+    .prepare(
+      `
+      SELECT m.id, m.interval_sec, m.created_at, s.status AS state_status, s.last_checked_at
+      FROM monitors m
+      LEFT JOIN monitor_state s ON s.monitor_id = m.id
+      WHERE m.is_active = 1 AND m.probe_mode = 'multi_region'
+      ORDER BY m.id
+    `,
+    )
+    .all<RegionalMonitorRow>();
+  const monitors = results ?? [];
+  if (monitors.length === 0) return false;
+
+  const dayStart = utcDayStart(now);
+  const snapshot =
+    (await readPublicMonitorRuntimeSnapshot(db, now, 24 * 60 * 60)) ??
+    (await rebuildPublicMonitorRuntimeSnapshot(db, now));
+  const previousById = new Map(snapshot.monitors.map((entry) => [entry.monitor_id, entry]));
+  const historyById = await listHeartbeatsByMonitorId(
+    db,
+    monitors.map((monitor) => monitor.id),
+    MONITOR_RUNTIME_HEARTBEAT_POINTS,
+  );
+  const nextById = new Map(previousById);
+
+  const groups = new Map<
+    string,
+    Array<{
+      monitor: RegionalMonitorRow;
+      previous: PublicMonitorRuntimeEntry | undefined;
+      history: HistoryPoint[];
+      checkpoint: number;
+      start: number;
+    }>
+  >();
+
+  for (const monitor of monitors) {
+    const history: HistoryPoint[] = (historyById.get(monitor.id) ?? []).filter(
+      (point) => point.checked_at <= now,
+    );
+    const lastCheckedAt = history[0]?.checked_at ?? monitor.last_checked_at;
+    const checkpoint = Math.max(dayStart, Math.min(now, lastCheckedAt ?? dayStart));
+    const previous = previousById.get(monitor.id);
+    // Materialize only through an observed check. The live tail is derived on read.
+    const canReuse =
+      previous !== undefined &&
+      previous.created_at === monitor.created_at &&
+      previous.interval_sec === monitor.interval_sec &&
+      previous.materialized_at === Math.max(dayStart, previous.last_checked_at ?? dayStart) &&
+      previous.materialized_at <= checkpoint &&
+      previous.range_start_at !== null &&
+      !historyChangedBefore(previous, history, previous.materialized_at);
+    const start = canReuse ? previous.materialized_at : dayStart;
+    const key = `${start}:${checkpoint}`;
+    const group = groups.get(key) ?? [];
+    group.push({ monitor, previous: canReuse ? previous : undefined, history, checkpoint, start });
+    groups.set(key, group);
+  }
+
+  for (const group of groups.values()) {
+    const { start, checkpoint } = group[0]!;
+    const totals =
+      checkpoint > start
+        ? await computeTodayPartialUptimeBatch(
+            db,
+            group.map(({ monitor }) => ({
+              id: monitor.id,
+              interval_sec: monitor.interval_sec,
+              created_at: monitor.created_at,
+              last_checked_at: monitor.last_checked_at,
+            })),
+            start,
+            checkpoint,
+          )
+        : new Map();
+    for (const { monitor, previous, history } of group) {
+      const delta = totals.get(monitor.id);
+      const totalSec = (previous?.total_sec ?? 0) + (delta?.total_sec ?? 0);
+      const downtimeSec = (previous?.downtime_sec ?? 0) + (delta?.downtime_sec ?? 0);
+      const unknownSec = (previous?.unknown_sec ?? 0) + (delta?.unknown_sec ?? 0);
+      const uptimeSec = (previous?.uptime_sec ?? 0) + (delta?.uptime_sec ?? 0);
+      const latest = history[0];
+      const lastCheckedAt = latest?.checked_at ?? monitor.last_checked_at;
+      nextById.set(monitor.id, {
+        monitor_id: monitor.id,
+        created_at: monitor.created_at,
+        interval_sec: monitor.interval_sec,
+        range_start_at:
+          totalSec > 0
+            ? checkpoint - totalSec
+            : (previous?.range_start_at ??
+              (monitor.created_at < dayStart
+                ? dayStart
+                : lastCheckedAt !== null && lastCheckedAt >= monitor.created_at
+                  ? Math.min(checkpoint, lastCheckedAt)
+                  : null)),
+        materialized_at: checkpoint,
+        last_checked_at: lastCheckedAt,
+        last_status_code: toRuntimeStatusCode(latest?.status ?? monitor.state_status),
+        last_outage_open: monitor.state_status === 'down',
+        total_sec: totalSec,
+        downtime_sec: downtimeSec,
+        unknown_sec: unknownSec,
+        uptime_sec: uptimeSec,
+        heartbeat_gap_sec: runtimeHeartbeatsToGapSec(history.map((point) => point.checked_at)),
+        heartbeat_latency_ms: history.map((point) => point.latency_ms),
+        heartbeat_status_codes: history.map((point) => toRuntimeStatusCode(point.status)).join(''),
+      });
+    }
+  }
+
+  await writePublicMonitorRuntimeSnapshot(
+    db,
+    {
+      ...snapshot,
+      generated_at: now,
+      monitors: [...nextById.values()].sort((a, b) => a.monitor_id - b.monitor_id),
+    },
+    now,
+  );
+  return true;
+}

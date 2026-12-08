@@ -567,9 +567,8 @@ async function computePartialUptimeTotalsSql(
               PARTITION BY cr.monitor_id
               ORDER BY cr.checked_at
             ) AS prev_status
-          FROM check_results cr
-          JOIN effective e ON e.monitor_id = cr.monitor_id
-          WHERE e.start_at IS NOT NULL
+          FROM effective e
+          CROSS JOIN check_results cr ON cr.monitor_id = e.monitor_id          WHERE e.start_at IS NOT NULL
             AND cr.checked_at >= max(0, e.start_at - e.interval_sec * 2)
             AND cr.checked_at < ?2
         ),
@@ -1517,9 +1516,8 @@ publicUiRoutes.get('/monitors/:id/uptime', async (c) => {
                 PARTITION BY cr.monitor_id
                 ORDER BY cr.checked_at
               ) AS prev_status
-            FROM check_results cr
-            JOIN effective e ON e.monitor_id = cr.monitor_id
-            WHERE e.start_at IS NOT NULL
+            FROM effective e
+            CROSS JOIN check_results cr ON cr.monitor_id = e.monitor_id            WHERE e.start_at IS NOT NULL
               AND cr.checked_at >= max(0, e.start_at - e.interval_sec * 2)
               AND cr.checked_at < ?2
           ),
@@ -1687,9 +1685,8 @@ publicUiRoutes.get('/monitors/:id/uptime', async (c) => {
                 PARTITION BY cr.monitor_id
                 ORDER BY cr.checked_at
               ) AS prev_status
-            FROM check_results cr
-            JOIN effective e ON e.monitor_id = cr.monitor_id
-            WHERE e.start_at IS NOT NULL
+            FROM effective e
+            CROSS JOIN check_results cr ON cr.monitor_id = e.monitor_id            WHERE e.start_at IS NOT NULL
               AND cr.checked_at >= max(0, e.start_at - e.interval_sec * 2)
               AND cr.checked_at < ?2
           ),

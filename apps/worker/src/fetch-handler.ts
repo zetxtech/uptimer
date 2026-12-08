@@ -263,7 +263,7 @@ const HOT_PUBLIC_STALE_CACHE_KEY_PARAM = '__uptimer_stale_cache_key';
 const HOT_PUBLIC_CACHED_AT_HEADER = 'X-Uptimer-Hot-Cached-At';
 const HOT_PUBLIC_ORIGINAL_CACHE_CONTROL_HEADER = 'X-Uptimer-Hot-Original-Cache-Control';
 const HOT_PUBLIC_STALE_MAX_AGE_SECONDS = 60;
-const HOT_PUBLIC_STALE_STORAGE_TTL_SECONDS = 120;
+const HOT_PUBLIC_STALE_STORAGE_TTL_SECONDS = 24 * 60 * 60;
 const PUBLIC_STATIC_STALE_MAX_SECONDS = 10 * 60;
 const HOT_PUBLIC_CACHE_PATHS = new Set([
   '/api/v1/public/homepage',
@@ -329,47 +329,53 @@ function stripHotPublicCacheInternalHeaders(res: Response): Response {
   return out;
 }
 
-function toHotPublicStaleResponse(res: Response): Response | null {
+function toHotPublicStaleResponse(res: Response, errorFallback = false): Response | null {
   const cachedAtRaw = res.headers.get(HOT_PUBLIC_CACHED_AT_HEADER);
   const cachedAt = cachedAtRaw ? Number.parseInt(cachedAtRaw, 10) : NaN;
-  if (!Number.isFinite(cachedAt)) {
-    return null;
-  }
-  const now = Math.floor(Date.now() / 1000);
-  if (now - cachedAt > HOT_PUBLIC_STALE_MAX_AGE_SECONDS) {
-    return null;
-  }
+  if (!Number.isFinite(cachedAt)) return null;
+
+  const age = Math.floor(Date.now() / 1000) - cachedAt;
+  const maxAge = errorFallback
+    ? HOT_PUBLIC_STALE_STORAGE_TTL_SECONDS
+    : HOT_PUBLIC_STALE_MAX_AGE_SECONDS;
+  if (age < 0 || age > maxAge) return null;
 
   const out = new Response(res.body, res);
   out.headers.delete(HOT_PUBLIC_CACHED_AT_HEADER);
-  out.headers.set(
-    'Cache-Control',
-    'public, max-age=0, stale-while-revalidate=30, stale-if-error=30',
-  );
+  if (errorFallback) {
+    out.headers.set('Cache-Control', 'private, no-store');
+    out.headers.set('X-Uptimer-Snapshot-Stale', '1');
+    out.headers.set('X-Uptimer-Snapshot-Age', String(age));
+  } else {
+    out.headers.set(
+      'Cache-Control',
+      'public, max-age=0, stale-while-revalidate=30, stale-if-error=30',
+    );
+  }
   return out;
 }
 
-async function matchHotPublicCache(req: Request, origin: string | null): Promise<Response | null> {
+async function matchHotPublicCache(
+  req: Request,
+  origin: string | null,
+  errorFallback = false,
+): Promise<Response | null> {
   const cachePromise = openHotPublicCache();
-  if (!cachePromise) {
-    return null;
-  }
+  if (!cachePromise) return null;
 
   try {
     const cache = await cachePromise;
-    const fresh = await cache.match(buildHotPublicCacheKey(req, origin));
-    if (fresh) {
-      return stripHotPublicCacheInternalHeaders(fresh);
+    if (!errorFallback) {
+      const fresh = await cache.match(buildHotPublicCacheKey(req, origin));
+      if (fresh) return stripHotPublicCacheInternalHeaders(fresh);
     }
-
     const stale = await cache.match(buildHotPublicCacheKey(req, origin, 'stale'));
-    return stale ? toHotPublicStaleResponse(stale) : null;
+    return stale ? toHotPublicStaleResponse(stale, errorFallback) : null;
   } catch (err) {
     console.warn('public hot cache: match failed', err);
     return null;
   }
 }
-
 function putHotPublicCache(
   ctx: ExecutionContext,
   req: Request,
@@ -775,6 +781,10 @@ export async function handleFetch(
         : routeRes;
       const response = applyCorsHeaders(res, origin, 'GET, OPTIONS');
       if (canUseHotPublicCache) {
+        if (response.status >= 500) {
+          const stale = await matchHotPublicCache(normalizedRequest, origin, true);
+          if (stale) return stale;
+        }
         putHotPublicCache(ctx, normalizedRequest, origin, response);
       }
       return response;
@@ -786,6 +796,10 @@ export async function handleFetch(
         : routeRes;
       const response = applyCorsHeaders(res, origin, 'GET, OPTIONS');
       if (canUseHotPublicCache) {
+        if (response.status >= 500) {
+          const stale = await matchHotPublicCache(normalizedRequest, origin, true);
+          if (stale) return stale;
+        }
         putHotPublicCache(ctx, normalizedRequest, origin, response);
       }
       return response;
@@ -794,6 +808,10 @@ export async function handleFetch(
       const res = await handlePublicStatus(normalizedRequest, env, ctx);
       const response = applyCorsHeaders(res, origin, 'GET, OPTIONS');
       if (canUseHotPublicCache) {
+        if (response.status >= 500) {
+          const stale = await matchHotPublicCache(normalizedRequest, origin, true);
+          if (stale) return stale;
+        }
         putHotPublicCache(ctx, normalizedRequest, origin, response);
       }
       return response;
@@ -823,6 +841,13 @@ export async function handleFetch(
       return applyCorsHeaders(res, origin, 'GET, OPTIONS');
     }
   } catch (err) {
+    if (
+      canUseHotPublicCache &&
+      (err instanceof AppError ? err.status >= 500 : !isZodErrorLike(err))
+    ) {
+      const stale = await matchHotPublicCache(normalizedRequest, origin, true);
+      if (stale) return stale;
+    }
     if (err instanceof AppError) {
       const res = jsonError(err.status, err.code, err.message);
       return applyCorsHeaders(

@@ -154,7 +154,7 @@ function createEnvForScenario(scenario: Scenario): {
       }),
     },
     {
-      match: 'row_number() over',
+      match: 'order by checked_at desc, id desc limit ?1',
       all: () =>
         dueRows.slice(0, 12).flatMap((row) =>
           Array.from({ length: 30 }, (_, index) => ({

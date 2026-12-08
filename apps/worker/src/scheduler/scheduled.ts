@@ -2019,7 +2019,7 @@ export async function runScheduledTick(env: Env, ctx: ExecutionContext): Promise
       }
       return shouldUseScheduledShardedContinuation(env)
         ? startShardedPublicSnapshotContinuationViaService(env, {
-            refreshRuntimeFragments: false,
+            refreshRuntimeFragments: shouldUseScheduledRuntimeFragmentPipeline(env),
           }).catch((err) => {
             console.warn('scheduled sharded public snapshot continuation failed', err);
             return queueShardedPublicSnapshotWork();
@@ -2336,7 +2336,7 @@ export async function runScheduledTick(env: Env, ctx: ExecutionContext): Promise
         !requiresFullHomepageRefresh
       ) {
         return startShardedPublicSnapshotContinuationViaService(env, {
-          refreshRuntimeFragments: activeRuntimeFragmentPipeline,
+          refreshRuntimeFragments: shouldUseScheduledRuntimeFragmentPipeline(env),
         }).catch(async (err) => {
           console.warn('sharded continuation: service start failed', err);
           if (activeRuntimeFragmentPipeline) {
