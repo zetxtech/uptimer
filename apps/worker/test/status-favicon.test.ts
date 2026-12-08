@@ -38,25 +38,36 @@ describe('status favicon', () => {
     expect(assets[2]).toContain('#ff4e60');
     expect(assets[1]).not.toContain('#ff4e60');
     expect(faviconPath('partial')).toBe('/uptimer-mark-partial-v2.svg');
-    expect(assets[4]).toContain('#facc15');
+    expect(assets[4]).toContain('#d9824b');
+    expect(assets[4]).not.toContain('#facc15');
     expect(assets[4]).not.toContain('#fbbf24');
     expect(assets[4]).not.toContain('#ff4e60');
     expect(assets[4]).not.toContain('#20e68c');
   });
 
-  it('uses warning yellow for partial outages and red for major outages', () => {
+  it('uses a warm orange for partial outages and red for major outages', () => {
     const styles = readFileSync(new URL('../../web/src/styles.css', import.meta.url), 'utf8');
+    expect(styles).toMatch(/\.ui-robot-page\s*\{\s*--robot-warning:\s*#c87845;/);
     expect(styles).toMatch(
-      /\.ui-robot-summary-card\[data-status='partial_outage'\] \.ui-robot-summary-mark\s*\{\s*background:\s*#eab308;/,
+      /\.ui-robot-summary-card\[data-status='partial_outage'\]\s*\{\s*--robot-summary-color:\s*var\(--robot-warning\);/,
     );
     expect(styles).toMatch(
-      /\.ui-robot-summary-card\[data-status='major_outage'\] \.ui-robot-summary-mark\s*\{\s*background:\s*#ed515d;/,
+      /\.ui-robot-summary-card\[data-status='major_outage'\]\s*\{\s*--robot-summary-color:\s*var\(--color-down\);/,
     );
     expect(styles).toMatch(
-      /\.ui-robot-summary-card\[data-status='partial_outage'\] \.ui-robot-summary-title strong\s*\{\s*color:\s*#b98508;/,
+      /\.ui-robot-service-state\[data-status='maintenance'\]\s*\{\s*color:\s*var\(--robot-maintenance\);/,
     );
     expect(styles).toMatch(
-      /\.ui-robot-summary-card\[data-status='major_outage'\] \.ui-robot-summary-title strong\s*\{\s*color:\s*#ed515d;/,
+      /\.ui-robot-service-state\[data-status='paused'\]\s*\{\s*color:\s*var\(--robot-paused\);/,
     );
+  });
+
+  it('exposes the admin portal from the public status header', () => {
+    const header = readFileSync(
+      new URL('../../web/src/components/UptimeRobotHeader.tsx', import.meta.url),
+      'utf8',
+    );
+    expect(header).toContain('to={ADMIN_PATH}');
+    expect(header).toContain("t('status_page.admin_portal')");
   });
 });

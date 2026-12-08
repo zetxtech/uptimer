@@ -16,7 +16,13 @@ import {
   fetchPublicUptimeOverview,
   fetchUptime,
 } from '../api/client';
-import type { Incident, IncidentSummary, Outage, PublicHomepageResponse, UptimeResponse } from '../api/types';
+import type {
+  Incident,
+  IncidentSummary,
+  Outage,
+  PublicHomepageResponse,
+  UptimeResponse,
+} from '../api/types';
 import { DayDowntimeModal } from '../components/DayDowntimeModal';
 import { Markdown } from '../components/Markdown';
 import { PublicDialog } from '../components/PublicDialog';
@@ -157,7 +163,11 @@ function IncidentCard({
         <time dateTime={new Date(incident.started_at * 1000).toISOString()}>
           {formatDateTime(incident.started_at, timeZone, locale)}
         </time>
-        <span className={incident.status === 'resolved' ? 'text-status-up' : 'text-status-paused'}>
+        <span
+          className={
+            incident.status === 'resolved' ? 'text-status-up' : 'ui-robot-incident-state-active'
+          }
+        >
           {incidentStatusLabel(incident.status, t)}
         </span>
       </div>
@@ -196,7 +206,7 @@ function IncidentDetail({
           <div className="flex flex-wrap items-center gap-2">
             <Badge
               variant={
-                incident.impact === 'critical' || incident.impact === 'major' ? 'down' : 'paused'
+                incident.impact === 'critical' || incident.impact === 'major' ? 'down' : 'info'
               }
             >
               {incidentImpactLabel(incident.impact, t)}
@@ -290,13 +300,18 @@ function IncidentDetail({
   );
 }
 
-
 function StatusPageSkeleton() {
   const { t } = useI18n();
 
   return (
     <div className="ui-robot-page" aria-busy="true">
-      <UptimeRobotHeader siteTitle="Uptimer" lastUpdatedAt={null} nextUpdateInSec={null} timeZone="UTC" onSubscribe={() => {}} />
+      <UptimeRobotHeader
+        siteTitle="Uptimer"
+        lastUpdatedAt={null}
+        nextUpdateInSec={null}
+        timeZone="UTC"
+        onSubscribe={() => {}}
+      />
       <div className="ui-robot-container ui-robot-summary-wrap">
         <div className="ui-robot-summary-card">
           <div className="ui-skeleton h-9 w-9 shrink-0 rounded-full" />
@@ -307,7 +322,9 @@ function StatusPageSkeleton() {
       <main className="ui-robot-container ui-robot-main">
         <section>
           <div className="ui-robot-section-heading">
-            <h2>{t('status_page.uptime')} <span>{t('status_page.last_90_days')}</span></h2>
+            <h2>
+              {t('status_page.uptime')} <span>{t('status_page.last_90_days')}</span>
+            </h2>
             <div className="ui-skeleton h-5 w-24 rounded" />
           </div>
           <div className="ui-robot-service-list">
@@ -338,7 +355,9 @@ function StatusPageSkeleton() {
 
         <section>
           <div className="ui-robot-section-heading">
-            <h2>{t('status_page.status_updates')} <span>{t('status_page.last_7_days')}</span></h2>
+            <h2>
+              {t('status_page.status_updates')} <span>{t('status_page.last_7_days')}</span>
+            </h2>
           </div>
           <div className="ui-robot-updates-card">
             <div className="ui-skeleton h-4 w-72 max-w-full rounded" />
@@ -479,7 +498,10 @@ export function StatusPage() {
   const derivedTitle = data?.site_title || 'Uptimer';
   const derivedTimeZone = getBrowserTimeZone() || data?.site_timezone || 'UTC';
   const timeZone = data?.site_timezone || derivedTimeZone;
-  const monitorIds = useMemo(() => (data?.monitors ?? []).map((monitor) => monitor.id), [data?.monitors]);
+  const monitorIds = useMemo(
+    () => (data?.monitors ?? []).map((monitor) => monitor.id),
+    [data?.monitors],
+  );
 
   useApplyServerLocaleSetting(data?.site_locale);
 
@@ -564,7 +586,9 @@ export function StatusPage() {
     const all = outagesQuery.data?.outages ?? [];
     const dayStart = selectedDay.dayStartAt;
     const dayEnd = dayStart + 86400;
-    return all.filter((outage) => outage.started_at < dayEnd && (outage.ended_at ?? dayEnd) > dayStart);
+    return all.filter(
+      (outage) => outage.started_at < dayEnd && (outage.ended_at ?? dayEnd) > dayStart,
+    );
   }, [outagesQuery.data?.outages, selectedDay]);
 
   const incidentDetailQuery = useQuery({
@@ -599,7 +623,10 @@ export function StatusPage() {
     const cutoff = nowSec - 7 * 86400;
     const incidentRows = incidentsFeedQuery.data?.incidents ?? data.active_incidents;
     const incidents: StatusUpdateItem[] = incidentRows
-      .filter((incident) => incident.status !== 'resolved' || (incident.resolved_at ?? incident.started_at) >= cutoff)
+      .filter(
+        (incident) =>
+          incident.status !== 'resolved' || (incident.resolved_at ?? incident.started_at) >= cutoff,
+      )
       .map((incident) => ({
         kind: 'incident' as const,
         id: incident.id,
@@ -644,7 +671,14 @@ export function StatusPage() {
     if (alertSoundEnabled && current !== 'operational' && current !== 'maintenance') {
       playStatusAlertSound();
     }
-  }, [alertSoundEnabled, data?.banner.status, derivedTitle, notificationPermission, notificationsEnabled, t]);
+  }, [
+    alertSoundEnabled,
+    data?.banner.status,
+    derivedTitle,
+    notificationPermission,
+    notificationsEnabled,
+    t,
+  ]);
 
   const enableBrowserNotifications = async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -690,7 +724,13 @@ export function StatusPage() {
   if (!data) {
     return (
       <div className="ui-robot-page">
-        <UptimeRobotHeader siteTitle={derivedTitle} lastUpdatedAt={null} nextUpdateInSec={null} timeZone={timeZone} onSubscribe={() => setSubscribeOpen(true)} />
+        <UptimeRobotHeader
+          siteTitle={derivedTitle}
+          lastUpdatedAt={null}
+          nextUpdateInSec={null}
+          timeZone={timeZone}
+          onSubscribe={() => setSubscribeOpen(true)}
+        />
         <main className="ui-robot-container ui-robot-error">
           <div className="ui-robot-summary-card" data-status="unknown">
             <span className="ui-robot-summary-mark" />
@@ -698,7 +738,11 @@ export function StatusPage() {
           </div>
           <div className="ui-robot-updates-card mt-8">
             <p>{t('status_page.check_connection')}</p>
-            <button type="button" onClick={() => void homepageQuery.refetch()} className="mt-4 rounded-lg bg-status-up px-4 py-2 text-sm font-semibold text-white">
+            <button
+              type="button"
+              onClick={() => void homepageQuery.refetch()}
+              className="mt-4 rounded-lg bg-status-up px-4 py-2 text-sm font-semibold text-white"
+            >
               {t('common.retry')}
             </button>
           </div>
@@ -771,8 +815,19 @@ export function StatusPage() {
             <h2>
               {t('status_page.uptime')} <span>{t('status_page.last_90_days')}</span>
             </h2>
-            <button type="button" onClick={() => setCalendarOpen(true)} className="ui-robot-calendar-link">
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+            <button
+              type="button"
+              onClick={() => setCalendarOpen(true)}
+              className="ui-robot-calendar-link"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                className="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                aria-hidden="true"
+              >
                 <rect x="3.5" y="5" width="17" height="16" rx="2" />
                 <path strokeLinecap="round" d="M7.5 3v4M16.5 3v4M4 9.5h16" />
               </svg>
@@ -782,7 +837,9 @@ export function StatusPage() {
 
           <div className="ui-robot-service-list">
             {data.monitors.length === 0 ? (
-              <div className="px-5 py-10 text-center text-sm text-ink-3">{t('status_page.no_monitors')}</div>
+              <div className="px-5 py-10 text-center text-sm text-ink-3">
+                {t('status_page.no_monitors')}
+              </div>
             ) : (
               data.monitors.map((monitor) => (
                 <UptimeRobotServiceRow
@@ -845,13 +902,21 @@ export function StatusPage() {
                       />
                     </div>
                   ) : (
-                    <Link key={'maintenance-' + update.id} to="/history/maintenance" className="block py-4 first:pt-0 last:pb-0">
+                    <Link
+                      key={'maintenance-' + update.id}
+                      to="/history/maintenance"
+                      className="block py-4 first:pt-0 last:pb-0"
+                    >
                       <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-ink-3">
                         <time>{formatDateTime(update.timestamp, timeZone, locale)}</time>
-                        <span className="text-status-maintenance">{t('status_page.scheduled_maintenance')}</span>
+                        <span className="text-status-maintenance">
+                          {t('status_page.scheduled_maintenance')}
+                        </span>
                       </div>
                       <h3 className="text-sm font-semibold text-ink">{update.window.title}</h3>
-                      {update.window.message && <p className="mt-1 text-sm text-ink-2">{update.window.message}</p>}
+                      {update.window.message && (
+                        <p className="mt-1 text-sm text-ink-2">{update.window.message}</p>
+                      )}
                     </Link>
                   ),
                 )}
@@ -862,14 +927,39 @@ export function StatusPage() {
 
         <footer className="ui-robot-footer">
           <div className="ui-robot-footer-controls">
-            <button type="button" onClick={() => void toggleFullscreen()} aria-pressed={isFullscreen} className="ui-robot-footer-control">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4" />
+            <button
+              type="button"
+              onClick={() => void toggleFullscreen()}
+              aria-pressed={isFullscreen}
+              className="ui-robot-footer-control"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M7 3H3v4m10-4h4v4M3 13v4h4m10-4v4h-4"
+                />
               </svg>
               {t('status_page.fullscreen_mode')}
             </button>
-            <button type="button" onClick={() => setAlertSoundEnabled((value) => !value)} className="ui-robot-footer-control">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <button
+              type="button"
+              onClick={() => setAlertSoundEnabled((value) => !value)}
+              className="ui-robot-footer-control"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                aria-hidden="true"
+              >
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 8v4h3l4 3V5L6 8H3Z" />
                 {alertSoundEnabled ? (
                   <path strokeLinecap="round" d="M13 7a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10" />
@@ -877,10 +967,15 @@ export function StatusPage() {
                   <path strokeLinecap="round" d="m13 8 4 4m0-4-4 4" />
                 )}
               </svg>
-              {t('status_page.alert_sound')} <span>{alertSoundEnabled ? t('status_page.on') : t('status_page.off')}</span>
+              {t('status_page.alert_sound')}{' '}
+              <span>{alertSoundEnabled ? t('status_page.on') : t('status_page.off')}</span>
             </button>
             {notificationsEnabled && (
-              <button type="button" onClick={disableBrowserNotifications} className="ui-robot-footer-control">
+              <button
+                type="button"
+                onClick={disableBrowserNotifications}
+                className="ui-robot-footer-control"
+              >
                 {t('status_page.unsubscribe')}
               </button>
             )}
@@ -904,12 +999,33 @@ export function StatusPage() {
             {derivedTitle}
           </div>
           <div className="ui-robot-bottom-stats">
-            <span>{t('common.total')} <strong>{data.monitor_count_total}</strong></span>
-            <span><i className="bg-status-up" />{t('status.up')} <strong>{data.summary.up}</strong></span>
-            <span><i className="bg-status-down" />{t('status.down')} <strong>{data.summary.down}</strong></span>
-            <span><i className="bg-status-paused" />{t('status.paused')} <strong>{data.summary.paused}</strong></span>
-            {data.summary.maintenance > 0 && <span><i className="bg-status-maintenance" />{t('status.maintenance')} <strong>{data.summary.maintenance}</strong></span>}
-            {data.summary.unknown > 0 && <span><i className="bg-status-unknown" />{t('status.unknown')} <strong>{data.summary.unknown}</strong></span>}
+            <span>
+              {t('common.total')} <strong>{data.monitor_count_total}</strong>
+            </span>
+            <span>
+              <i className="bg-status-up" />
+              {t('status.up')} <strong>{data.summary.up}</strong>
+            </span>
+            <span>
+              <i className="bg-status-down" />
+              {t('status.down')} <strong>{data.summary.down}</strong>
+            </span>
+            <span>
+              <i className="bg-status-paused" />
+              {t('status.paused')} <strong>{data.summary.paused}</strong>
+            </span>
+            {data.summary.maintenance > 0 && (
+              <span>
+                <i className="bg-status-maintenance" />
+                {t('status.maintenance')} <strong>{data.summary.maintenance}</strong>
+              </span>
+            )}
+            {data.summary.unknown > 0 && (
+              <span>
+                <i className="bg-status-unknown" />
+                {t('status.unknown')} <strong>{data.summary.unknown}</strong>
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -949,7 +1065,11 @@ export function StatusPage() {
           incidents={dayContextQuery.data?.incidents ?? []}
           maintenanceWindows={dayContextQuery.data?.maintenance_windows ?? []}
           isLoading={outagesQuery.isLoading || dayContextQuery.isLoading}
-          error={outagesQuery.isError || dayContextQuery.isError ? t('status_page.failed_load_data') : undefined}
+          error={
+            outagesQuery.isError || dayContextQuery.isError
+              ? t('status_page.failed_load_data')
+              : undefined
+          }
           onRetry={() => {
             void outagesQuery.refetch();
             void dayContextQuery.refetch();

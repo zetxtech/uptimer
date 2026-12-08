@@ -141,6 +141,7 @@ const en = {
   'status_page.calendar': 'Calendar',
   'status_page.calendar_hint': 'Select a day to view service uptime details.',
   'status_page.subscribe_to_updates': 'Subscribe to updates',
+  'status_page.admin_portal': 'Admin',
   'status_page.subscribe_browser_description':
     'Enable browser notifications to be alerted when service status changes. Keep this page open to receive alerts.',
   'status_page.enable_notifications': 'Enable browser notifications',
@@ -1523,6 +1524,7 @@ const zhCn: CompleteMessages = {
   'status_page.calendar': '日历',
   'status_page.calendar_hint': '选择日期查看服务可用性详情。',
   'status_page.subscribe_to_updates': '订阅状态更新',
+  'status_page.admin_portal': '管理后台',
   'status_page.subscribe_browser_description':
     '启用浏览器通知，在服务状态变化时接收提醒。请保持此页面打开。',
   'status_page.enable_notifications': '启用浏览器通知',
@@ -2849,6 +2851,7 @@ const zhTw: CompleteMessages = {
   'status_page.calendar': '日曆',
   'status_page.calendar_hint': '選擇日期查看服務可用性詳情。',
   'status_page.subscribe_to_updates': '訂閱狀態更新',
+  'status_page.admin_portal': '管理後台',
   'status_page.subscribe_browser_description':
     '啟用瀏覽器通知，在服務狀態變更時接收提醒。請保持此頁面開啟。',
   'status_page.enable_notifications': '啟用瀏覽器通知',
@@ -4160,6 +4163,7 @@ const ja: LocaleMessages = {
   'status_page.calendar': 'カレンダー',
   'status_page.calendar_hint': '日付を選択してサービスの稼働状況を確認します。',
   'status_page.subscribe_to_updates': '更新を購読',
+  'status_page.admin_portal': '管理画面',
   'status_page.subscribe_browser_description':
     'ブラウザー通知を有効にすると、サービス状態の変更を受け取れます。通知を受け取るにはこのページを開いたままにしてください。',
   'status_page.enable_notifications': 'ブラウザー通知を有効にする',
@@ -4603,6 +4607,7 @@ const es: LocaleMessages = {
   'status_page.calendar': 'Calendario',
   'status_page.calendar_hint': 'Selecciona un día para ver los detalles de disponibilidad.',
   'status_page.subscribe_to_updates': 'Suscribirse a las actualizaciones',
+  'status_page.admin_portal': 'Administración',
   'status_page.subscribe_browser_description':
     'Activa las notificaciones del navegador para recibir avisos cuando cambie el estado del servicio. Mantén esta página abierta para recibir alertas.',
   'status_page.enable_notifications': 'Activar notificaciones del navegador',
