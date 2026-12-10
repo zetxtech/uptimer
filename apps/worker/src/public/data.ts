@@ -87,6 +87,7 @@ type DailyRollupRow = {
 };
 
 type HeartbeatRow = {
+  id: number;
   monitor_id: number;
   checked_at: number;
   status: string;
@@ -341,7 +342,7 @@ export async function listHeartbeatsByMonitorId(
 
   if (!Number.isFinite(limitPerMonitor) || limitPerMonitor < 1) return byMonitor;
 
-  for (const ids of chunkPositiveIntegerIds(monitorIds, 24)) {
+  for (const ids of chunkPositiveIntegerIds(monitorIds, 5)) {
     const queries = ids.map(
       (_, index) => `
       SELECT id, monitor_id, checked_at, status, latency_ms
@@ -354,7 +355,7 @@ export async function listHeartbeatsByMonitorId(
       )`,
     );
     const sql = `
-      SELECT monitor_id, checked_at, status, latency_ms
+      SELECT id, monitor_id, checked_at, status, latency_ms
       FROM (${queries.join(' UNION ALL ')})
       ORDER BY monitor_id, checked_at DESC, id DESC
     `;
