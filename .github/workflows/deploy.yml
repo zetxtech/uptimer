@@ -165,7 +165,7 @@ jobs:
 
           prefix="${UPTIMER_PREFIX:-$default_slug}"
           worker_name="${UPTIMER_WORKER_NAME:-$prefix}"
-          pages_project="${UPTIMER_PAGES_PROJECT:-$prefix}"
+          pages_project="${UPTIMER_PAGES_PROJECT:-uptimer-live}"
           d1_name="${UPTIMER_D1_NAME:-uptimer-prod}"
           d1_binding="${UPTIMER_D1_BINDING:-DB}"
 
