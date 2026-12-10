@@ -29,7 +29,7 @@ jobs:
       # Keep secrets out of expressions like `if:` (fork-/sync-friendly) by
       # projecting them into env once, then referencing `env.*` everywhere.
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || 'f7c83bcca06b0a970a21b042570f6a72' }}
       UPTIMER_ADMIN_TOKEN: ${{ secrets.UPTIMER_ADMIN_TOKEN }}
 
       # Build-time Vite env (optional)
@@ -109,8 +109,8 @@ jobs:
       #   Workers, Pages (pages mode) and D1.
       #
       # Optional (recommended) secret/variable:
-      # - CLOUDFLARE_ACCOUNT_ID: If not provided, we will fetch the first account
-      #   id accessible by the token.
+      # - CLOUDFLARE_ACCOUNT_ID: Optional repository variable; defaults to the dedicated
+      #   Zetx account for this Uptimer deployment.
       #
       # Optional variables (recommended to avoid collisions if you deploy multiple instances):
       # - UPTIMER_PREFIX: Base name for Worker/Pages/D1. Defaults to repo name slug.
@@ -166,7 +166,7 @@ jobs:
           prefix="${UPTIMER_PREFIX:-$default_slug}"
           worker_name="${UPTIMER_WORKER_NAME:-$prefix}"
           pages_project="${UPTIMER_PAGES_PROJECT:-$prefix}"
-          d1_name="${UPTIMER_D1_NAME:-$prefix}"
+          d1_name="${UPTIMER_D1_NAME:-uptimer-prod}"
           d1_binding="${UPTIMER_D1_BINDING:-DB}"
 
           raw_mode="${INPUT_DEPLOY_MODE:-}"
