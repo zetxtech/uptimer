@@ -41,6 +41,7 @@ function fixture() {
   `);
   const ranges: number[][] = [];
   const plans: string[] = [];
+  const historyQueries: string[] = [];
   const db = createFakeD1Database([
     {
       match: () => true,
@@ -50,6 +51,7 @@ function fixture() {
         ) as Record<string, number>;
         if (query.startsWith('with input')) ranges.push(args.slice(0, 2) as number[]);
         if (query.includes('from check_results')) {
+          if (query.includes('union all')) historyQueries.push(query);
           plans.push(
             ...sql
               .prepare('EXPLAIN QUERY PLAN ' + query)
@@ -62,30 +64,36 @@ function fixture() {
       },
     },
   ]);
-  return { sql, db, ranges, plans };
+  return { sql, db, ranges, plans, historyQueries };
 }
 
 describe('public runtime database efficiency', () => {
   afterEach(() => vi.resetAllMocks());
 
   it('limits each indexed history lookup before combining monitor rows', async () => {
-    const { sql, db, plans } = fixture();
+    const { sql, db, plans, historyQueries } = fixture();
     try {
       const insert = sql.prepare('INSERT INTO check_results VALUES (NULL, ?, ?, ?, ?)');
       for (let i = 0; i < 5_000; i++) {
-        insert.run(1, i, 'up', i);
-        insert.run(2, i, 'up', i);
+        for (let monitorId = 1; monitorId <= 8; monitorId++) {
+          insert.run(monitorId, i, 'up', i);
+        }
       }
       insert.run(1, 4_999, 'down', null);
-      const rows = await listHeartbeatsByMonitorId(db, [1, 2, 1], 3);
+      const rows = await listHeartbeatsByMonitorId(db, [1, 2, 3, 4, 5, 6, 7, 8, 1], 3);
       expect(rows.get(1)).toEqual([
         { checked_at: 4_999, status: 'down', latency_ms: null },
         { checked_at: 4_999, status: 'up', latency_ms: 4_999 },
         { checked_at: 4_998, status: 'up', latency_ms: 4_998 },
       ]);
       expect(rows.get(2)).toHaveLength(3);
+      expect(rows.get(8)).toHaveLength(3);
+      expect(historyQueries).toHaveLength(2);
+      expect(historyQueries.map((query) => (query.match(/union all/gi) ?? []).length)).toEqual([
+        4, 2,
+      ]);
       expect(plans.filter((line) => line.includes('idx_check_results_monitor_time'))).toHaveLength(
-        2,
+        8,
       );
       expect(plans.some((line) => line.includes('SCAN check_results'))).toBe(false);
       expect(await listHeartbeatsByMonitorId(db, [1], 0)).toEqual(new Map());
