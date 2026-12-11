@@ -85,8 +85,7 @@ describe('probe assignment helpers', () => {
     expect(due).toHaveLength(0);
   });
 
-  it('records a heartbeat when a shard has no due checks', async () => {
-    const heartbeat = vi.fn(() => 1);
+  it('leaves heartbeat persistence to the dispatcher when a shard has no due checks', async () => {
     const db = createFakeD1Database([
       {
         match: 'from probes where id',
@@ -101,7 +100,6 @@ describe('probe assignment helpers', () => {
         }),
       },
       { match: 'from monitors m left join monitor_state', all: () => [] },
-      { match: 'update probes set last_seen_at', run: heartbeat },
     ]);
     const result = await runProbeShard({ DB: db } as Env, {} as ExecutionContext, {
       probeId: 'cf-do',
@@ -109,6 +107,4 @@ describe('probe assignment helpers', () => {
       shardCount: 1,
     });
     expect(result.probed).toBe(0);
-    expect(heartbeat).toHaveBeenCalledTimes(1);
-  });
-});
+  });});

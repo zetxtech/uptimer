@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Env } from '../src/env';
+import { createFakeD1Database } from './helpers/fake-d1';
 import type { ShardRunInput, ShardRunResult } from '../src/probes/shard-task';
 import {
   isProbeShardDispatchEnabled,
@@ -8,6 +9,20 @@ import {
   resolveShardCount,
   runProbeShardDispatch,
 } from '../src/probes/shard-dispatch';
+
+function createProbeDb() {
+  const writes: unknown[][] = [];
+  const db = createFakeD1Database([
+    {
+      match: 'update probes',
+      run: (args) => {
+        writes.push(args);
+        return { meta: { changes: 1 } };
+      },
+    },
+  ]);
+  return { db, writes };
+}
 
 function shardResult(input: ShardRunInput, probed = 1): ShardRunResult {
   return {
@@ -60,15 +75,17 @@ describe('regional Durable Object probe dispatch', () => {
         },
       })),
     };
+    const { db, writes } = createProbeDb();
     const env = {
+      DB: db,
       PROBE_SHARD: namespace,
       UPTIMER_DO_PROBES: '1',
       UPTIMER_DO_SHARD_COUNT: '3',
     } as unknown as Env;
-
     const summary = await runProbeShardDispatch(env, {} as ExecutionContext);
 
     expect(namespace.get).toHaveBeenCalledTimes(REGIONAL_PROBES.length * 3);
+    expect(writes).toHaveLength(0);
     expect(calls).toHaveLength(REGIONAL_PROBES.length * 3);
     expect(new Set(calls.map((call) => call.objectName)).size).toBe(REGIONAL_PROBES.length * 3);
     expect(calls.map((call) => call.input.probeId)).toEqual(
@@ -91,6 +108,27 @@ describe('regional Durable Object probe dispatch', () => {
     });
   });
 
+  it('touches each healthy probe once when no shard has due checks', async () => {
+    const { db, writes } = createProbeDb();
+    const namespace = {
+      idFromName: vi.fn((name: string) => name),
+      get: vi.fn(() => ({
+        runShard: async (input: ShardRunInput) => shardResult(input, 0),
+      })),
+    };
+    const env = {
+      DB: db,
+      PROBE_SHARD: namespace,
+      UPTIMER_DO_PROBES: '1',
+      UPTIMER_DO_SHARD_COUNT: '3',
+    } as unknown as Env;
+
+    await runProbeShardDispatch(env, {} as ExecutionContext);
+
+    expect(namespace.get).toHaveBeenCalledTimes(REGIONAL_PROBES.length * 3);
+    expect(writes).toHaveLength(REGIONAL_PROBES.length);
+  });
+
   it('keeps healthy regions running when one regional Durable Object fails', async () => {
     const namespace = {
       idFromName: vi.fn((name: string) => name),
@@ -105,12 +143,13 @@ describe('regional Durable Object probe dispatch', () => {
             : shardResult(input),
       })),
     };
+    const { db } = createProbeDb();
     const env = {
+      DB: db,
       PROBE_SHARD: namespace,
       UPTIMER_DO_PROBES: '1',
       UPTIMER_DO_SHARD_COUNT: '1',
     } as unknown as Env;
-
     const summary = await runProbeShardDispatch(env, {} as ExecutionContext);
 
     expect(summary.failures).toEqual([

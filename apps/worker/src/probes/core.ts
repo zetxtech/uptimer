@@ -134,13 +134,20 @@ const CLAIM_BATCH_SQL = `
 
 const TOUCH_PROBE_SQL = `
   UPDATE probes
-  SET last_seen_at = MAX(COALESCE(last_seen_at, 0), ?2),
+  SET last_seen_at = CASE
+        WHEN last_seen_at IS NULL OR last_seen_at <= ?2 - MIN(300, MAX(1, CAST(offline_after_sec / 3 AS INTEGER))) THEN ?2
+        ELSE last_seen_at
+      END,
       last_result_at = CASE WHEN ?3 IS NULL THEN last_result_at
         ELSE MAX(COALESCE(last_result_at, 0), ?3) END,
       updated_at = MAX(updated_at, ?2)
-  WHERE id = ?1
+  WHERE id = ?1 AND is_enabled = 1
+    AND (
+      last_seen_at IS NULL
+      OR last_seen_at <= ?2 - MIN(300, MAX(1, CAST(offline_after_sec / 3 AS INTEGER)))
+      OR (?3 IS NOT NULL AND (last_result_at IS NULL OR last_result_at < ?3))
+    )
 `;
-
 const UPSERT_MONITOR_STATE_SQL = `
   INSERT INTO monitor_state (
     monitor_id,
@@ -161,9 +168,19 @@ const UPSERT_MONITOR_STATE_SQL = `
     consecutive_failures = excluded.consecutive_failures,
     consecutive_successes = excluded.consecutive_successes
   WHERE monitor_state.last_checked_at IS NULL
-     OR excluded.last_checked_at >= monitor_state.last_checked_at
+     OR excluded.last_checked_at > monitor_state.last_checked_at
+     OR (
+       excluded.last_checked_at = monitor_state.last_checked_at
+       AND (
+         excluded.status IS NOT monitor_state.status
+         OR excluded.last_changed_at IS NOT monitor_state.last_changed_at
+         OR excluded.last_latency_ms IS NOT monitor_state.last_latency_ms
+         OR excluded.last_error IS NOT monitor_state.last_error
+         OR excluded.consecutive_failures != monitor_state.consecutive_failures
+         OR excluded.consecutive_successes != monitor_state.consecutive_successes
+       )
+     )
 `;
-
 const OPEN_OUTAGE_SQL = `
   INSERT INTO outages (monitor_id, started_at, ended_at, initial_error, last_error)
   SELECT ?1, ?2, NULL, ?3, ?4
@@ -190,6 +207,7 @@ const UPDATE_OUTAGE_SQL = `
   UPDATE outages
   SET last_error = ?1
   WHERE monitor_id = ?2 AND ended_at IS NULL
+    AND last_error IS NOT ?1
     AND EXISTS (
       SELECT 1 FROM monitor_state
       WHERE monitor_id = ?2 AND last_checked_at = ?3 AND status = 'down'
@@ -536,7 +554,20 @@ function buildProbeStateStatement(
         failure_started_at = excluded.failure_started_at,
         recovery_started_at = excluded.recovery_started_at
       WHERE monitor_probe_state.last_checked_at IS NULL
-         OR excluded.last_checked_at >= monitor_probe_state.last_checked_at
+         OR excluded.last_checked_at > monitor_probe_state.last_checked_at
+         OR (
+           excluded.last_checked_at = monitor_probe_state.last_checked_at
+           AND (
+             excluded.status IS NOT monitor_probe_state.status
+             OR excluded.last_changed_at IS NOT monitor_probe_state.last_changed_at
+             OR excluded.last_latency_ms IS NOT monitor_probe_state.last_latency_ms
+             OR excluded.last_error IS NOT monitor_probe_state.last_error
+             OR excluded.consecutive_failures != monitor_probe_state.consecutive_failures
+             OR excluded.consecutive_successes != monitor_probe_state.consecutive_successes
+             OR excluded.failure_started_at IS NOT monitor_probe_state.failure_started_at
+             OR excluded.recovery_started_at IS NOT monitor_probe_state.recovery_started_at
+           )
+         )
     `,
     )
     .bind(...bindings);
@@ -645,7 +676,7 @@ async function persistAggregatedHistory(
   }
 }
 
-async function touchProbe(
+export async function touchProbe(
   db: D1Database,
   probeId: string,
   now: number,

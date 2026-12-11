@@ -1,4 +1,5 @@
 import type { Env } from '../env';
+import { touchProbe } from './core';
 import type { ShardRunInput, ShardRunResult } from './shard-task';
 
 const DEFAULT_SHARD_COUNT = 3;
@@ -167,6 +168,8 @@ export async function runProbeShardDispatch(
     }),
   );
 
+  const healthyProbeIds = new Set<string>();
+  const probesWithResults = new Set<string>();
   settled.forEach((entry, taskIndex) => {
     const task = tasks[taskIndex];
     if (!task) return;
@@ -196,6 +199,8 @@ export async function runProbeShardDispatch(
       return;
     }
 
+    healthyProbeIds.add(task.probe.id);
+    if (result.probed > 0) probesWithResults.add(task.probe.id);
     regionSummary.probed += result.probed;
     regionSummary.accepted += result.accepted;
     regionSummary.applied += result.applied;
@@ -203,6 +208,10 @@ export async function runProbeShardDispatch(
     skeleton.accepted += result.accepted;
     skeleton.applied += result.applied;
   });
+
+  const probesWithoutResults = [...healthyProbeIds].filter((probeId) => !probesWithResults.has(probeId));
+  const now = Math.floor(Date.now() / 1000);
+  await Promise.all(probesWithoutResults.map((probeId) => touchProbe(env.DB, probeId, now, null)));
 
   if (skeleton.probed > 0 || skeleton.failures.length > 0) {
     console.log(

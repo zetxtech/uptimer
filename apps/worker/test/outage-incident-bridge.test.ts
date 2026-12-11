@@ -16,10 +16,9 @@ const migrations = readdirSync(migrationsDir).filter((file) => file.endsWith('.s
 
 function createDatabase(includeBridge: boolean): TestDatabase {
   const database = new DatabaseSync(':memory:');
-  for (const name of migrations) {
     if (!includeBridge && name === '0035_outage_incident_bridge.sql') continue;
-    database.exec(readFileSync(new URL(name, migrationsDir), 'utf8'));
-  }
+    if (!includeBridge && name === '0042_restore_indexes_after_d1_import.sql') continue;
+    database.exec(readFileSync(new URL(name, migrationsDir), 'utf8'));  }
   return database;
 }
 

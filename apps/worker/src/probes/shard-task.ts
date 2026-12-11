@@ -148,12 +148,6 @@ export async function runProbeShard(
   );
 
   if (due.length === 0) {
-    await env.DB.prepare(
-      `UPDATE probes SET last_seen_at = MAX(COALESCE(last_seen_at, 0), ?2)
-       WHERE id = ?1 AND is_enabled = 1`,
-    )
-      .bind(probe.id, now)
-      .run();
     return baseResult(input, {
       probeModeCount: assignedAll.length,
       assigned: assignedToShard.length,

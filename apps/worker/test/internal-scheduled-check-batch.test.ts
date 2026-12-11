@@ -64,7 +64,10 @@ describe('internal runtime update fragment write route', () => {
           'Content-Type': 'application/json; charset=utf-8',
         },
         body: JSON.stringify({
-          runtime_updates: [[1, 60, 1_776_230_000, 1_776_230_280, 'up', 'up', 21]],
+          runtime_updates: [
+            [1, 60, 1_776_230_000, 1_776_230_280, 'up', 'up', 21],
+            [2, 60, 1_776_230_010, 1_776_230_280, 'down', 'down', null],
+          ],
         }),
       }),
       env,
@@ -75,19 +78,20 @@ describe('internal runtime update fragment write route', () => {
     await expect(res.json()).resolves.toMatchObject({
       ok: true,
       written: true,
-      update_count: 1,
+      update_count: 2,
       write_count: 1,
     });
     expect(writes).toEqual([
       [
         'monitor-runtime:updates',
-        'monitor:1',
+        'runtime-batch:3',
         1_776_230_280,
-        '[1,60,1776230000,1776230280,"up","up",21]',
+        '[[1,60,1776230000,1776230280,"up","up",21],[2,60,1776230010,1776230280,"down","down",null]]',
         1_776_230_300,
       ],
     ]);
   });
+
 });
 
 describe('internal scheduled check-batch route', () => {
@@ -243,7 +247,7 @@ describe('internal scheduled check-batch route', () => {
     });
   });
 
-  it('queues compact runtime update fragment writes when enabled', async () => {
+  it('returns runtime updates without writing fragments so the scheduler can batch them', async () => {
     const now = new Date('2026-04-15T05:18:20.000Z').valueOf();
     vi.spyOn(Date, 'now').mockReturnValue(now);
     vi.mocked(runExclusivePersistedMonitorBatch).mockResolvedValue({
@@ -272,7 +276,7 @@ describe('internal scheduled check-batch route', () => {
       persistDurMs: 2,
     });
     const writes: unknown[][] = [];
-    const waitUntilPromises: Promise<unknown>[] = [];
+    const waitUntil = vi.fn();
     const env = {
       DB: createFakeD1Database([
         {
@@ -303,26 +307,27 @@ describe('internal scheduled check-batch route', () => {
         }),
       }),
       env,
-      {
-        waitUntil: (promise: Promise<unknown>) => waitUntilPromises.push(promise),
-      } as unknown as ExecutionContext,
+      { waitUntil } as unknown as ExecutionContext,
     );
 
     expect(res.status).toBe(200);
-    expect(waitUntilPromises).toHaveLength(1);
-    await Promise.all(waitUntilPromises);
-    expect(writes).toEqual([
-      [
-        'monitor-runtime:updates',
-        'monitor:1',
-        1_776_230_280,
-        '[1,60,1776230000,1776230280,"up","up",21]',
-        1_776_230_300,
+    await expect(res.json()).resolves.toMatchObject({
+      runtime_updates: [
+        {
+          monitor_id: 1,
+          interval_sec: 60,
+          created_at: 1_776_230_000,
+          checked_at: 1_776_230_280,
+          check_status: 'up',
+          next_status: 'up',
+          latency_ms: 21,
+        },
       ],
-    ]);
+    });    expect(waitUntil).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
   });
 
-  it('awaits fragment writes and omits runtime updates when fragment-only mode is requested', async () => {
+  it('awaits batched fragment writes and omits runtime updates in fragment-only mode', async () => {
     const now = new Date('2026-04-15T05:18:20.000Z').valueOf();
     vi.spyOn(Date, 'now').mockReturnValue(now);
     vi.mocked(runExclusivePersistedMonitorBatch).mockResolvedValue({
@@ -398,14 +403,13 @@ describe('internal scheduled check-batch route', () => {
     expect(writes).toEqual([
       [
         'monitor-runtime:updates',
-        'monitor:1',
+        'runtime-batch:3',
         1_776_230_280,
-        '[1,60,1776230000,1776230280,"up","up",21]',
+        '[[1,60,1776230000,1776230280,"up","up",21]]',
         1_776_230_300,
       ],
     ]);
   });
-
   it('passes trusted scheduler lease mode behind the internal flag', async () => {
     const now = new Date('2026-04-15T05:18:20.000Z').valueOf();
     vi.spyOn(Date, 'now').mockReturnValue(now);

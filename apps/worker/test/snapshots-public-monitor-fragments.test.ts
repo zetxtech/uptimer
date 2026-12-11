@@ -6,6 +6,7 @@ import {
   buildHomepageEnvelopeFragmentWrite,
   buildHomepageMonitorFragmentWrites,
   buildMonitorRuntimeUpdateFragmentWrites,
+  buildMonitorRuntimeUpdateBatchFragmentWrites,
   buildStatusEnvelopeFragmentWrite,
   buildStatusMonitorFragmentWrites,
   HOMEPAGE_ENVELOPE_FRAGMENT_KEY,
@@ -384,7 +385,7 @@ describe('snapshots/public-monitor-fragments', () => {
           if (args[0] === STATUS_MONITOR_FRAGMENTS_KEY) {
             return statusMonitorWrites.map((write) => ({
               fragment_key: write.fragmentKey,
-              generated_at: write.generatedAt,
+              generated_at: write.generatedAt - 60,
               body_json: write.bodyJson,
               updated_at: write.updatedAt,
             }));
@@ -402,7 +403,7 @@ describe('snapshots/public-monitor-fragments', () => {
           if (args[0] === HOMEPAGE_MONITOR_FRAGMENTS_KEY) {
             return homepageMonitorWrites.map((write) => ({
               fragment_key: write.fragmentKey,
-              generated_at: write.generatedAt,
+              generated_at: write.generatedAt - 60,
               body_json: write.bodyJson,
               updated_at: write.updatedAt,
             }));
@@ -534,6 +535,79 @@ describe('snapshots/public-monitor-fragments', () => {
     });
   });
 
+  it('stores one compact runtime update fragment for a complete scheduler tick', () => {
+    const writes = buildMonitorRuntimeUpdateBatchFragmentWrites(
+      [
+        {
+          monitor_id: 2,
+          interval_sec: 60,
+          created_at: 1_699_999_000,
+          checked_at: 1_700_000_040,
+          check_status: 'down',
+          next_status: 'down',
+          latency_ms: null,
+        },
+        {
+          monitor_id: 1,
+          interval_sec: 60,
+          created_at: 1_699_999_000,
+          checked_at: 1_700_000_040,
+          check_status: 'up',
+          next_status: 'up',
+          latency_ms: 42,
+        },
+        {
+          monitor_id: 3,
+          interval_sec: 60,
+          created_at: 1_699_999_000,
+          checked_at: 1_700_000_050,
+          check_status: 'up',
+          next_status: 'up',
+          latency_ms: 50,
+        },
+      ],
+      1_700_000_055,
+    );
+
+    expect(writes).toEqual([
+      {
+        snapshotKey: MONITOR_RUNTIME_UPDATE_FRAGMENTS_KEY,
+        fragmentKey: 'runtime-batch:4',
+        generatedAt: 1_700_000_050,
+        bodyJson:
+          '[[1,60,1699999000,1700000040,"up","up",42],[2,60,1699999000,1700000040,"down","down",null],[3,60,1699999000,1700000050,"up","up",50]]',
+        updatedAt: 1_700_000_055,
+      },
+    ]);
+  });
+
+  it('reads batched runtime update fragments alongside legacy monitor fragments', () => {
+    const parsed = parseMonitorRuntimeUpdateFragmentRows([
+      {
+        fragment_key: 'runtime-batch:4',
+        generated_at: 1_700_000_050,
+        body_json:
+          '[[1,60,1699999000,1700000040,"up","up",42],[2,60,1699999000,1700000040,"down","down",null],[4,60,1699999000,1700000050,"up","up",50]]',
+        updated_at: 1_700_000_055,
+      },
+      {
+        fragment_key: 'monitor:3',
+        generated_at: 1_700_000_040,
+        body_json: '[3,60,1699999000,1700000040,"up","up",50]',
+        updated_at: 1_700_000_045,
+      },
+      {
+        fragment_key: 'runtime-batch:5',
+        generated_at: 1_700_000_040,
+        body_json: '[]',
+        updated_at: 1_700_000_045,
+      },
+    ]);
+
+    expect(parsed.invalidCount).toBe(1);
+    expect(parsed.staleCount).toBe(0);
+    expect(parsed.updates.map((update) => update.monitor_id)).toEqual([1, 2, 3, 4]);
+  });
   it('validates monitor fragment keys', () => {
     expect(toPublicMonitorFragmentKey(42)).toBe('monitor:42');
     expect(parsePublicMonitorFragmentKey('monitor:42')).toBe(42);

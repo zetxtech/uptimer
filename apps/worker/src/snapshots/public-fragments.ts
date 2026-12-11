@@ -12,7 +12,7 @@ const UPSERT_FRAGMENT_SQL = `
     body_json = excluded.body_json,
     updated_at = excluded.updated_at
   WHERE excluded.generated_at >= public_snapshot_fragments.generated_at
-`;
+    AND excluded.body_json != public_snapshot_fragments.body_json`;
 
 const READ_FRAGMENTS_SQL = `
   SELECT fragment_key, generated_at, body_json, updated_at

@@ -1046,6 +1046,7 @@ const PERSIST_STATEMENTS_SQL = {
     UPDATE outages
     SET last_error = ?1
     WHERE monitor_id = ?2 AND ended_at IS NULL
+      AND last_error IS NOT ?1
       AND EXISTS (
         SELECT 1
         FROM monitor_state
@@ -1521,7 +1522,20 @@ function getUpsertMonitorStateStatement(
       failure_started_at = excluded.failure_started_at,
       recovery_started_at = excluded.recovery_started_at
     WHERE monitor_state.last_checked_at IS NULL
-      OR excluded.last_checked_at >= monitor_state.last_checked_at
+      OR excluded.last_checked_at > monitor_state.last_checked_at
+      OR (
+        excluded.last_checked_at = monitor_state.last_checked_at
+        AND (
+          excluded.status IS NOT monitor_state.status
+          OR excluded.last_changed_at IS NOT monitor_state.last_changed_at
+          OR excluded.last_latency_ms IS NOT monitor_state.last_latency_ms
+          OR excluded.last_error IS NOT monitor_state.last_error
+          OR excluded.consecutive_failures != monitor_state.consecutive_failures
+          OR excluded.consecutive_successes != monitor_state.consecutive_successes
+          OR excluded.failure_started_at IS NOT monitor_state.failure_started_at
+          OR excluded.recovery_started_at IS NOT monitor_state.recovery_started_at
+        )
+      )
   `);
   templates.upsertMonitorStateByRowCount.set(rowCount, statement);
   return statement;

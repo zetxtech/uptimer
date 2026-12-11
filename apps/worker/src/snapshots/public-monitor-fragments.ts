@@ -27,6 +27,8 @@ export const MONITOR_RUNTIME_UPDATE_FRAGMENTS_KEY = 'monitor-runtime:updates';
 export const PUBLIC_SNAPSHOT_ENVELOPE_FRAGMENT_KEY = 'envelope';
 
 const MONITOR_FRAGMENT_PREFIX = 'monitor:';
+const RUNTIME_UPDATE_BATCH_FRAGMENT_PREFIX = 'runtime-batch:';
+const RUNTIME_UPDATE_BATCH_SLOT_COUNT = 5;
 
 function assertMonitorId(monitorId: number): void {
   if (!Number.isInteger(monitorId) || monitorId <= 0) {
@@ -235,6 +237,46 @@ export function buildMonitorRuntimeUpdateFragmentWrites(
   );
 }
 
+export function buildMonitorRuntimeUpdateBatchFragmentWrites(
+  updates: readonly MonitorRuntimeUpdate[],
+  updatedAt: number,
+): PublicSnapshotFragmentWrite[] {
+  const updatesBySlot = new Map<
+    number,
+    { minute: number; generatedAt: number; latestByMonitor: Map<number, MonitorRuntimeUpdate> }
+  >();
+  for (const update of updates) {
+    assertMonitorId(update.monitor_id);
+    const minute = Math.floor(update.checked_at / 60);
+    const slot = minute % RUNTIME_UPDATE_BATCH_SLOT_COUNT;
+    let batch = updatesBySlot.get(slot);
+    if (!batch || minute > batch.minute) {
+      batch = { minute, generatedAt: update.checked_at, latestByMonitor: new Map() };
+      updatesBySlot.set(slot, batch);
+    }
+    if (minute < batch.minute) {
+      continue;
+    }
+    batch.generatedAt = Math.max(batch.generatedAt, update.checked_at);
+    const previous = batch.latestByMonitor.get(update.monitor_id);
+    if (!previous || update.checked_at >= previous.checked_at) {
+      batch.latestByMonitor.set(update.monitor_id, update);
+    }
+  }
+
+  return [...updatesBySlot.entries()].map(([slot, batch]) => {
+    const compactUpdates = [...batch.latestByMonitor.values()]
+      .sort((a, b) => a.monitor_id - b.monitor_id)
+      .map(toCompactRuntimeUpdate);
+    return buildMonitorFragmentWrite({
+      snapshotKey: MONITOR_RUNTIME_UPDATE_FRAGMENTS_KEY,
+      fragmentKey: RUNTIME_UPDATE_BATCH_FRAGMENT_PREFIX + slot,
+      generatedAt: batch.generatedAt,
+      bodyJson: JSON.stringify(compactUpdates),
+      updatedAt,
+    });
+  });
+}
 export type MonitorRuntimeUpdateFragmentReadOptions = {
   minGeneratedAt?: number;
   maxGeneratedAt?: number;
@@ -261,6 +303,16 @@ function shouldSkipRuntimeUpdateFragmentByTime(
   );
 }
 
+function addRuntimeUpdate(
+  latestUpdateByMonitorId: Map<number, MonitorRuntimeUpdate>,
+  update: MonitorRuntimeUpdate,
+): void {
+  const previous = latestUpdateByMonitorId.get(update.monitor_id);
+  if (!previous || update.checked_at >= previous.checked_at) {
+    latestUpdateByMonitorId.set(update.monitor_id, update);
+  }
+}
+
 export function parseMonitorRuntimeUpdateFragmentRows(
   rows: readonly PublicSnapshotFragmentRow[],
   opts: MonitorRuntimeUpdateFragmentReadOptions = {},
@@ -273,6 +325,40 @@ export function parseMonitorRuntimeUpdateFragmentRows(
     if (shouldSkipRuntimeUpdateFragmentByTime(row, opts)) {
       staleCount += 1;
       continue;
+    }
+
+    if (row.fragment_key.startsWith(RUNTIME_UPDATE_BATCH_FRAGMENT_PREFIX)) {
+      const slotValue = row.fragment_key.slice(RUNTIME_UPDATE_BATCH_FRAGMENT_PREFIX.length);
+      const slot = Number(slotValue);
+      const expectedSlot = Math.floor(row.generated_at / 60) % RUNTIME_UPDATE_BATCH_SLOT_COUNT;
+      if (!/^[0-4]$/.test(slotValue) || slot !== expectedSlot) {
+        invalidCount += 1;
+        continue;
+      }
+      let raw: unknown;
+      try {
+        raw = JSON.parse(row.body_json) as unknown;
+      } catch {
+        invalidCount += 1;
+        continue;
+      }
+      if (!Array.isArray(raw)) {
+        invalidCount += 1;
+        continue;
+      }
+
+      for (const item of raw) {
+        const update = parseMonitorRuntimeUpdate(item);
+        if (
+          !update ||
+          Math.floor(update.checked_at / 60) !== Math.floor(row.generated_at / 60) ||
+          update.checked_at > row.generated_at
+        ) {
+          invalidCount += 1;
+          continue;
+        }
+        addRuntimeUpdate(latestUpdateByMonitorId, update);
+      }      continue;
     }
 
     const monitorId = parsePublicMonitorFragmentKey(row.fragment_key);
@@ -294,11 +380,7 @@ export function parseMonitorRuntimeUpdateFragmentRows(
       invalidCount += 1;
       continue;
     }
-
-    const previous = latestUpdateByMonitorId.get(update.monitor_id);
-    if (!previous || update.checked_at >= previous.checked_at) {
-      latestUpdateByMonitorId.set(update.monitor_id, update);
-    }
+    addRuntimeUpdate(latestUpdateByMonitorId, update);
   }
 
   return {
@@ -543,7 +625,7 @@ function parseRawMonitorJsonFragmentRows(
       invalidCount += 1;
       continue;
     }
-    if (row.generated_at !== expectedGeneratedAt) {
+    if (row.generated_at > expectedGeneratedAt) {
       staleCount += 1;
       continue;
     }

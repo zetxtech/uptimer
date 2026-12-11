@@ -756,13 +756,13 @@ async function handleInternalRuntimeUpdateFragmentsWrite(
     return new Response('Bad Request', { status: 400 });
   }
 
-  const [{ buildMonitorRuntimeUpdateFragmentWrites }, { writePublicSnapshotFragments }] =
+  const [{ buildMonitorRuntimeUpdateBatchFragmentWrites }, { writePublicSnapshotFragments }] =
     await Promise.all([
       import('./snapshots/public-monitor-fragments'),
       import('./snapshots/public-fragments'),
     ]);
   const now = Math.floor(Date.now() / 1000);
-  const fragmentWrites = buildMonitorRuntimeUpdateFragmentWrites(updates, now);
+  const fragmentWrites = buildMonitorRuntimeUpdateBatchFragmentWrites(updates, now);
   if (fragmentWrites.length > 0) {
     await writePublicSnapshotFragments(env.DB, fragmentWrites);
   }
@@ -987,8 +987,8 @@ async function handleInternalScheduledCheckBatch(
   const runtimeFragmentsOnly =
     monitorUpdateFragmentWritesEnabled && wantsRuntimeUpdateFragmentsOnly(request);
   let fragmentWriteCount = 0;
-  if (monitorUpdateFragmentWritesEnabled) {
-    const [{ buildMonitorRuntimeUpdateFragmentWrites }, { writePublicSnapshotFragments }] =
+  if (runtimeFragmentsOnly) {
+    const [{ buildMonitorRuntimeUpdateBatchFragmentWrites }, { writePublicSnapshotFragments }] =
       await timeInternalCheckBatchDiagnostic(
         diagnosticsEnabled,
         diagnosticsTimings,
@@ -1003,31 +1003,22 @@ async function handleInternalScheduledCheckBatch(
       diagnosticsEnabled,
       diagnosticsTimings,
       'fragmentBuild',
-      () => buildMonitorRuntimeUpdateFragmentWrites(result.runtimeUpdates, now),
+      () => buildMonitorRuntimeUpdateBatchFragmentWrites(result.runtimeUpdates, now),
     );
     fragmentWriteCount = fragmentWrites.length;
     if (trace?.enabled) {
       trace.setLabel('monitor_update_fragment_write_count', fragmentWrites.length);
-      trace.setLabel('runtime_updates_fragmented', runtimeFragmentsOnly ? 1 : 0);
+      trace.setLabel('runtime_updates_fragmented', 1);
     }
     if (fragmentWrites.length > 0) {
-      const writeFragments = () =>
-        writePublicSnapshotFragments(env.DB, fragmentWrites).catch((err) => {
-          console.warn('internal scheduled check batch: monitor update fragment write failed', err);
-        });
-      if (runtimeFragmentsOnly) {
-        await timeInternalCheckBatchDiagnostic(
-          diagnosticsEnabled,
-          diagnosticsTimings,
-          'fragmentWrite',
-          writeFragments,
-        );
-      } else {
-        ctx.waitUntil(writeFragments());
-      }
+      await timeInternalCheckBatchDiagnostic(
+        diagnosticsEnabled,
+        diagnosticsTimings,
+        'fragmentWrite',
+        async () => await writePublicSnapshotFragments(env.DB, fragmentWrites),
+      );
     }
   }
-
   const responseRuntimeUpdates = runtimeFragmentsOnly ? [] : result.runtimeUpdates;
   const responsePayload = {
     ok: true,
