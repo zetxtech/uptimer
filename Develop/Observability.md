@@ -1,5 +1,11 @@
 # Observability.md：Uptimer 可观测性与安全使用（Workers CPU 优化用）
 
+## D1 写入优化验证
+
+发布 D1 写入优化时，使用 Cloudflare D1 Insights 在稳定运行窗口内对比 `rows_read`、`rows_written` 与 `queries`，并同时核对 `check_results`、`probe_batches` 的最新时间，确认监控任务仍按分钟运行。
+
+当前优化包括：按调度批次合并 Runtime Fragment、对相同快照内容跳过 UPSERT、对未变化的状态与 outage 错误跳过更新，以及限制探针存在性时间戳的写入频率。每次发布后都应以生产 D1 Insights 实测值判断效果，不以静态估算替代。
+
 本项目在 Cloudflare 平台上做性能优化时，**唯一**可信的最终指标是线上 Cloudflare Workers Metrics 里的 **CPU Time（尤其 P50/P90）**。但 Metrics 颗粒度很粗，因此需要一套“能定位到链路/函数段”的最小可观测性组合，既能调试，又不会把“可观测性本身”变成性能税。
 
 本文总结当前仓库内已落地的可观测性能力与使用方法（不涉及新的架构方案）。
