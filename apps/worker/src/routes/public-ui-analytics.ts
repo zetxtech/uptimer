@@ -15,6 +15,7 @@ import {
 } from '../public/analytics-overview';
 import {
   materializeMonitorRuntimeTotals,
+  monitorRuntimeEntryMatchesCurrentState,
   readPublicMonitorRuntimeTotalsSnapshot,
   toMonitorRuntimeTotalsEntryMap,
 } from '../public/monitor-runtime';
@@ -27,6 +28,9 @@ type AnalyticsMonitorRow = {
   name: string;
   type: string;
   created_at: number;
+  interval_sec: number;
+  last_checked_at: number | null;
+  state_status: string | null;
 };
 type ActiveMonitorCacheEntry = {
   expiresAtMs: number;
@@ -150,14 +154,15 @@ async function readActiveMonitorRows(
   const { results } = await prepareStatement(
     db,
     `
-      SELECT m.id, m.name, m.type, m.created_at
+      SELECT m.id, m.name, m.type, m.created_at, m.interval_sec,
+             s.last_checked_at, s.status AS state_status
       FROM monitors m
+      LEFT JOIN monitor_state s ON s.monitor_id = m.id
       WHERE m.is_active = 1
         AND ${monitorVisibilityPredicate(includeHiddenMonitors, 'm')}
       ORDER BY m.id
     `,
   ).all<AnalyticsMonitorRow>();
-
   const rows = (results ?? []) as AnalyticsMonitorRow[];
   cacheBucket[cacheKey] = {
     expiresAtMs: nowMs + ACTIVE_MONITOR_CACHE_TTL_MS,
@@ -230,19 +235,28 @@ export async function handlePublicAnalyticsUptime(c: {
     monitorIds.length > 0
       ? await trace.timeAsync(
           'runtime_snapshot',
-          async () => await readPublicMonitorRuntimeTotalsSnapshot(c.env.DB, rangeEnd),
+          async () =>
+            await readPublicMonitorRuntimeTotalsSnapshot(c.env.DB, rangeEnd, Number.MAX_SAFE_INTEGER),
         )
       : null;
   const runtimeByMonitorId = runtimeSnapshot
     ? toMonitorRuntimeTotalsEntryMap(runtimeSnapshot)
     : null;
-  const missingRuntimeHistoricalEntry =
-    monitors.length > 0 &&
-    (!runtimeByMonitorId ||
-      monitors.some(
-        (monitor) => !runtimeByMonitorId.has(monitor.id) && monitor.created_at < rangeEndFullDays,
-      ));
-  if (monitors.length > 0 && (historySnapshot === null || missingRuntimeHistoricalEntry)) {
+  const runtimeSnapshotMatchesMonitors =
+    monitors.length === 0 ||
+    (runtimeByMonitorId !== null &&
+      monitors.every((monitor) => {
+        const entry = runtimeByMonitorId.get(monitor.id);
+        return (
+          entry !== undefined &&
+          monitorRuntimeEntryMatchesCurrentState(entry, {
+            interval_sec: monitor.interval_sec,
+            last_checked_at: monitor.last_checked_at,
+            status: monitor.state_status,
+          })
+        );
+      }));
+  if (monitors.length > 0 && (historySnapshot === null || !runtimeSnapshotMatchesMonitors)) {
     trace.setLabel('path', 'live-fallback');
     const { publicRoutes } = await import('./public');
     return publicRoutes.fetch(c.req.raw, c.env, c.executionCtx);

@@ -15,8 +15,8 @@ import {
 } from '../analytics/uptime';
 import {
   materializeMonitorRuntimeTotals,
-  MONITOR_RUNTIME_MAX_AGE_SECONDS,
   MONITOR_RUNTIME_SNAPSHOT_KEY,
+  monitorRuntimeEntryMatchesCurrentState,
   parsePublicMonitorRuntimeEntryJson,
 } from '../public/monitor-runtime';
 import {
@@ -1425,7 +1425,8 @@ publicUiRoutes.get('/monitors/:id/uptime', async (c) => {
     preparePublicUiStatement(
       c.env.DB,
       `
-        SELECT m.id, m.name, m.interval_sec, m.created_at, s.last_checked_at
+        SELECT m.id, m.name, m.interval_sec, m.created_at,
+               s.last_checked_at, s.status AS state_status
         FROM monitors m
         LEFT JOIN monitor_state s ON s.monitor_id = m.id
         WHERE m.id = ?1 AND m.is_active = 1
@@ -1847,6 +1848,7 @@ publicUiRoutes.get('/monitors/:id/uptime', async (c) => {
     interval_sec: number;
     created_at: number;
     last_checked_at: number | null;
+    state_status: string | null;
   }>(windowResults[windowIndexes.monitor]);
   if (!monitor) {
     throw new AppError(404, 'NOT_FOUND', 'Monitor not found');
@@ -1960,15 +1962,23 @@ publicUiRoutes.get('/monitors/:id/uptime', async (c) => {
       day_start_at: number | null;
       monitor_json: string | null;
     }>(windowIndexes.runtime === -1 ? null : windowResults[windowIndexes.runtime]);
-    const runtimeEntry =
+    const parsedRuntimeEntry =
       runtimeEntryRow &&
-      typeof runtimeEntryRow.generated_at === 'number' &&
-      Math.max(0, rangeEnd - runtimeEntryRow.generated_at) <= MONITOR_RUNTIME_MAX_AGE_SECONDS &&
+      runtimeEntryRow.generated_at <= rangeEnd + 60 &&
       runtimeEntryRow.day_start_at === utcDayStart(rangeEnd) &&
       typeof runtimeEntryRow.monitor_json === 'string'
         ? parsePublicMonitorRuntimeEntryJson(runtimeEntryRow.monitor_json)
         : null;
-
+    const runtimeEntry =
+      parsedRuntimeEntry &&
+      parsedRuntimeEntry.created_at === monitor.created_at &&
+      monitorRuntimeEntryMatchesCurrentState(parsedRuntimeEntry, {
+        interval_sec: monitor.interval_sec,
+        last_checked_at: monitor.last_checked_at,
+        status: monitor.state_status,
+      })
+        ? parsedRuntimeEntry
+        : null;
     if (runtimeEntry) {
       addUptimeTotals(totals, materializeMonitorRuntimeTotals(runtimeEntry, rangeEnd));
     } else if (endDay < rangeEnd) {

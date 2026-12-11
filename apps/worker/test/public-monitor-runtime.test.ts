@@ -4,6 +4,7 @@ import {
   applyMonitorRuntimeUpdates,
   encodeMonitorRuntimeUpdatesCompact,
   materializeMonitorRuntimeTotals,
+  monitorRuntimeEntryMatchesCurrentState,
   monitorRuntimeUpdateSchema,
   parseMonitorRuntimeUpdate,
   parseMonitorRuntimeUpdates,
@@ -17,6 +18,44 @@ import {
 import { createFakeD1Database } from './helpers/fake-d1';
 
 describe('public/monitor-runtime', () => {
+  it('matches runtime entries against the latest monitor state', () => {
+    const entry = {
+      interval_sec: 60,
+      last_checked_at: 120,
+      last_status_code: 'u' as const,
+      last_outage_open: false,
+    };
+
+    expect(
+      monitorRuntimeEntryMatchesCurrentState(entry, {
+        interval_sec: 60,
+        last_checked_at: 120,
+        status: 'up',
+      }),
+    ).toBe(true);
+    expect(
+      monitorRuntimeEntryMatchesCurrentState(entry, {
+        interval_sec: 60,
+        last_checked_at: 180,
+        status: 'up',
+      }),
+    ).toBe(false);
+    expect(
+      monitorRuntimeEntryMatchesCurrentState(entry, {
+        interval_sec: 120,
+        last_checked_at: 120,
+        status: 'up',
+      }),
+    ).toBe(false);
+    expect(
+      monitorRuntimeEntryMatchesCurrentState(entry, {
+        interval_sec: 60,
+        last_checked_at: 120,
+        status: 'down',
+      }),
+    ).toBe(false);
+  });
+
   it('advances totals and heartbeat strips incrementally for healthy checks', () => {
     const snapshot: PublicMonitorRuntimeSnapshot = {
       version: 1,

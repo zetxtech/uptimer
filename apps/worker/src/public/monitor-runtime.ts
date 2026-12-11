@@ -597,6 +597,22 @@ export function fromRuntimeStatusCode(
   }
 }
 
+export function monitorRuntimeEntryMatchesCurrentState(
+  entry: Pick<
+    PublicMonitorRuntimeTotalsEntry,
+    'interval_sec' | 'last_checked_at' | 'last_status_code' | 'last_outage_open'
+  >,
+  current: { interval_sec: number; last_checked_at: number | null; status: string | null },
+): boolean {
+  const statusCode = toRuntimeStatusCode(current.status);
+  return (
+    entry.interval_sec === current.interval_sec &&
+    entry.last_checked_at === current.last_checked_at &&
+    entry.last_status_code === statusCode &&
+    entry.last_outage_open === (statusCode === 'd')
+  );
+}
+
 function toRuntimeCurrentStatusCode(update: MonitorRuntimeUpdate): MonitorRuntimeStatusCode {
   return toRuntimeStatusCode(update.next_status ?? update.check_status);
 }

@@ -134,9 +134,11 @@ describe('public ui routes', () => {
     });
   });
 
-  it('keeps analytics uptime totals stable on the fast public-ui route', async () => {
+  it('reuses a matching runtime snapshot after its generated timestamp ages out', async () => {
     const dayStart = 1_728_000_000;
     const rangeEnd = dayStart + 3_600;
+    const lastCheckedAt = rangeEnd - 600;
+    const snapshotGeneratedAt = rangeEnd - 600;
 
     vi.spyOn(Date, 'now').mockReturnValue(rangeEnd * 1000 + 10_000);
 
@@ -152,6 +154,9 @@ describe('public ui routes', () => {
             name: 'Core API',
             type: 'http',
             created_at: dayStart - 10 * 86_400,
+            interval_sec: 3_600,
+            last_checked_at: lastCheckedAt,
+            state_status: 'up',
           },
         ],
       },
@@ -186,25 +191,25 @@ describe('public ui routes', () => {
 
           if (key === 'monitor-runtime:totals') {
             return {
-              generated_at: rangeEnd,
-              updated_at: rangeEnd,
+              generated_at: snapshotGeneratedAt,
+              updated_at: snapshotGeneratedAt,
               body_json: JSON.stringify({
                 version: 1,
-                generated_at: rangeEnd,
+                generated_at: snapshotGeneratedAt,
                 day_start_at: dayStart,
                 monitors: [
                   {
                     monitor_id: 21,
-                    interval_sec: 60,
+                    interval_sec: 3_600,
                     range_start_at: dayStart,
-                    materialized_at: rangeEnd,
-                    last_checked_at: rangeEnd,
+                    materialized_at: lastCheckedAt,
+                    last_checked_at: lastCheckedAt,
                     last_status_code: 'u',
                     last_outage_open: false,
-                    total_sec: 3_600,
+                    total_sec: 3_000,
                     downtime_sec: 300,
                     unknown_sec: 0,
-                    uptime_sec: 3_300,
+                    uptime_sec: 2_700,
                   },
                 ],
               }),
@@ -253,6 +258,9 @@ describe('public ui routes', () => {
             name: 'Core API',
             type: 'http',
             created_at: dayStart - 10 * 86_400,
+            interval_sec: 60,
+            last_checked_at: rangeEnd,
+            state_status: 'up',
           },
         ],
       },
@@ -344,6 +352,9 @@ describe('public ui routes', () => {
             name: 'Core API',
             type: 'http',
             created_at: dayStart - 10 * 86_400,
+            interval_sec: 60,
+            last_checked_at: rangeEnd,
+            state_status: 'up',
           },
         ],
       },
@@ -561,6 +572,9 @@ describe('public ui routes', () => {
             name: 'Core API',
             type: 'http',
             created_at: dayStart - 10 * 86_400,
+            interval_sec: 60,
+            last_checked_at: rangeEnd,
+            state_status: 'up',
           },
         ],
       },
@@ -661,6 +675,9 @@ describe('public ui routes', () => {
             name: 'Core API',
             type: 'http',
             created_at: dayStart - 10 * 86_400,
+            interval_sec: 60,
+            last_checked_at: rangeEnd,
+            state_status: 'up',
           },
         ],
       },

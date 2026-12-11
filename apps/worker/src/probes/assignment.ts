@@ -80,6 +80,11 @@ const LIST_ASSIGNED_MONITORS_SQL = `
 `;
 
 const listAssignedMonitorsStatementByDb = new WeakMap<D1Database, D1PreparedStatement>();
+const ASSIGNED_MONITOR_CACHE_TTL_MS = 15_000;
+const listAssignedMonitorRowsByDb = new WeakMap<
+  D1Database,
+  { expiresAtMs: number; rows: AssignedMonitorRow[] }
+>();
 
 function toBooleanDefaultTrue(value: number | boolean): boolean {
   return value !== false && value !== 0;
@@ -114,15 +119,27 @@ export async function loadAssignedMonitors(
   db: D1Database,
   kind: ProbeKind,
 ): Promise<AssignedMonitor[]> {
-  const cached = listAssignedMonitorsStatementByDb.get(db);
-  const statement = cached ?? db.prepare(LIST_ASSIGNED_MONITORS_SQL);
-  if (!cached) {
-    listAssignedMonitorsStatementByDb.set(db, statement);
+  const nowMs = Date.now();
+  const cachedRows = listAssignedMonitorRowsByDb.get(db);
+  let rows: AssignedMonitorRow[];
+
+  if (cachedRows && cachedRows.expiresAtMs > nowMs) {
+    rows = cachedRows.rows;
+  } else {
+    const cachedStatement = listAssignedMonitorsStatementByDb.get(db);
+    const statement = cachedStatement ?? db.prepare(LIST_ASSIGNED_MONITORS_SQL);
+    if (!cachedStatement) {
+      listAssignedMonitorsStatementByDb.set(db, statement);
+    }
+    const { results } = await statement.all<AssignedMonitorRow>();
+    rows = results ?? [];
+    listAssignedMonitorRowsByDb.set(db, {
+      expiresAtMs: nowMs + ASSIGNED_MONITOR_CACHE_TTL_MS,
+      rows,
+    });
   }
 
-  const { results } = await statement.all<AssignedMonitorRow>();
-
-  return (results ?? [])
+  return rows
     .filter((row) => monitorSupportsProbeKind(kind, row.type))
     .map((row) => ({
       id: row.id,

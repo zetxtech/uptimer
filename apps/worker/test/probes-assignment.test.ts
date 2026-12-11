@@ -4,6 +4,7 @@ vi.mock('../src/monitor/tcp', () => ({ runTcpCheck: vi.fn() }));
 
 import {
   filterDueMonitors,
+  loadAssignedMonitors,
   monitorSupportsProbeKind,
   probeKindSupportsTcp,
   selectShardMonitors,
@@ -58,6 +59,54 @@ describe('probe assignment helpers', () => {
     expect(selectShardMonitors(monitors, -1, 3).map((m) => m.id)).toEqual([2]);
   });
 
+  it('caches assigned monitor rows briefly between probe tasks', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_800_000_000_000);
+    let queryCount = 0;
+    const db = createFakeD1Database([
+      {
+        match: 'from monitors m',
+        all: () => {
+          queryCount += 1;
+          return [
+            {
+              id: 1,
+              name: 'API',
+              type: 'http',
+              target: 'https://example.com',
+              interval_sec: 60,
+              timeout_ms: 10_000,
+              state_status: 'up',
+              http_method: 'GET',
+              http_headers_json: null,
+              http_body: null,
+              follow_redirects: 1,
+              keep_cookies: 0,
+              expected_status_json: null,
+              forbidden_status_json: null,
+              response_keyword: null,
+              response_keyword_mode: null,
+              response_forbidden_keyword: null,
+              response_forbidden_keyword_mode: null,
+            },
+          ];
+        },
+      },
+    ]);
+
+    try {
+      await loadAssignedMonitors(db, 'durable_object');
+      await loadAssignedMonitors(db, 'durable_object');
+      expect(queryCount).toBe(1);
+
+      vi.advanceTimersByTime(15_001);
+      await loadAssignedMonitors(db, 'durable_object');
+      expect(queryCount).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('probes monitors that have never been checked', () => {
     const due = filterDueMonitors([monitor(1, { intervalSec: 300 })], new Map(), 1_800_000_000);
     expect(due.map((m) => m.id)).toEqual([1]);
@@ -107,4 +156,5 @@ describe('probe assignment helpers', () => {
       shardCount: 1,
     });
     expect(result.probed).toBe(0);
-  });});
+  });
+});
