@@ -34,6 +34,7 @@ import {
   bumpHomepageSettingsGuardVersion,
 } from '../public/homepage-guard-state';
 import { buildNumberedPlaceholders, chunkPositiveIntegerIds } from '../public/visibility';
+import { syncPublicMonitorRuntimeMonitorState } from '../public/monitor-runtime';
 import { refreshPublicHomepageSnapshotIfNeeded } from '../snapshots';
 import { generatePostmortem } from '../monitor/postmortem';
 import { captureOutageScreenshot, loadOutageScreenshot } from '../monitor/screenshot';
@@ -1438,6 +1439,12 @@ adminRoutes.post('/monitors/:id/pause', async (c) => {
   ]);
 
   const state = await db.select().from(monitorState).where(eq(monitorState.monitorId, id)).get();
+  await syncPublicMonitorRuntimeMonitorState(c.env.DB, {
+    monitorId: id,
+    status: state?.status ?? null,
+    lastCheckedAt: state?.lastCheckedAt ?? null,
+    now,
+  });
 
   await bumpHomepageMonitorGuardVersions(c.env.DB);
   queuePublicHomepageSnapshotRefresh(c);

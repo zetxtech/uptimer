@@ -604,6 +604,12 @@ export function monitorRuntimeEntryMatchesCurrentState(
   >,
   current: { interval_sec: number; last_checked_at: number | null; status: string | null },
 ): boolean {
+  if (current.status === null) {
+    return (
+      entry.interval_sec === current.interval_sec &&
+      (current.last_checked_at === null || entry.last_checked_at === current.last_checked_at)
+    );
+  }
   const statusCode = toRuntimeStatusCode(current.status);
   return (
     entry.interval_sec === current.interval_sec &&
@@ -1170,6 +1176,48 @@ export async function writePublicMonitorRuntimeSnapshot(
   await upsertRuntimeSnapshotRowsStatement(db, snapshot, totalsSnapshot, writeNow).run();
 }
 
+export async function syncPublicMonitorRuntimeMonitorState(
+  db: D1Database,
+  state: {
+    monitorId: number;
+    status: string | null;
+    lastCheckedAt: number | null;
+    now: number;
+  },
+): Promise<boolean> {
+  const stored = await readStoredMonitorRuntimeSnapshot(db);
+  if (!stored) return false;
+
+  const current = readSnapshotEntryMap(stored.snapshot).get(state.monitorId);
+  if (!current) return false;
+
+  const statusCode = toRuntimeStatusCode(state.status);
+  const outageOpen = statusCode === 'd';
+  if (
+    current.last_checked_at === state.lastCheckedAt &&
+    current.last_status_code === statusCode &&
+    current.last_outage_open === outageOpen
+  ) {
+    return false;
+  }
+
+  const snapshot: PublicMonitorRuntimeSnapshot = {
+    ...stored.snapshot,
+    monitors: stored.snapshot.monitors.map((entry) =>
+      entry.monitor_id === state.monitorId
+        ? {
+            ...entry,
+            last_checked_at: state.lastCheckedAt,
+            last_status_code: statusCode,
+            last_outage_open: outageOpen,
+          }
+        : entry,
+    ),
+  };
+  await writePublicMonitorRuntimeSnapshot(db, snapshot, state.now);
+  return true;
+}
+
 export function snapshotHasMonitorIds(
   snapshot: PublicMonitorRuntimeSnapshot,
   monitorIds: number[],
@@ -1485,6 +1533,46 @@ export function runtimeEntryToHeartbeats(
   return heartbeats;
 }
 
+type MonitorRuntimeCurrentStateRow = {
+  id: number;
+  created_at: number;
+  interval_sec: number;
+  last_checked_at: number | null;
+  state_status: string | null;
+};
+
+async function monitorRuntimeSnapshotMatchesCurrentState(
+  db: D1Database,
+  snapshot: PublicMonitorRuntimeSnapshot,
+): Promise<boolean> {
+  const { results } = await db
+    .prepare(`
+      SELECT m.id, m.created_at, m.interval_sec,
+             s.last_checked_at, s.status AS state_status
+      FROM monitors m
+      LEFT JOIN monitor_state s ON s.monitor_id = m.id
+      WHERE m.is_active = 1
+      ORDER BY m.id
+    `)
+    .all<MonitorRuntimeCurrentStateRow>();
+  const rows = results ?? [];
+  if (rows.length !== snapshot.monitors.length) return false;
+
+  const entries = readSnapshotEntryMap(snapshot);
+  return rows.every((row) => {
+    const entry = entries.get(row.id);
+    return (
+      entry !== undefined &&
+      entry.created_at === row.created_at &&
+      monitorRuntimeEntryMatchesCurrentState(entry, {
+        interval_sec: row.interval_sec,
+        last_checked_at: row.last_checked_at,
+        status: row.state_status,
+      })
+    );
+  });
+}
+
 export async function refreshPublicMonitorRuntimeSnapshot(opts: {
   db: D1Database;
   now: number;
@@ -1494,11 +1582,15 @@ export async function refreshPublicMonitorRuntimeSnapshot(opts: {
 }): Promise<PublicMonitorRuntimeSnapshot> {
   const stored = await readStoredMonitorRuntimeSnapshot(opts.db);
   const dayStart = utcDayStart(opts.now);
+  const currentStateMatches =
+    stored !== null &&
+    (await monitorRuntimeSnapshotMatchesCurrentState(opts.db, stored.snapshot));
   const shouldRebuild =
     stored === null ||
     stored.snapshot.day_start_at !== dayStart ||
     stored.generatedAt < dayStart ||
-    stored.generatedAt > opts.now;
+    stored.generatedAt > opts.now ||
+    !currentStateMatches;
 
   if (shouldRebuild) {
     const rebuilt = await opts.rebuild();
@@ -1507,22 +1599,7 @@ export async function refreshPublicMonitorRuntimeSnapshot(opts: {
     return rebuilt;
   }
 
-  const snapshot = stored.snapshot;
-  const snapshotMonitorIds = readSnapshotMonitorIds(snapshot);
-  const missingHistoricalEntry = opts.updates.some(
-    (update) =>
-      !snapshotMonitorIds.has(update.monitor_id) &&
-      update.created_at < dayStart &&
-      update.checked_at >= dayStart + update.interval_sec,
-  );
-  if (missingHistoricalEntry) {
-    const rebuilt = await opts.rebuild();
-    await opts.beforeWrite?.();
-    await writePublicMonitorRuntimeSnapshot(opts.db, rebuilt, opts.now);
-    return rebuilt;
-  }
-
-  const next = applyMonitorRuntimeUpdates(snapshot, opts.now, opts.updates);
+  const next = applyMonitorRuntimeUpdates(stored.snapshot, opts.now, opts.updates);
   await opts.beforeWrite?.();
   await writePublicMonitorRuntimeSnapshot(opts.db, next, opts.now);
   return next;

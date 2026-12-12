@@ -818,6 +818,25 @@ describe('public/monitor-runtime', () => {
         },
       },
       {
+        match: 'from monitors m',
+        all: () => [
+          {
+            id: 1,
+            created_at: 0,
+            interval_sec: 60,
+            last_checked_at: 120,
+            state_status: 'up',
+          },
+          {
+            id: 2,
+            created_at: -60,
+            interval_sec: 60,
+            last_checked_at: 60,
+            state_status: 'up',
+          },
+        ],
+      },
+      {
         match: 'insert into public_snapshots',
         run: () => ({ meta: { changes: 1 } }),
       },
