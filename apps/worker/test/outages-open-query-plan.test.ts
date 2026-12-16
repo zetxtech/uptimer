@@ -31,9 +31,11 @@ describe('open outage query plan', () => {
       `);
       db.exec(migration);
 
-      const plan = db
-        .prepare(`EXPLAIN QUERY PLAN ${openOutageSql}`)
-        .all(7) as Array<{ detail: string }>;
+      // Bind by numbered placeholder name: a positional argument for `?1` is rejected
+      // by the SQLite implementation shipped with Node 22.
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${openOutageSql}`).all({ '?1': 7 }) as Array<{
+        detail: string;
+      }>;
 
       expect(plan.some((step) => step.detail.includes('idx_outages_open_monitor'))).toBe(true);
     } finally {

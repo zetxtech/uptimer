@@ -50,14 +50,14 @@ describe('probe health event query plan', () => {
       `);
       db.exec(migration);
 
+      // Bind by numbered placeholder name: positional arguments for `?1`/`?2` are
+      // rejected by the SQLite implementation shipped with Node 22.
       const plan = db
         .prepare(`EXPLAIN QUERY PLAN ${listPendingSql}`)
-        .all(0, 5) as Array<{ detail: string }>;
+        .all({ '?1': 0, '?2': 5 }) as Array<{ detail: string }>;
 
       expect(
-        plan.some((step) =>
-          step.detail.includes('idx_probe_health_events_pending_probe_order'),
-        ),
+        plan.some((step) => step.detail.includes('idx_probe_health_events_pending_probe_order')),
       ).toBe(true);
     } finally {
       db.close();
