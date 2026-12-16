@@ -2,7 +2,8 @@ name: Deploy to Cloudflare
 
 on:
   push:
-    branches: ['main', 'master']
+    # perf/do-duration-20261216 is listed until it is merged so the fix can deploy on push.
+    branches: ['main', 'master', 'perf/do-duration-20261216']
   workflow_dispatch:
     inputs:
       deploy_mode:
