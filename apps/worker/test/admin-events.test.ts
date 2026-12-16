@@ -244,3 +244,51 @@ describe('GET /events/:id', () => {
     ).toBe(400);
   });
 });
+
+describe('POST /events/:id/acknowledge', () => {
+  it('records the acknowledgement once and rejects unknown events', async () => {
+    const app = createApp();
+    app.database
+      .prepare(
+        `INSERT INTO monitors (id, name, type, target, created_at, updated_at)
+         VALUES (1, 'Marketing site', 'http', 'https://example.com/healthz', 1700000000, 1700000100)`,
+      )
+      .run();
+    app.database
+      .prepare(
+        `INSERT INTO outages (id, monitor_id, started_at, ended_at, initial_error, last_error)
+         VALUES (10, 1, 1700001000, NULL, 'HTTP 500', 'HTTP 500')`,
+      )
+      .run();
+
+    const acknowledge = (id: number) =>
+      adminRoutes.fetch(
+        new Request(`https://status.example.com/events/${id}/acknowledge`, {
+          method: 'POST',
+          headers: { Authorization: 'Bearer test-admin' },
+        }),
+        app.env,
+        { waitUntil: vi.fn() } as unknown as ExecutionContext,
+      );
+
+    const first = await acknowledge(10);
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as {
+      event: { id: number; acknowledged_at: number };
+    };
+    expect(firstBody.event.id).toBe(10);
+    expect(firstBody.event.acknowledged_at).toBeGreaterThan(0);
+
+    const stored = app.database
+      .prepare('SELECT acknowledged_at FROM outages WHERE id = 10')
+      .get() as { acknowledged_at: number };
+    expect(stored.acknowledged_at).toBe(firstBody.event.acknowledged_at);
+
+    // Idempotent: acknowledging again keeps the original timestamp.
+    const second = await acknowledge(10);
+    const secondBody = (await second.json()) as { event: { acknowledged_at: number } };
+    expect(secondBody.event.acknowledged_at).toBe(firstBody.event.acknowledged_at);
+
+    expect((await acknowledge(999)).status).toBe(404);
+  });
+});

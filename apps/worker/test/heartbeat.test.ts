@@ -185,11 +185,13 @@ describe('heartbeat monitors', () => {
     const secondaryId = Number(
       insertChannel.run('Secondary', JSON.stringify(barkConfig)).lastInsertRowid,
     );
-    database
-      .prepare(
-        "INSERT INTO outages (monitor_id, started_at, initial_error) VALUES (?, ?, 'No heartbeat')",
-      )
-      .run(monitor.id, now - 60);
+    const outageId = Number(
+      database
+        .prepare(
+          "INSERT INTO outages (monitor_id, started_at, initial_error) VALUES (?, ?, 'No heartbeat')",
+        )
+        .run(monitor.id, now - 60).lastInsertRowid,
+    );
 
     const notify = {
       ctx,
@@ -232,15 +234,16 @@ describe('heartbeat monitors', () => {
 
       const scheduled = database
         .prepare(
-          'SELECT incident_id, due_at, primary_channel_ids_json, critical_alert FROM heartbeat_escalations WHERE monitor_id = ?',
+          'SELECT outage_id, due_at, primary_channel_ids_json, critical_alert FROM heartbeat_escalations WHERE monitor_id = ?',
         )
         .get(monitor.id) as {
-        incident_id: number;
+        outage_id: number;
         due_at: number;
         primary_channel_ids_json: string | null;
         critical_alert: number;
       };
       expect(scheduled).toMatchObject({
+        outage_id: outageId,
         due_at: now + 180,
         primary_channel_ids_json: JSON.stringify([primaryId]),
         critical_alert: 1,
@@ -263,12 +266,12 @@ describe('heartbeat monitors', () => {
       expect(
         database
           .prepare('SELECT channel_id FROM notification_deliveries WHERE event_key = ?')
-          .get(`heartbeat-escalation:${scheduled.incident_id}:${scheduled.due_at}`),
+          .get(`heartbeat-escalation:${scheduled.outage_id}:${scheduled.due_at}`),
       ).toMatchObject({ channel_id: secondaryId });
       expect(
         database
-          .prepare('SELECT status FROM heartbeat_escalations WHERE incident_id = ?')
-          .get(scheduled.incident_id),
+          .prepare('SELECT status FROM heartbeat_escalations WHERE outage_id = ?')
+          .get(scheduled.outage_id),
       ).toMatchObject({ status: 'escalated' });
     } finally {
       globalThis.fetch = originalFetch;
@@ -699,5 +702,64 @@ describe('heartbeat monitors', () => {
     expect(heartbeatDeadlineAt(fallTwoDaysBefore, 86_400, null, 'Europe/Berlin')).toBe(
       Date.UTC(2026, 9, 25, 8) / 1000,
     );
+  });
+});
+
+describe('heartbeat escalation cancellation', () => {
+  it('cancels a pending escalation once the outage is acknowledged or resolved', async () => {
+    const { database, env, ctx } = createApp();
+    try {
+      database
+        .prepare(
+          "INSERT INTO monitors (id, name, type, target) VALUES (1, 'Heartbeat job', 'heartbeat', '')",
+        )
+        .run();
+      const acked = Number(
+        database
+          .prepare(
+            "INSERT INTO outages (monitor_id, started_at, initial_error, acknowledged_at) VALUES (1, 1700000000, 'No heartbeat', 1700000100)",
+          )
+          .run().lastInsertRowid,
+      );
+      const resolved = Number(
+        database
+          .prepare(
+            "INSERT INTO outages (monitor_id, started_at, ended_at, initial_error) VALUES (1, 1700000000, 1700000200, 'No heartbeat')",
+          )
+          .run().lastInsertRowid,
+      );
+      const open = Number(
+        database
+          .prepare(
+            "INSERT INTO outages (monitor_id, started_at, initial_error) VALUES (1, 1700000000, 'No heartbeat')",
+          )
+          .run().lastInsertRowid,
+      );
+      const insertEscalation = database.prepare(
+        "INSERT INTO heartbeat_escalations (outage_id, monitor_id, due_at, status, created_at) VALUES (?, 1, 1700000300, 'pending', 1700000250)",
+      );
+      insertEscalation.run(acked);
+      insertEscalation.run(resolved);
+      insertEscalation.run(open);
+
+      const notify = {
+        ctx,
+        envRecord: {},
+        channels: [],
+        groupsByMonitor: new Map(),
+      } as unknown as NotifyContext;
+      await processHeartbeatEscalations(env, notify, 1700000400);
+
+      const statuses = database
+        .prepare('SELECT outage_id, status FROM heartbeat_escalations ORDER BY outage_id')
+        .all() as Array<{ outage_id: number; status: string }>;
+      expect(statuses).toEqual([
+        { outage_id: acked, status: 'cancelled' },
+        { outage_id: resolved, status: 'cancelled' },
+        { outage_id: open, status: 'pending' },
+      ]);
+    } finally {
+      database.close();
+    }
   });
 });

@@ -493,6 +493,13 @@ a {
   padding-right: 40px;
 }
 
+/* The custom trigger draws its own chevron, so it must not inherit the right padding that
+   native `.ui-select` elements reserve for the OS dropdown arrow — otherwise the chevron
+   sits ~40px away from the edge instead of aligning with the input padding. */
+.ui-select.ui-select-trigger {
+  padding-right: 12px;
+}
+
 .ui-textarea {
   height: auto;
   padding-block: 12px;

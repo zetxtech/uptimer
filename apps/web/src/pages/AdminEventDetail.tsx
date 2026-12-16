@@ -20,6 +20,7 @@ import {
   postEventUpdate,
   renameEvent,
   reopenEvent,
+  acknowledgeEvent,
   requestEventPostmortem,
 } from '../api/client';
 import type { AdminMonitor, EventCheckResult, EventUpdate } from '../api/types';
@@ -474,6 +475,51 @@ function EventDetail({ eventId }: { eventId: number }) {
 
         <div className="mt-10 flex flex-col items-start justify-between md:flex-row">
           <div className="flex flex-row flex-wrap gap-y-0.5 text-[14px] text-ink-2">
+            {event.acknowledged_at ? (
+              <span
+                className="ui-admin-inline-action whitespace-nowrap text-ink-3"
+                title={formatDateTimeHeading(event.acknowledged_at, timeZone, locale)}
+              >
+                <svg
+                  className="h-4 w-4 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.8}
+                  aria-hidden
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                </svg>
+                <span className="leading-none">{t('events.acknowledged')}</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                disabled={actionState === 'working'}
+                onClick={() => {
+                  setActionState('working');
+                  acknowledgeEvent(eventId)
+                    .then(() => {
+                      setActionState('idle');
+                      return eventQuery.refetch();
+                    })
+                    .catch(() => setActionState('failed'));
+                }}
+                className="ui-admin-inline-action whitespace-nowrap transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-60"
+              >
+                <svg
+                  className="h-4 w-4 shrink-0"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.8}
+                  aria-hidden
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
+                </svg>
+                <span className="leading-none">{t('events.acknowledge')}</span>
+              </button>
+            )}
             <Link
               to={adminMonitorDetailPath(event.monitor_id)}
               className="ui-admin-inline-action whitespace-nowrap transition-colors hover:bg-surface-2 hover:text-ink"
@@ -989,7 +1035,7 @@ function EventDetail({ eventId }: { eventId: number }) {
               </span>
               <div
                 aria-hidden
-                className="mt-[6px] mb-[6px] min-h-14 w-[3px] grow rounded-full bg-line"
+                className="mt-[6px] mb-[6px] min-h-[20px] w-[3px] grow rounded-full bg-line"
               />
             </div>
             <div className="mb-5 ml-3 min-w-0 grow">

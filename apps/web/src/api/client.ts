@@ -1070,6 +1070,16 @@ export async function reopenEvent(id: number): Promise<void> {
   await handleResponse<{ event: { id: number; ended_at: null } }>(res);
 }
 
+export async function acknowledgeEvent(
+  id: number,
+): Promise<{ event: { id: number; acknowledged_at: number | null } }> {
+  const res = await fetch(`${API_BASE}/admin/events/${id}/acknowledge`, {
+    method: 'POST',
+    headers: getAuthHeaders(),
+  });
+  return handleResponse<{ event: { id: number; acknowledged_at: number | null } }>(res);
+}
+
 export async function deleteEvent(id: number): Promise<void> {
   const res = await fetch(`${API_BASE}/admin/events/${id}`, {
     method: 'DELETE',

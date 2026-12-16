@@ -1898,7 +1898,6 @@ type IncidentRow = {
   resolved_at: number | null;
   acknowledged_at: number | null;
   similar_group_id: number | null;
-  outage_id?: number | null;
 };
 
 type IncidentUpdateRow = {
@@ -1967,7 +1966,6 @@ function incidentRowToApi(
     resolved_at: row.resolved_at,
     acknowledged_at: row.acknowledged_at,
     similar_group_id: row.similar_group_id,
-    outage_id: row.outage_id ?? null,
     monitor_ids: monitorIds,
     updates: updates.map(incidentUpdateRowToApi),
   };
@@ -2406,7 +2404,8 @@ adminRoutes.get('/events/:id', async (c) => {
   const event = await c.env.DB.prepare(
     `
       SELECT
-        o.id, o.monitor_id, o.started_at, o.ended_at, o.initial_error, o.last_error, o.ai_summary,
+        o.id, o.monitor_id, o.started_at, o.ended_at, o.acknowledged_at,
+        o.initial_error, o.last_error, o.ai_summary,
         o.title,
         m.name AS monitor_name, m.type AS monitor_type, m.target AS monitor_target
       FROM outages o
@@ -2420,6 +2419,7 @@ adminRoutes.get('/events/:id', async (c) => {
       monitor_id: number;
       started_at: number;
       ended_at: number | null;
+      acknowledged_at: number | null;
       initial_error: string | null;
       last_error: string | null;
       monitor_name: string;
@@ -2511,6 +2511,7 @@ adminRoutes.get('/events/:id', async (c) => {
       monitor_target: event.monitor_target,
       started_at: event.started_at,
       ended_at: event.ended_at,
+      acknowledged_at: event.acknowledged_at,
       initial_error: event.initial_error,
       last_error: event.last_error,
       ai_summary: event.ai_summary,
@@ -2582,6 +2583,30 @@ adminRoutes.post('/events/:id/updates', async (c) => {
       attachments: payload.attachments.map(({ name }) => ({ name })),
     },
   });
+});
+
+/**
+ * Acknowledges an automatic event: the operator has seen the outage. While the event is open
+ * this also cancels its pending heartbeat escalation.
+ */
+adminRoutes.post('/events/:id/acknowledge', async (c) => {
+  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
+  const acknowledgedAt = Math.floor(Date.now() / 1000);
+
+  const row = await c.env.DB.prepare(
+    `UPDATE outages
+     SET acknowledged_at = COALESCE(acknowledged_at, ?2)
+     WHERE id = ?1
+     RETURNING id, acknowledged_at`,
+  )
+    .bind(id, acknowledgedAt)
+    .first<{ id: number; acknowledged_at: number | null }>();
+
+  if (!row) {
+    throw new AppError(404, 'NOT_FOUND', 'Event not found');
+  }
+
+  return c.json({ event: { id: row.id, acknowledged_at: row.acknowledged_at } });
 });
 
 adminRoutes.get('/events/:id/updates/:updateId/attachments/:index', async (c) => {
@@ -2951,7 +2976,7 @@ adminRoutes.get('/incidents', async (c) => {
       const placeholders = buildNumberedPlaceholders(groupIds.length);
       const { results: allMembers } = await c.env.DB.prepare(
         `SELECT id, title, status, impact, message, started_at, resolved_at,
-                acknowledged_at, similar_group_id, outage_id
+                acknowledged_at, similar_group_id
          FROM incidents
          WHERE COALESCE(similar_group_id, id) IN (${placeholders})
          ORDER BY started_at DESC, id DESC`,
@@ -2970,7 +2995,7 @@ adminRoutes.get('/incidents', async (c) => {
   } else {
     const { results: incidentRows } = await c.env.DB.prepare(
       `SELECT id, title, status, impact, message, started_at, resolved_at,
-              acknowledged_at, similar_group_id, outage_id
+              acknowledged_at, similar_group_id
        FROM incidents ${where}
        ORDER BY ${orderBy}
        LIMIT ?${bindings.length + 1} OFFSET ?${bindings.length + 2}`,
@@ -3006,7 +3031,7 @@ adminRoutes.get('/incidents/:id', async (c) => {
   const row = await c.env.DB.prepare(
     `
       SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id, outage_id
+             acknowledged_at, similar_group_id
       FROM incidents
       WHERE id = ?1
     `,
@@ -3154,20 +3179,13 @@ adminRoutes.post('/incidents/:id/ungroup', async (c) => {
 adminRoutes.delete('/incidents/similar-groups/:id', async (c) => {
   const groupId = z.coerce.number().int().positive().parse(c.req.param('id'));
   const { results } = await c.env.DB.prepare(
-    'SELECT id, outage_id FROM incidents WHERE id = ?1 OR similar_group_id = ?1 ORDER BY id',
+    'SELECT id FROM incidents WHERE id = ?1 OR similar_group_id = ?1 ORDER BY id',
   )
     .bind(groupId)
-    .all<{ id: number; outage_id: number | null }>();
+    .all<{ id: number }>();
   const incidentIds = (results ?? []).map((row) => row.id);
   if (incidentIds.length < 2) {
     throw new AppError(404, 'NOT_FOUND', 'Similar incident group not found');
-  }
-  if ((results ?? []).some((row) => row.outage_id != null)) {
-    throw new AppError(
-      409,
-      'CONFLICT',
-      'Linked outage incidents must be managed through their outage',
-    );
   }
 
   for (const ids of chunkPositiveIntegerIds(incidentIds, 80)) {
@@ -3403,7 +3421,7 @@ adminRoutes.patch('/incidents/:id/resolve', async (c) => {
   const existing = await c.env.DB.prepare(
     `
       SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id, outage_id
+             acknowledged_at, similar_group_id
       FROM incidents
       WHERE id = ?1
     `,
@@ -3413,13 +3431,6 @@ adminRoutes.patch('/incidents/:id/resolve', async (c) => {
 
   if (!existing) {
     throw new AppError(404, 'NOT_FOUND', 'Incident not found');
-  }
-  if (existing.outage_id != null) {
-    throw new AppError(
-      409,
-      'CONFLICT',
-      'Linked outage incidents must be resolved through their outage',
-    );
   }
   if (existing.status === 'resolved') {
     const monitorIdsByIncidentId = await listIncidentMonitorIdsByIncidentId(c.env.DB, [id]);
@@ -3514,7 +3525,7 @@ adminRoutes.delete('/incidents/:id', async (c) => {
   const existing = await c.env.DB.prepare(
     `
       SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id, outage_id
+             acknowledged_at, similar_group_id
       FROM incidents
       WHERE id = ?1
     `,
@@ -3524,13 +3535,6 @@ adminRoutes.delete('/incidents/:id', async (c) => {
 
   if (!existing) {
     throw new AppError(404, 'NOT_FOUND', 'Incident not found');
-  }
-  if (existing.outage_id != null) {
-    throw new AppError(
-      409,
-      'CONFLICT',
-      'Linked outage incidents must be managed through their outage',
-    );
   }
 
   await c.env.DB.batch([

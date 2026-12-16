@@ -248,7 +248,6 @@ describe('admin single-resource reads', () => {
         resolved_at: 1700000101,
         acknowledged_at: null,
         similar_group_id: null,
-        outage_id: null,
         monitor_ids: [1, 2],
         updates: [
           {

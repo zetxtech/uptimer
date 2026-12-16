@@ -38,13 +38,6 @@ function createApp() {
     VALUES (1, 1, 1700000100, NULL, 'Status 525', 'Status 525'),
            (2, 2, 1700000200, 1700000300, 'connection refused', 'timeout');
   `);
-  // The fixture tests manual incident pagination while automatic outage-to-incident
-  // integration is covered independently by outage-incident-bridge.test.ts.
-  database.exec(`
-    DELETE FROM incident_monitors WHERE incident_id IN
-      (SELECT id FROM incidents WHERE outage_id IS NOT NULL);
-    DELETE FROM incidents WHERE outage_id IS NOT NULL;
-  `);
 
   const env = { DB: sqliteD1(database), ADMIN_TOKEN: 'test-admin' } as unknown as Env;
   const app = new Hono<{ Bindings: Env }>();

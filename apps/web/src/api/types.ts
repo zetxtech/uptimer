@@ -36,7 +36,6 @@ export interface Incident {
   resolved_at: number | null;
   acknowledged_at?: number | null;
   similar_group_id?: number | null;
-  outage_id?: number | null;
   monitor_ids: number[];
   updates: IncidentUpdate[];
 }
@@ -327,6 +326,8 @@ export interface Outage {
   ended_at: number | null;
   initial_error: string | null;
   last_error: string | null;
+  /** Present on the admin event detail; confirms an operator has seen the open event. */
+  acknowledged_at?: number | null;
 }
 
 export interface PublicDayContextResponse {

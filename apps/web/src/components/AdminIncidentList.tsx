@@ -113,10 +113,8 @@ export function AdminIncidentList({
   const canAcknowledge = selectedIncidents.some(
     (incident) => incident.status !== 'resolved' && !incident.acknowledged_at,
   );
-  const canResolve =
-    selectedIncidents.every((incident) => incident.outage_id == null) &&
-    selectedIncidents.some((incident) => incident.status !== 'resolved');
-  const canDeleteSelected = selectedIncidents.every((incident) => incident.outage_id == null);
+  const canResolve = selectedIncidents.some((incident) => incident.status !== 'resolved');
+  const canDeleteSelected = selectedIncidents.length > 0;
   const gridClass = selectable
     ? 'ui-incident-grid'
     : 'ui-incident-grid ui-incident-grid-no-selection';
@@ -402,7 +400,6 @@ export function AdminIncidentList({
                           </MenuItem>
                           <MenuItem
                             tone="danger"
-                            disabled={row.incidents.some((item) => item.outage_id != null)}
                             icon="M3 6h18M8 6V4h8v2m-9 0 1 14h6l1-14"
                             onClick={() => {
                               close();
@@ -442,7 +439,7 @@ export function AdminIncidentList({
                           </MenuItem>
                           <MenuItem
                             icon="M9 12.75 11.25 15 15 9.75M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"
-                            disabled={incident.status === 'resolved' || incident.outage_id != null}
+                            disabled={incident.status === 'resolved'}
                             onClick={() => {
                               close();
                               onResolve(incident);
@@ -453,7 +450,6 @@ export function AdminIncidentList({
                           <MenuSeparator />
                           <MenuItem
                             tone="danger"
-                            disabled={incident.outage_id != null}
                             icon="M3 6h18M8 6V4h8v2m-9 0 1 14h6l1-14"
                             onClick={() => {
                               close();

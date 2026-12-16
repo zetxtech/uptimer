@@ -55,13 +55,12 @@ export function incidentStatusPageVisibilityPredicate(
   includeHiddenMonitors: boolean,
   alias = 'incidents',
 ): string {
-  // Automatic monitor outages are already represented in the public outage history.
-  return `(${alias}.outage_id IS NULL AND ${statusPageScopedItemVisibilityPredicate(
+  return statusPageScopedItemVisibilityPredicate(
     includeHiddenMonitors,
     alias,
     'incident_monitors',
     'incident_id',
-  )})`;
+  );
 }
 
 export function maintenanceWindowStatusPageVisibilityPredicate(
