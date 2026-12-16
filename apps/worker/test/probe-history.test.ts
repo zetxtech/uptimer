@@ -130,7 +130,7 @@ describe('probe history API', () => {
     const now = 1_800_000_000;
     vi.spyOn(Date, 'now').mockReturnValue(now * 1000);
     const database = new DatabaseSync(':memory:');
-    database.exec(`CREATE TABLE monitors (id INTEGER PRIMARY KEY, type TEXT NOT NULL); INSERT INTO monitors VALUES (1, 'http');
+    database.exec(`CREATE TABLE monitors (id INTEGER PRIMARY KEY, type TEXT NOT NULL, probe_ids_json TEXT); INSERT INTO monitors VALUES (1, 'http', NULL);
       CREATE TABLE probes (id TEXT PRIMARY KEY, name TEXT, kind TEXT NOT NULL, scope TEXT, region TEXT, is_enabled INTEGER NOT NULL DEFAULT 1);
       INSERT INTO probes VALUES ('apac-ne', 'Asia-Pacific Northeast', 'durable_object', 'overseas', 'apac-ne', 1), ('cn', 'China', 'edgeone', 'domestic', 'cn', 1), ('us', 'US', 'durable_object', 'overseas', 'us', 1), ('cf-do', 'Retired global probe', 'durable_object', 'overseas', 'legacy-global', 0);`);
     database.exec(
@@ -161,6 +161,19 @@ describe('probe history API', () => {
         { probe_id: 'apac-ne', points: [] },
         { probe_id: 'cn', points: [{ avg_latency_ms: 100, checks_up: 2, checks_down: 1 }] },
         { probe_id: 'us', points: [{ avg_latency_ms: 250, checks_up: 1, checks_down: 0 }] },
+      ]);
+
+      // The monitor's probe selection narrows the comparison chart to the selected probes.
+      database.prepare(`UPDATE monitors SET probe_ids_json = '["cn","us"]' WHERE id = 1`).run();
+      const scoped = await adminAnalyticsRoutes.request(
+        '/monitors/1/probe-history?range=7d',
+        {},
+        env,
+      );
+      const scopedBody = await scoped.json();
+      expect(scopedBody.probes.map((probe: { probe_id: string }) => probe.probe_id)).toEqual([
+        'cn',
+        'us',
       ]);
     } finally {
       database.close();

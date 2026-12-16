@@ -242,8 +242,8 @@ describe('response time history', () => {
     const database = new DatabaseSync(':memory:');
     try {
       database.exec(`
-        CREATE TABLE monitors (id INTEGER PRIMARY KEY, name TEXT, type TEXT, interval_sec INTEGER, created_at INTEGER);
-        INSERT INTO monitors VALUES (1, 'API', 'http', 300, ${today - 10 * 86400});
+        CREATE TABLE monitors (id INTEGER PRIMARY KEY, name TEXT, type TEXT, interval_sec INTEGER, created_at INTEGER, probe_ids_json TEXT);
+        INSERT INTO monitors VALUES (1, 'API', 'http', 300, ${today - 10 * 86400}, NULL);
         CREATE TABLE outages (monitor_id INTEGER, started_at INTEGER, ended_at INTEGER, initial_error TEXT, last_error TEXT);
         INSERT INTO outages VALUES (1, ${today - 7200}, ${today + 1200}, 'HTTP 500', 'HTTP 503'), (1, ${today + 1800}, NULL, 'Request timeout', NULL);
         CREATE TABLE check_results (monitor_id INTEGER, checked_at INTEGER, status TEXT, latency_ms INTEGER, error TEXT, http_status INTEGER);

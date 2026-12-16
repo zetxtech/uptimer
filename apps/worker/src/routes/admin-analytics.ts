@@ -446,6 +446,17 @@ adminAnalyticsRoutes.get('/monitors/:id/probe-history', async (c) => {
       LEFT JOIN probe_check_results r ON r.probe_id = p.id
         AND r.monitor_id = ?1 AND r.checked_at >= ?3 AND r.checked_at <= ?4
       WHERE p.is_enabled = 1 AND ${probeKindFilter}
+        AND EXISTS (
+          SELECT 1 FROM monitors m
+          WHERE m.id = ?1
+            AND (
+              m.probe_ids_json IS NULL
+              OR EXISTS (
+                SELECT 1 FROM json_each(m.probe_ids_json) AS selected
+                WHERE selected.value = p.id
+              )
+            )
+        )
       GROUP BY p.id, bucket_at
       ORDER BY p.id, bucket_at
       LIMIT 5001
@@ -543,6 +554,7 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
   const rangeStart = Math.max(rangeStartBase, monitor.created_at);
 
   // Probe regions that reported on this monitor inside the window: the chart's region filter.
+  // Restricted to the probes the monitor currently selects, matching the comparison chart.
   const { results: regionRows } = await c.env.DB.prepare(
     `
       SELECT DISTINCT p.region AS region
@@ -551,6 +563,17 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
       WHERE r.monitor_id = ?1
         AND r.checked_at >= ?2
         AND p.region <> ''
+        AND EXISTS (
+          SELECT 1 FROM monitors m
+          WHERE m.id = ?1
+            AND (
+              m.probe_ids_json IS NULL
+              OR EXISTS (
+                SELECT 1 FROM json_each(m.probe_ids_json) AS selected
+                WHERE selected.value = p.id
+              )
+            )
+        )
       ORDER BY p.region
     `,
   )
@@ -571,6 +594,17 @@ adminAnalyticsRoutes.get('/monitors/:id', async (c) => {
           AND p.region = ?2
           AND r.checked_at >= ?3
           AND r.checked_at < ?4
+          AND EXISTS (
+            SELECT 1 FROM monitors m
+            WHERE m.id = ?1
+              AND (
+                m.probe_ids_json IS NULL
+                OR EXISTS (
+                  SELECT 1 FROM json_each(m.probe_ids_json) AS selected
+                  WHERE selected.value = p.id
+                )
+              )
+          )
         ORDER BY r.checked_at
         LIMIT 600
       `,

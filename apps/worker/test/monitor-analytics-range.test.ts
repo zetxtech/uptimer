@@ -17,9 +17,10 @@ describe('monitor analytics ranges', () => {
         name TEXT NOT NULL,
         type TEXT NOT NULL,
         interval_sec INTEGER NOT NULL,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        probe_ids_json TEXT
       );
-      INSERT INTO monitors VALUES (1, 'API', 'http', 60, ${now - 7200});
+      INSERT INTO monitors VALUES (1, 'API', 'http', 60, ${now - 7200}, NULL);
       CREATE TABLE outages (
         id INTEGER PRIMARY KEY,
         monitor_id INTEGER NOT NULL,
