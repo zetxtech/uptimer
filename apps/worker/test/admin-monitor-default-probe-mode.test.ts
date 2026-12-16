@@ -40,20 +40,21 @@ function createApp() {
 }
 
 describe('default probe mode for new monitors', () => {
-  it('registers one independent Durable Object probe for every configured overseas region', () => {
+  it('keeps the regional probes registered but disabled, with the Worker overseas probe on by default', () => {
     const app = createApp();
     const probes = app.database
       .prepare('SELECT id, region, kind, is_enabled FROM probes ORDER BY id')
       .all() as Array<{ id: string; region: string; kind: string; is_enabled: number }>;
 
     expect(probes).toEqual([
-      { id: 'cf-do-apac-ne', region: 'apac-ne', kind: 'durable_object', is_enabled: 1 },
-      { id: 'cf-do-apac-se', region: 'apac-se', kind: 'durable_object', is_enabled: 1 },
-      { id: 'cf-do-eeur', region: 'eeur', kind: 'durable_object', is_enabled: 1 },
-      { id: 'cf-do-enam', region: 'enam', kind: 'durable_object', is_enabled: 1 },
-      { id: 'cf-do-oc', region: 'oc', kind: 'durable_object', is_enabled: 1 },
-      { id: 'cf-do-weur', region: 'weur', kind: 'durable_object', is_enabled: 1 },
-      { id: 'cf-do-wnam', region: 'wnam', kind: 'durable_object', is_enabled: 1 },
+      { id: 'cf-do-apac-ne', region: 'apac-ne', kind: 'durable_object', is_enabled: 0 },
+      { id: 'cf-do-apac-se', region: 'apac-se', kind: 'durable_object', is_enabled: 0 },
+      { id: 'cf-do-eeur', region: 'eeur', kind: 'durable_object', is_enabled: 0 },
+      { id: 'cf-do-enam', region: 'enam', kind: 'durable_object', is_enabled: 0 },
+      { id: 'cf-do-oc', region: 'oc', kind: 'durable_object', is_enabled: 0 },
+      { id: 'cf-do-weur', region: 'weur', kind: 'durable_object', is_enabled: 0 },
+      { id: 'cf-do-wnam', region: 'wnam', kind: 'durable_object', is_enabled: 0 },
+      { id: 'worker-overseas', region: 'overseas', kind: 'worker', is_enabled: 1 },
     ]);
   });
 

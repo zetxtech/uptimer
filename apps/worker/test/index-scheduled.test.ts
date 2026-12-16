@@ -7,6 +7,7 @@ const runProbeHealthChecks = vi.fn();
 const runNotificationGroupSchedules = vi.fn();
 const runNotificationRetries = vi.fn();
 const runExpiryChecks = vi.fn();
+const runWorkerOverseasProbe = vi.fn(async () => ({ ok: true }));
 
 vi.mock('../src/scheduler/daily-rollup', () => ({
   runDailyRollup,
@@ -34,6 +35,10 @@ vi.mock('../src/scheduler/notification-retries', () => ({
 
 vi.mock('../src/scheduler/expiry-checks', () => ({
   runExpiryChecks,
+}));
+
+vi.mock('../src/probes/worker-probe', () => ({
+  runWorkerOverseasProbe,
 }));
 
 import worker from '../src/index';
@@ -74,11 +79,12 @@ describe('worker scheduled dispatch', () => {
     expect(runScheduledTick).toHaveBeenCalledWith(env, ctx);
     expect(runDailyRollup).not.toHaveBeenCalled();
     expect(runRetention).not.toHaveBeenCalled();
-    expect(waitUntil).toHaveBeenCalledTimes(3);
+    expect(waitUntil).toHaveBeenCalledTimes(4);
     expect(runExpiryChecks).not.toHaveBeenCalled();
     expect(runProbeHealthChecks).toHaveBeenCalledWith(env, ctx);
     expect(runNotificationGroupSchedules).toHaveBeenCalledWith(env, ctx);
     expect(runNotificationRetries).toHaveBeenCalledWith(env);
+    expect(runWorkerOverseasProbe).toHaveBeenCalledWith(env, ctx);
   });
 
   it('queues daily rollup at UTC midnight on the consolidated minute cron', async () => {
@@ -93,7 +99,7 @@ describe('worker scheduled dispatch', () => {
     await Promise.all(waitUntilPromises);
 
     expect(runScheduledTick).toHaveBeenCalledWith(env, ctx);
-    expect(waitUntil).toHaveBeenCalledTimes(5);
+    expect(waitUntil).toHaveBeenCalledTimes(6);
     expect(runDailyRollup).toHaveBeenCalledWith(env, controller, ctx);
     expect(runExpiryChecks).toHaveBeenCalledWith(env, ctx);
     expect(runRetention).not.toHaveBeenCalled();
@@ -113,7 +119,7 @@ describe('worker scheduled dispatch', () => {
     await Promise.all(waitUntilPromises);
 
     expect(runScheduledTick).toHaveBeenCalledWith(env, ctx);
-    expect(waitUntil).toHaveBeenCalledTimes(5);
+    expect(waitUntil).toHaveBeenCalledTimes(6);
     expect(runRetention).toHaveBeenCalledWith(env, controller);
     expect(runExpiryChecks).toHaveBeenCalledWith(env, ctx);
     expect(runDailyRollup).not.toHaveBeenCalled();
@@ -135,7 +141,7 @@ describe('worker scheduled dispatch', () => {
     expect(runExpiryChecks).toHaveBeenCalledWith(env, ctx);
     expect(runDailyRollup).not.toHaveBeenCalled();
     expect(runRetention).not.toHaveBeenCalled();
-    expect(waitUntil).toHaveBeenCalledTimes(4);
+    expect(waitUntil).toHaveBeenCalledTimes(5);
   });
 
   it('keeps the legacy daily rollup cron compatible during trigger propagation', async () => {

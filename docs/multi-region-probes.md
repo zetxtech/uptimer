@@ -12,7 +12,8 @@ Mainland scheduler (1 min)
 
 Cloudflare Cron (1 min)
   -> Worker scheduler (TCP / heartbeat / worker-mode monitors)
-  -> 7 independent regional Durable Object probes (multi_region)
+  -> overseas probe (default): direct in-Worker checks, no Durable Object
+  -> 7 independent regional Durable Object probes (disabled by default)
      -> APAC Northeast / APAC Southeast
      -> Western Europe / Eastern Europe
      -> North America East / North America West
@@ -34,7 +35,7 @@ All regions -> D1 (check_results / monitor_probe_state / monitor_state)
 | `check_results`       | **Aggregated timeline**: one row per monitor per evaluation                    |
 | `monitors.probe_mode` | `worker` (existing cron) or `multi_region` (probe ingest)                      |
 
-HTTP monitors use `multi_region` by default: EdgeOne probes mainland China and seven independent Durable Object probes cover overseas regions. The migration switches existing HTTP monitors; newly created HTTP monitors also default to multi-region. TCP monitors remain on the Worker path unless explicitly switched.
+HTTP monitors use `multi_region` by default: EdgeOne probes mainland China, and the overseas vantage point is the in-Worker cron probe (probe id `worker-overseas`), which checks targets directly without a Durable Object and consumes no DO duration. The seven regional Durable Object probes stay registered but are disabled by default; enable them on the probes page for per-region coverage (shards wake on demand and hibernate when idle). TCP monitors remain on the Worker path unless explicitly switched.
 
 ## Aggregation
 
@@ -92,7 +93,7 @@ protection.
 
 ## Overseas Durable Object regions
 
-The Worker dispatches seven independent Durable Object probes when `UPTIMER_DO_PROBES = "1"`:
+The Worker dispatches seven independent Durable Object probes when `UPTIMER_DO_PROBES = "1"` and the regional probes are enabled on the probes page — they are disabled by default:
 
 | Probe ID        | Region             | Location hint |
 | --------------- | ------------------ | ------------- |

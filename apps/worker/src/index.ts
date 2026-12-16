@@ -1231,6 +1231,16 @@ const worker = {
         }),
       );
     }
+
+    // The default overseas vantage point runs in this cron and reports through the same probe
+    // ingest pipeline; it only acts while its probe row is enabled.
+    ctx.waitUntil(
+      import('./probes/worker-probe').then(({ runWorkerOverseasProbe }) =>
+        runWorkerOverseasProbe(env, ctx).catch((err) => {
+          console.error('scheduled: worker overseas probe failed', err);
+        }),
+      ),
+    );
   },
 } satisfies ExportedHandler<Env>;
 export default worker;

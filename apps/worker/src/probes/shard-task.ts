@@ -1,17 +1,13 @@
 import pLimit from 'p-limit';
 
 import type { Env } from '../env';
-import { runHttpCheck } from '../monitor/http';
-import { runTcpCheck } from '../monitor/tcp';
-import type { CheckOutcome } from '../monitor/types';
-import type { ProbeResultInput } from '../schemas/probes';
 import {
   filterDueMonitors,
   loadAssignedMonitors,
   loadProbeLastCheckedAt,
   selectShardMonitors,
-  type AssignedMonitor,
 } from './assignment';
+import { checkProbeMonitor } from './check-monitor';
 import { ingestProbeBatch, resolveProbeById } from './core';
 
 const SHARD_CHECK_CONCURRENCY = 5;
@@ -65,59 +61,6 @@ function baseResult(input: ShardRunInput, overrides: Partial<ShardRunResult>): S
   };
 }
 
-async function checkMonitor(monitor: AssignedMonitor): Promise<ProbeResultInput> {
-  const checkedAt = Math.floor(Date.now() / 1000);
-
-  let outcome: CheckOutcome;
-  try {
-    if (monitor.type === 'http' && monitor.http) {
-      outcome = await runHttpCheck({
-        url: monitor.target,
-        timeoutMs: monitor.timeoutMs,
-        method: monitor.http.method,
-        headers: monitor.http.headers,
-        body: monitor.http.body,
-        followRedirects: monitor.http.followRedirects,
-        keepCookies: monitor.http.keepCookies,
-        expectedStatus: monitor.http.expectedStatus,
-        forbiddenStatus: monitor.http.forbiddenStatus,
-        responseKeyword: monitor.http.responseKeyword,
-        responseKeywordMode: monitor.http.responseKeywordMode,
-        responseForbiddenKeyword: monitor.http.responseForbiddenKeyword,
-        responseForbiddenKeywordMode: monitor.http.responseForbiddenKeywordMode,
-      });
-    } else if (monitor.type === 'tcp') {
-      outcome = await runTcpCheck({ target: monitor.target, timeoutMs: monitor.timeoutMs });
-    } else {
-      outcome = {
-        status: 'unknown',
-        latencyMs: null,
-        httpStatus: null,
-        error: `Unsupported monitor type: ${String(monitor.type)}`,
-        attempts: 1,
-      };
-    }
-  } catch (err) {
-    outcome = {
-      status: 'unknown',
-      latencyMs: null,
-      httpStatus: null,
-      error: err instanceof Error ? err.message : String(err),
-      attempts: 1,
-    };
-  }
-
-  return {
-    monitor_id: monitor.id,
-    checked_at: checkedAt,
-    status: outcome.status,
-    latency_ms: outcome.latencyMs,
-    http_status: outcome.httpStatus,
-    error: outcome.error,
-    attempts: outcome.attempts,
-  };
-}
-
 /**
  * Runs one shard for a regional Durable Object probe: loads the multi-region assignment,
  * keeps only the checks this shard owns and that are due, then feeds the shared ingest core.
@@ -155,7 +98,7 @@ export async function runProbeShard(
   }
 
   const limit = pLimit(SHARD_CHECK_CONCURRENCY);
-  const results = await Promise.all(due.map((monitor) => limit(() => checkMonitor(monitor))));
+  const results = await Promise.all(due.map((monitor) => limit(() => checkProbeMonitor(monitor))));
 
   const batchId = makeBatchId(probe.id, input.shardIndex);
   const summary = await ingestProbeBatch({ env, ctx, probe, batchId, results, now });

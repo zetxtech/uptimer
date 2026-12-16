@@ -71,6 +71,8 @@ function regionLabel(region: string, fallback: string, t: Translate): string {
       return t('probes.region_wnam');
     case 'oc':
       return t('probes.region_oc');
+    case 'overseas':
+      return t('probes.region_overseas');
     default:
       return fallback;
   }
