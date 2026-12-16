@@ -13,6 +13,7 @@ import {
 import { runProbeShard } from '../src/probes/shard-task';
 import type { Env } from '../src/env';
 import { createFakeD1Database } from './helpers/fake-d1';
+import { DatabaseSync, sqliteD1 } from './helpers/sqlite-d1';
 
 function monitor(id: number, overrides: Partial<AssignedMonitor> = {}): AssignedMonitor {
   return {
@@ -104,6 +105,36 @@ describe('probe assignment helpers', () => {
       expect(queryCount).toBe(2);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('excludes paused monitors from the served assignment', async () => {
+    const sql = new DatabaseSync(':memory:');
+    try {
+      sql.exec(`
+        CREATE TABLE monitors (
+          id INTEGER PRIMARY KEY, name TEXT, type TEXT, target TEXT, interval_sec INTEGER,
+          timeout_ms INTEGER, is_active INTEGER, probe_mode TEXT, http_method TEXT,
+          http_headers_json TEXT, http_body TEXT, follow_redirects INTEGER, keep_cookies INTEGER,
+          expected_status_json TEXT, forbidden_status_json TEXT, response_keyword TEXT,
+          response_keyword_mode TEXT, response_forbidden_keyword TEXT,
+          response_forbidden_keyword_mode TEXT
+        );
+        CREATE TABLE monitor_state (monitor_id INTEGER PRIMARY KEY, status TEXT);
+      `);
+      const insertMonitor = sql.prepare(`
+        INSERT INTO monitors (id, name, type, target, interval_sec, timeout_ms, is_active,
+          probe_mode, follow_redirects, keep_cookies)
+        VALUES (?, ?, 'http', 'https://example.com', 300, 10000, 1, 'multi_region', 1, 0)
+      `);
+      insertMonitor.run(1, 'API');
+      insertMonitor.run(2, 'Paused API');
+      sql.exec("INSERT INTO monitor_state VALUES (1, 'up'), (2, 'paused')");
+
+      const assigned = await loadAssignedMonitors(sqliteD1(sql), 'edgeone');
+      expect(assigned.map((monitor) => monitor.id)).toEqual([1]);
+    } finally {
+      sql.close();
     }
   });
 

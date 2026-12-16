@@ -196,4 +196,67 @@ describe('public runtime database efficiency', () => {
       sql.close();
     }
   });
+
+  it('aligns checkpoints to the minute so same-minute monitors share one batch call', async () => {
+    const { sql, db, ranges } = fixture();
+    try {
+      sql.prepare("INSERT INTO monitors VALUES (1, 60, ?, 1, 'multi_region')").run(DAY - 7_200);
+      sql.prepare("INSERT INTO monitors VALUES (2, 60, ?, 1, 'multi_region')").run(DAY - 7_200);
+      const insert = sql.prepare('INSERT INTO check_results VALUES (NULL, ?, ?, ?, ?)');
+      insert.run(1, DAY - 35, 'up', 10);
+      insert.run(1, DAY + 35, 'up', 11);
+      insert.run(2, DAY - 11, 'up', 12);
+      insert.run(2, DAY + 49, 'up', 13);
+      sql.prepare('INSERT INTO monitor_state VALUES (?, ?, ?)').run(1, 'up', DAY + 35);
+      sql.prepare('INSERT INTO monitor_state VALUES (?, ?, ?)').run(2, 'up', DAY + 49);
+
+      let snapshot: PublicMonitorRuntimeSnapshot = {
+        version: 1,
+        generated_at: DAY,
+        day_start_at: DAY,
+        monitors: [],
+      };
+      vi.mocked(readPublicMonitorRuntimeSnapshot).mockImplementation(async () => snapshot);
+      vi.mocked(writePublicMonitorRuntimeSnapshot).mockImplementation(async (_, next) => {
+        snapshot = next;
+      });
+
+      // The first refresh only observes sub-minute checks: the aligned checkpoint is still the
+      // day start, so nothing needs a batch call.
+      await expect(refreshRegionalMonitorRuntimeSnapshot(db, DAY + 60)).resolves.toBe(true);
+      expect(ranges).toEqual([]);
+      expect(snapshot.monitors.map((entry) => entry.materialized_at)).toEqual([DAY, DAY]);
+
+      insert.run(1, DAY + 95, 'up', 14);
+      insert.run(2, DAY + 110, 'up', 15);
+      sql
+        .prepare('UPDATE monitor_state SET last_checked_at = ? WHERE monitor_id = ?')
+        .run(DAY + 95, 1);
+      sql
+        .prepare('UPDATE monitor_state SET last_checked_at = ? WHERE monitor_id = ?')
+        .run(DAY + 110, 2);
+
+      // Both monitors advanced in the same minute: a single batch call covers both.
+      await expect(refreshRegionalMonitorRuntimeSnapshot(db, DAY + 120)).resolves.toBe(true);
+      expect(ranges).toEqual([[DAY, DAY + 60]]);
+      expect(snapshot.monitors.map((entry) => entry.materialized_at)).toEqual([DAY + 60, DAY + 60]);
+
+      const exact = await computeTodayPartialUptimeBatch(
+        db,
+        [
+          { id: 1, interval_sec: 60, created_at: DAY - 7_200, last_checked_at: DAY + 95 },
+          { id: 2, interval_sec: 60, created_at: DAY - 7_200, last_checked_at: DAY + 110 },
+        ],
+        DAY,
+        DAY + 120,
+      );
+      for (const entry of snapshot.monitors) {
+        expect(materializeMonitorRuntimeTotals(entry, DAY + 120)).toEqual(
+          exact.get(entry.monitor_id),
+        );
+      }
+    } finally {
+      sql.close();
+    }
+  });
 });

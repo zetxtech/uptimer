@@ -53,6 +53,8 @@ type AssignedMonitorRow = {
   response_forbidden_keyword_mode: string | null;
 };
 
+// Paused monitors are never served to probes. The shards apply the same filter when they pick
+// due monitors, and the edge/China probe path must skip them before probing starts.
 const LIST_ASSIGNED_MONITORS_SQL = `
   SELECT
     m.id,
@@ -76,6 +78,7 @@ const LIST_ASSIGNED_MONITORS_SQL = `
   FROM monitors m
   LEFT JOIN monitor_state s ON s.monitor_id = m.id
   WHERE m.is_active = 1 AND m.probe_mode = 'multi_region'
+    AND (s.status IS NULL OR s.status <> 'paused')
   ORDER BY m.id
 `;
 

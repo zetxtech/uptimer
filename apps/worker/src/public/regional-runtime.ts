@@ -21,6 +21,15 @@ type RegionalMonitorRow = {
 
 type HistoryPoint = ReturnType<typeof runtimeEntryToHeartbeats>[number];
 
+// Batch uptime queries are grouped by (previous materialization, checkpoint). Checkpoints are
+// floored to the minute so monitors that advanced within the same minute share one batch query
+// instead of one query per monitor; any sub-minute sliver is covered by the next window.
+const CHECKPOINT_ALIGNMENT_SECONDS = 60;
+
+function alignCheckpoint(value: number): number {
+  return value - (value % CHECKPOINT_ALIGNMENT_SECONDS);
+}
+
 function historyChangedBefore(
   previous: PublicMonitorRuntimeEntry,
   history: readonly HistoryPoint[],
@@ -107,15 +116,20 @@ export async function refreshRegionalMonitorRuntimeSnapshot(
       (point) => point.checked_at <= now,
     );
     const lastCheckedAt = history[0]?.checked_at ?? monitor.last_checked_at;
-    const checkpoint = Math.max(dayStart, Math.min(now, lastCheckedAt ?? dayStart));
+    const checkpoint = alignCheckpoint(
+      Math.max(dayStart, Math.min(now, lastCheckedAt ?? dayStart)),
+    );
     const previous = previousById.get(monitor.id);
-    // Materialize only through an observed check. The live tail is derived on read.
+    // Materialize only through an observed check. The live tail is derived on read. A stored
+    // materialization point at or past the aligned position of the entry's last check is
+    // reusable: entries written by the fragments refresh use the exact check time, entries
+    // written here use the aligned checkpoint, and both cover everything up to that point.
     const canReuse =
       previous !== undefined &&
       previous.created_at === monitor.created_at &&
       previous.interval_sec === monitor.interval_sec &&
-      previous.materialized_at === Math.max(dayStart, previous.last_checked_at ?? dayStart) &&
-      previous.materialized_at <= checkpoint &&
+      previous.materialized_at >=
+        alignCheckpoint(Math.max(dayStart, previous.last_checked_at ?? dayStart)) &&
       previous.range_start_at !== null &&
       !historyChangedBefore(previous, history, previous.materialized_at);
     const start = canReuse ? previous.materialized_at : dayStart;
@@ -127,6 +141,10 @@ export async function refreshRegionalMonitorRuntimeSnapshot(
 
   for (const group of groups.values()) {
     const { start, checkpoint } = group[0]!;
+    // Never move a materialization point backwards: when a checkpoint lands at or before the
+    // stored point (a same-minute advance completed by the fragments refresh), the entry keeps
+    // its totals and only refreshes the observed check state below.
+    const materializedAt = Math.max(checkpoint, start);
     const totals =
       checkpoint > start
         ? await computeTodayPartialUptimeBatch(
@@ -155,14 +173,14 @@ export async function refreshRegionalMonitorRuntimeSnapshot(
         interval_sec: monitor.interval_sec,
         range_start_at:
           totalSec > 0
-            ? checkpoint - totalSec
+            ? materializedAt - totalSec
             : (previous?.range_start_at ??
               (monitor.created_at < dayStart
                 ? dayStart
                 : lastCheckedAt !== null && lastCheckedAt >= monitor.created_at
                   ? Math.min(checkpoint, lastCheckedAt)
                   : null)),
-        materialized_at: checkpoint,
+        materialized_at: materializedAt,
         last_checked_at: lastCheckedAt,
         last_status_code: toRuntimeStatusCode(latest?.status ?? monitor.state_status),
         last_outage_open: monitor.state_status === 'down',

@@ -110,6 +110,57 @@ describe('public/monitor-runtime', () => {
     });
   });
 
+  it('defers a pending pre-checkpoint sliver to the batch refresh', () => {
+    const snapshot: PublicMonitorRuntimeSnapshot = {
+      version: 1,
+      generated_at: 90,
+      day_start_at: 0,
+      monitors: [
+        {
+          monitor_id: 1,
+          created_at: 0,
+          interval_sec: 60,
+          range_start_at: 0,
+          materialized_at: 60,
+          last_checked_at: 75,
+          last_status_code: 'u',
+          last_outage_open: false,
+          total_sec: 60,
+          downtime_sec: 0,
+          unknown_sec: 0,
+          uptime_sec: 60,
+          heartbeat_gap_sec: '',
+          heartbeat_latency_ms: [42],
+          heartbeat_status_codes: 'u',
+        },
+      ],
+    };
+
+    const next = applyMonitorRuntimeUpdates(snapshot, 130, [
+      {
+        monitor_id: 1,
+        interval_sec: 60,
+        created_at: 0,
+        checked_at: 120,
+        check_status: 'down',
+        next_status: 'down',
+        latency_ms: null,
+      },
+    ]);
+
+    // materialized_at (60) trails last_checked_at (75), so (60, 75] is still pending. The
+    // incremental path must not extend totals from the aligned point; the batch query covers
+    // the sliver together with the newer checks.
+    expect(next.monitors[0]).toMatchObject({
+      materialized_at: 60,
+      last_checked_at: 75,
+      total_sec: 60,
+      uptime_sec: 60,
+      last_status_code: 'u',
+      heartbeat_status_codes: 'u',
+    });
+  });
+
   it('stores the post-state status separately from the raw heartbeat result', () => {
     const snapshot: PublicMonitorRuntimeSnapshot = {
       version: 1,

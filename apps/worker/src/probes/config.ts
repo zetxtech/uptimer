@@ -22,7 +22,8 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 /**
- * Returns the probe's assignment: every active monitor that opted into multi-region probing.
+ * Returns the probe's assignment: every active, non-paused monitor that opted into
+ * multi-region probing.
  *
  * The response contains monitor headers and bodies, so it is served with `no-store` and must
  * only be reachable with a probe token (never the admin token).

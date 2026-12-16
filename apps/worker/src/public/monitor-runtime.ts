@@ -1382,10 +1382,15 @@ export function applyMonitorRuntimeUpdates(
       hasInsertedMonitor = true;
       continue;
     }
+    const lastCheckedAt = existing.last_checked_at;
     if (
-      typeof existing.last_checked_at === 'number' &&
-      Number.isInteger(existing.last_checked_at) &&
-      update.checked_at <= existing.last_checked_at
+      typeof lastCheckedAt === 'number' &&
+      Number.isInteger(lastCheckedAt) &&
+      // The batch refresh materializes to a minute-aligned checkpoint while `last_checked_at`
+      // keeps the exact latest check, so (materialized_at, last_checked_at] can be a pending
+      // sliver. It must be completed by the batch query: the segment arithmetic below would
+      // otherwise attribute the sliver to the state that only starts at the newer check.
+      (update.checked_at <= lastCheckedAt || existing.materialized_at < lastCheckedAt)
     ) {
       continue;
     }
