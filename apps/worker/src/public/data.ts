@@ -588,14 +588,20 @@ async function computeTodayPartialUptimeBatchSql(
         VALUES ${valuesPlaceholders}
       ),
       first_checks AS (
-        SELECT monitor_id, MIN(checked_at) AS first_check_at
-        FROM check_results
-        WHERE monitor_id IN (SELECT monitor_id FROM input)
-          AND checked_at >= ?1
-          AND checked_at < ?2
-        GROUP BY monitor_id
+        SELECT
+          i.monitor_id AS monitor_id,
+          (
+            SELECT cr.checked_at
+            FROM check_results cr
+            WHERE cr.monitor_id = i.monitor_id
+              AND cr.checked_at >= ?1
+              AND cr.checked_at < ?2
+            ORDER BY cr.checked_at, cr.id
+            LIMIT 1
+          ) AS first_check_at
+        FROM input i
       ),
-      effective AS (
+      effective AS MATERIALIZED (
         SELECT
           i.monitor_id AS monitor_id,
           i.interval_sec AS interval_sec,
@@ -610,41 +616,88 @@ async function computeTodayPartialUptimeBatchSql(
         FROM input i
         LEFT JOIN first_checks fc ON fc.monitor_id = i.monitor_id
       ),
+      pad AS (
+        SELECT
+          e.monitor_id AS monitor_id,
+          cr.checked_at AS checked_at,
+          cr.status AS status,
+          cr.id AS id
+        FROM effective e
+        JOIN check_results cr ON cr.id = (
+          SELECT cr2.id
+          FROM check_results cr2
+          WHERE cr2.monitor_id = e.monitor_id
+            AND cr2.checked_at < e.start_at
+            AND cr2.checked_at >= e.start_at - e.interval_sec * 2
+          ORDER BY cr2.checked_at DESC, cr2.id DESC
+          LIMIT 1
+        )
+        WHERE e.start_at IS NOT NULL
+      ),
       downtime_segments AS (
         SELECT
           o.monitor_id AS monitor_id,
           max(o.started_at, e.start_at) AS seg_start,
-          min(coalesce(o.ended_at, ?2), ?2) AS seg_end
+          ?2 AS seg_end
         FROM outages o
         JOIN effective e ON e.monitor_id = o.monitor_id
         WHERE e.start_at IS NOT NULL
-          AND o.started_at < ?2
-          AND (o.ended_at IS NULL OR o.ended_at > e.start_at)
+          AND o.ended_at IS NULL
+        UNION ALL
+        SELECT
+          o.monitor_id AS monitor_id,
+          max(o.started_at, e.start_at) AS seg_start,
+          min(o.ended_at, ?2) AS seg_end
+        FROM outages o
+        JOIN effective e ON e.monitor_id = o.monitor_id
+        WHERE e.start_at IS NOT NULL
+          AND o.ended_at > e.start_at
       ),
       downtime AS (
         SELECT monitor_id, sum(max(0, seg_end - seg_start)) AS downtime_sec
         FROM downtime_segments
         GROUP BY monitor_id
       ),
-      checks AS (
+      checks_raw AS (
         SELECT
           cr.monitor_id AS monitor_id,
           cr.checked_at AS checked_at,
           cr.status AS status,
           e.interval_sec AS interval_sec,
           e.start_at AS start_at,
-          lag(cr.checked_at) OVER (
-            PARTITION BY cr.monitor_id
-            ORDER BY cr.checked_at
-          ) AS prev_at,
-          lag(cr.status) OVER (
-            PARTITION BY cr.monitor_id
-            ORDER BY cr.checked_at
-          ) AS prev_status
+          cr.id AS id
         FROM effective e
-        CROSS JOIN check_results cr ON cr.monitor_id = e.monitor_id        WHERE e.start_at IS NOT NULL
-          AND cr.checked_at >= max(0, e.start_at - e.interval_sec * 2)
+        CROSS JOIN check_results cr ON cr.monitor_id = e.monitor_id
+        WHERE e.start_at IS NOT NULL
+          AND cr.checked_at >= e.start_at
           AND cr.checked_at < ?2
+        UNION ALL
+        SELECT
+          p.monitor_id AS monitor_id,
+          p.checked_at AS checked_at,
+          p.status AS status,
+          e2.interval_sec AS interval_sec,
+          e2.start_at AS start_at,
+          p.id AS id
+        FROM pad p
+        JOIN effective e2 ON e2.monitor_id = p.monitor_id
+      ),
+      checks AS (
+        SELECT
+          c.monitor_id AS monitor_id,
+          c.checked_at AS checked_at,
+          c.status AS status,
+          c.interval_sec AS interval_sec,
+          c.start_at AS start_at,
+          lag(c.checked_at) OVER (
+            PARTITION BY c.monitor_id
+            ORDER BY c.checked_at, c.id
+          ) AS prev_at,
+          lag(c.status) OVER (
+            PARTITION BY c.monitor_id
+            ORDER BY c.checked_at, c.id
+          ) AS prev_status
+        FROM checks_raw c
       ),
       unknown_checks AS (
         SELECT
@@ -661,35 +714,32 @@ async function computeTodayPartialUptimeBatchSql(
         FROM checks
         WHERE checked_at >= start_at
       ),
-      last_any AS (
-        SELECT monitor_id, checked_at, status
-        FROM (
-          SELECT
-            monitor_id,
-            checked_at,
-            status,
-            row_number() OVER (
-              PARTITION BY monitor_id
-              ORDER BY checked_at DESC
-            ) AS rn
-          FROM checks
-        )
-        WHERE rn = 1
-      ),
       last_in_range AS (
-        SELECT monitor_id, checked_at
-        FROM (
-          SELECT
-            monitor_id,
-            checked_at,
-            row_number() OVER (
-              PARTITION BY monitor_id
-              ORDER BY checked_at DESC
-            ) AS rn
-          FROM checks
-          WHERE checked_at >= start_at
+        SELECT
+          e.monitor_id AS monitor_id,
+          cr.checked_at AS checked_at,
+          cr.status AS status
+        FROM effective e
+        JOIN check_results cr ON cr.id = (
+          SELECT cr2.id
+          FROM check_results cr2
+          WHERE cr2.monitor_id = e.monitor_id
+            AND cr2.checked_at >= e.start_at
+            AND cr2.checked_at < ?2
+          ORDER BY cr2.checked_at DESC, cr2.id DESC
+          LIMIT 1
         )
-        WHERE rn = 1
+        WHERE e.start_at IS NOT NULL
+      ),
+      last_any AS (
+        SELECT
+          e.monitor_id AS monitor_id,
+          coalesce(lir.checked_at, p.checked_at) AS checked_at,
+          coalesce(lir.status, p.status) AS status
+        FROM effective e
+        LEFT JOIN last_in_range lir ON lir.monitor_id = e.monitor_id
+        LEFT JOIN pad p ON p.monitor_id = e.monitor_id
+        WHERE e.start_at IS NOT NULL
       ),
       unknown_tail AS (
         SELECT
@@ -701,8 +751,8 @@ async function computeTodayPartialUptimeBatchSql(
           END AS seg_start,
           ?2 AS seg_end
         FROM effective e
-        LEFT JOIN last_any la ON la.monitor_id = e.monitor_id
         LEFT JOIN last_in_range lir ON lir.monitor_id = e.monitor_id
+        LEFT JOIN last_any la ON la.monitor_id = e.monitor_id
         WHERE e.start_at IS NOT NULL
       ),
       unknown_segments AS (
