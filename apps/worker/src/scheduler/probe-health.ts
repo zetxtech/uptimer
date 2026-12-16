@@ -82,7 +82,7 @@ const LIST_PENDING_SQL = `
         AND (earlier.occurred_at < e.occurred_at OR
           (earlier.occurred_at = e.occurred_at AND earlier.event_key < e.event_key))
     )
-  ORDER BY COALESCE(e.last_attempt_at, 0), e.occurred_at, e.event_key
+  ORDER BY e.last_attempt_at, e.occurred_at, e.event_key
   LIMIT ?2
 `;
 

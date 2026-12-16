@@ -40,6 +40,21 @@ function historyChangedBefore(
   return signature(oldHistory) !== signature(history);
 }
 
+function shouldReloadRegionalHistory(
+  monitor: RegionalMonitorRow,
+  previous: PublicMonitorRuntimeEntry | undefined,
+): boolean {
+  if (!previous) return true;
+  if (previous.created_at !== monitor.created_at) return true;
+  if (previous.interval_sec !== monitor.interval_sec) return true;
+  if (previous.range_start_at === null) return true;
+  if (monitor.last_checked_at === null || previous.last_checked_at === null) return true;
+  if (monitor.last_checked_at !== previous.last_checked_at) return true;
+  if (previous.last_status_code !== toRuntimeStatusCode(monitor.state_status)) return true;
+  if (previous.last_outage_open !== (monitor.state_status === 'down')) return true;
+  return false;
+}
+
 export async function refreshRegionalMonitorRuntimeSnapshot(
   db: D1Database,
   now: number,
@@ -63,11 +78,14 @@ export async function refreshRegionalMonitorRuntimeSnapshot(
     (await readPublicMonitorRuntimeSnapshot(db, now, 24 * 60 * 60)) ??
     (await rebuildPublicMonitorRuntimeSnapshot(db, now));
   const previousById = new Map(snapshot.monitors.map((entry) => [entry.monitor_id, entry]));
-  const historyById = await listHeartbeatsByMonitorId(
-    db,
-    monitors.map((monitor) => monitor.id),
-    MONITOR_RUNTIME_HEARTBEAT_POINTS,
-  );
+  const historyMonitorIds = monitors
+    .filter((monitor) => shouldReloadRegionalHistory(monitor, previousById.get(monitor.id)))
+    .map((monitor) => monitor.id);
+  const historyById =
+    historyMonitorIds.length > 0
+      ? await listHeartbeatsByMonitorId(db, historyMonitorIds, MONITOR_RUNTIME_HEARTBEAT_POINTS)
+      : new Map<number, HistoryPoint[]>();
+  const historyMonitorIdSet = new Set(historyMonitorIds);
   const nextById = new Map(previousById);
 
   const groups = new Map<
@@ -82,6 +100,9 @@ export async function refreshRegionalMonitorRuntimeSnapshot(
   >();
 
   for (const monitor of monitors) {
+    // Monitors whose state and configuration are unchanged keep their stored entry as-is;
+    // their history is not re-read.
+    if (!historyMonitorIdSet.has(monitor.id)) continue;
     const history: HistoryPoint[] = (historyById.get(monitor.id) ?? []).filter(
       (point) => point.checked_at <= now,
     );

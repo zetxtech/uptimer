@@ -42,6 +42,7 @@ function fixture() {
   const ranges: number[][] = [];
   const plans: string[] = [];
   const historyQueries: string[] = [];
+  const historyMonitorIds: number[][] = [];
   const db = createFakeD1Database([
     {
       match: () => true,
@@ -52,6 +53,9 @@ function fixture() {
         if (query.startsWith('with input')) ranges.push(args.slice(0, 2) as number[]);
         if (query.includes('from check_results')) {
           if (query.includes('union all')) historyQueries.push(query);
+          if (query.includes('latency_ms')) {
+            historyMonitorIds.push(args.slice(1).map((value) => Number(value)));
+          }
           plans.push(
             ...sql
               .prepare('EXPLAIN QUERY PLAN ' + query)
@@ -64,7 +68,7 @@ function fixture() {
       },
     },
   ]);
-  return { sql, db, ranges, plans, historyQueries };
+  return { sql, db, ranges, plans, historyQueries, historyMonitorIds };
 }
 
 describe('public runtime database efficiency', () => {
@@ -147,6 +151,47 @@ describe('public runtime database efficiency', () => {
       expect(materializeMonitorRuntimeTotals(snapshot.monitors[0]!, DAY + 125)).toEqual(
         exact.get(1),
       );
+    } finally {
+      sql.close();
+    }
+  });
+
+  it('does not re-read history for monitors whose state has not advanced', async () => {
+    const { sql, db, historyMonitorIds } = fixture();
+    try {
+      sql.prepare("INSERT INTO monitors VALUES (1, 60, ?, 1, 'multi_region')").run(DAY - 7_200);
+      sql.prepare("INSERT INTO monitors VALUES (2, 3_600, ?, 1, 'multi_region')").run(DAY - 7_200);
+      const insert = sql.prepare('INSERT INTO check_results VALUES (NULL, ?, ?, ?, ?)');
+      insert.run(1, DAY - 120, 'up', 10);
+      insert.run(1, DAY - 60, 'up', 11);
+      insert.run(2, DAY - 3_600, 'up', 12);
+      sql.prepare('INSERT INTO monitor_state VALUES (?, ?, ?)').run(1, 'up', DAY - 60);
+      sql.prepare('INSERT INTO monitor_state VALUES (?, ?, ?)').run(2, 'up', DAY - 3_600);
+
+      let snapshot: PublicMonitorRuntimeSnapshot = {
+        version: 1,
+        generated_at: DAY,
+        day_start_at: DAY,
+        monitors: [],
+      };
+      vi.mocked(readPublicMonitorRuntimeSnapshot).mockImplementation(async () => snapshot);
+      vi.mocked(writePublicMonitorRuntimeSnapshot).mockImplementation(async (_, next) => {
+        snapshot = next;
+      });
+
+      await expect(refreshRegionalMonitorRuntimeSnapshot(db, DAY)).resolves.toBe(true);
+      expect(historyMonitorIds.flat().sort((a, b) => a - b)).toEqual([1, 2]);
+
+      // Only monitor 1 receives a new check; monitor 2 keeps its stored entry untouched.
+      insert.run(1, DAY + 60, 'up', 13);
+      sql
+        .prepare('UPDATE monitor_state SET last_checked_at = ? WHERE monitor_id = ?')
+        .run(DAY + 60, 1);
+      historyMonitorIds.length = 0;
+
+      await expect(refreshRegionalMonitorRuntimeSnapshot(db, DAY + 120)).resolves.toBe(true);
+      expect(historyMonitorIds.flat()).toEqual([1]);
+      expect(snapshot.monitors.map((entry) => entry.monitor_id)).toEqual([1, 2]);
     } finally {
       sql.close();
     }
