@@ -44,6 +44,7 @@ Cloudflare Cron (1 min)
 HTTP 监控默认使用 `multi_region`：中国大陆由 EdgeOne 探测，海外由各地区 Durable Object 独立探测。现有 HTTP 监控由迁移统一切换；新建 HTTP 监控也默认启用多地区。TCP 监控仍默认走 Worker，可在管理端显式切换。
 
 ## 3. 状态聚合策略
+
 1. 每个探针先跑自己的状态机（阈值来自 `settings.state_failures_to_down_from_up` / `state_successes_to_up_from_down`），并做乱序保护。
 2. 聚合到 `monitor_state`：
    - `paused` / `maintenance` 不被探针覆盖。
@@ -135,7 +136,7 @@ pnpm migrate:local   # 本地
 
 2. 确认中国大陆探针 `edgeone-cn` 已注册，类型 `edgeone`、Scope `domestic`、Region `cn`，并保持 EdgeOne 定时触发。
 3. 部署 `probes/edgeone`，确保生产环境变量与触发器正常。
-4. 确认 Worker 的 `UPTIMER_DO_PROBES = "1"` 已启用，`UPTIMER_DO_SHARD_COUNT = "3"`。调度器会自动调用七个地区探针组，每个地区由 3 个独立 DO 分片分担监控任务，不需要手工创建或配置地区探针 token。
+4. 确认 Worker 的 `UPTIMER_DO_PROBES = "1"` 已启用，`UPTIMER_DO_SHARD_COUNT = "3"`。调度器会自动调用七个地区探针组，每个地区由 3 个独立 DO 分片分担监控任务，不需要手工创建或配置地区探针 token。调度器默认按需唤醒：只有某地区分片存在到期检查时才会被调用，空闲分片保持休眠、不消耗 Durable Object 时长；如要回退到旧的全量唤醒行为，设置 `UPTIMER_DO_DISPATCH_DUE_ONLY = "0"`。
 5. 七个海外地区分别使用独立的稳定 DO 名称和 `locationHint`：`apac-ne`、`apac-se`、`weur`、`eeur`、`enam`、`wnam`、`oc`。首次创建时确定放置位置。
 6. HTTP 监控默认进入 `probe_mode = "multi_region"`，每个地区按监控自身的检查间隔独立探测。
 
@@ -146,6 +147,7 @@ pnpm migrate:local   # 本地
 - 公共状态页快照在全局状态变化后通过 guard version 失效，由下一次 Cron（≤60 秒）重建。
 - `probe_batches` 每个探针每 5 分钟约新增 1 行，可按需定期清理。
 - 探针健康事件按检查结果保留天数清理；超过 24 小时仍未送达的事件不会继续重试。
+- 每次检查在单个地区、单个间隔内只尝试一次：失败（含 HTTP 状态不符、网络错误、超时）不再自动重试，由监控自身的连续失败阈值判定故障，避免慢目标或常故障目标反复放大探测时长（也避免“访问即触发任务”的 URL 被重复调用）。
 - 免费 Worker 的 CPU 预算约束仍然适用；探针上报路径没有引入大规模快照计算。
 
 ## 8. 已完成与后续

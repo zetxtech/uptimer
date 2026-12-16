@@ -94,19 +94,21 @@ protection.
 
 The Worker dispatches seven independent Durable Object probes when `UPTIMER_DO_PROBES = "1"`:
 
-| Probe ID | Region | Location hint |
-| --- | --- | --- |
-| `cf-do-apac-ne` | APAC Northeast | `apac-ne` |
-| `cf-do-apac-se` | APAC Southeast | `apac-se` |
-| `cf-do-weur` | Western Europe | `weur` |
-| `cf-do-eeur` | Eastern Europe | `eeur` |
-| `cf-do-enam` | North America East | `enam` |
-| `cf-do-wnam` | North America West | `wnam` |
-| `cf-do-oc` | Oceania | `oc` |
+| Probe ID        | Region             | Location hint |
+| --------------- | ------------------ | ------------- |
+| `cf-do-apac-ne` | APAC Northeast     | `apac-ne`     |
+| `cf-do-apac-se` | APAC Southeast     | `apac-se`     |
+| `cf-do-weur`    | Western Europe     | `weur`        |
+| `cf-do-eeur`    | Eastern Europe     | `eeur`        |
+| `cf-do-enam`    | North America East | `enam`        |
+| `cf-do-wnam`    | North America West | `wnam`        |
+| `cf-do-oc`      | Oceania            | `oc`          |
 
 - Every region has a separate probe ID, per-probe state, history, heartbeat, and stable Durable Object name.
 - `UPTIMER_DO_SHARD_COUNT` (1-8, default 3) controls the shard count within each region; three shards keep regional invocations below the Workers subrequest budget as the monitor set grows.
 - Deterministic sharding uses `monitor id % shard_count`, so each region checks every assigned monitor exactly once per interval.
+- Shards are woken on demand: the dispatcher wakes a region's shard only when that region has checks due for it; skipped shards hibernate instead of consuming Durable Object duration. Set `UPTIMER_DO_DISPATCH_DUE_ONLY = "0"` to restore waking every shard on every tick.
+- Each check runs a single attempt per region and interval. Failures are absorbed by the monitor state machine's confirmation thresholds, so slow or failing targets cannot multiply Durable Object wall-clock time and trigger-style targets are not invoked repeatedly.
 - Only `probe_mode = 'multi_region'` monitors are assigned to these probes.
 - The first creation uses the region's `locationHint`; Cloudflare placement hints are best-effort and do not pin an exact city.
 - The legacy `cf-do` global probe is retired by the migration. Existing history is retained.

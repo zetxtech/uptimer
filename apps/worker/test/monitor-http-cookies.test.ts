@@ -207,7 +207,7 @@ describe('monitor/http cookie handling', () => {
     const outcome = await runHttpCheck(BASE_CONFIG);
     expect(outcome.status).toBe('down');
     expect(outcome.error).toMatch(/Redirect target is not allowed/i);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('rejects preserving a POST body on a cross-origin 307 redirect', async () => {
@@ -222,7 +222,7 @@ describe('monitor/http cookie handling', () => {
     const outcome = await runHttpCheck({ ...BASE_CONFIG, method: 'POST', body: 'sensitive=yes' });
     expect(outcome.status).toBe('down');
     expect(outcome.error).toMatch(/Cross-origin redirect/i);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('gives up on redirect loops', async () => {

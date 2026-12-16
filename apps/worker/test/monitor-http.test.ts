@@ -118,7 +118,7 @@ describe('monitor/http', () => {
     expect(outcome.status).toBe('down');
     expect(outcome.httpStatus).toBe(418);
     expect(outcome.error).toMatch(/Unexpected HTTP status/);
-    expect(outcome.attempts).toBe(3);
+    expect(outcome.attempts).toBe(1);
   });
 
   it('uses manual redirect mode and only accepts 3xx statuses explicitly', async () => {
@@ -139,7 +139,7 @@ describe('monitor/http', () => {
     expect(defaultOutcome.status).toBe('down');
     expect(defaultOutcome.httpStatus).toBe(302);
     expect(defaultOutcome.error).toBe('Unexpected HTTP status: 302');
-    expect(defaultOutcome.attempts).toBe(3);
+    expect(defaultOutcome.attempts).toBe(1);
 
     const explicitOutcome = await runHttpCheck({
       ...BASE_CONFIG,
@@ -185,7 +185,7 @@ describe('monitor/http', () => {
     expect(outcome.status).toBe('down');
     expect(outcome.httpStatus).toBe(301);
     expect(outcome.error).toBe('Unexpected HTTP status: 301');
-    expect(outcome.attempts).toBe(3);
+    expect(outcome.attempts).toBe(1);
   });
 
   it('treats forbidden status codes as down even when they match expected rules', async () => {
@@ -205,7 +205,7 @@ describe('monitor/http', () => {
     expect(outcome.status).toBe('down');
     expect(outcome.httpStatus).toBe(204);
     expect(outcome.error).toBe('Forbidden HTTP status: 204');
-    expect(outcome.attempts).toBe(3);
+    expect(outcome.attempts).toBe(1);
   });
 
   it('applies default 2xx when only forbidden status rules are set', async () => {
@@ -256,7 +256,7 @@ describe('monitor/http', () => {
     const missing = await missingPromise;
     expect(missing.status).toBe('down');
     expect(missing.error).toBe('Response keyword not found');
-    expect(missing.attempts).toBe(3);
+    expect(missing.attempts).toBe(1);
 
     globalThis.fetch = vi.fn(
       async () => new Response('contains secret token', { status: 200 }),
@@ -266,7 +266,7 @@ describe('monitor/http', () => {
     const forbidden = await forbiddenPromise;
     expect(forbidden.status).toBe('down');
     expect(forbidden.error).toBe('Forbidden response keyword found');
-    expect(forbidden.attempts).toBe(3);
+    expect(forbidden.attempts).toBe(1);
   });
 
   it('supports regex assertions for required and forbidden response bodies', async () => {
@@ -296,7 +296,7 @@ describe('monitor/http', () => {
     const requiredFailure = await requiredFailurePromise;
     expect(requiredFailure.status).toBe('down');
     expect(requiredFailure.error).toBe('Required response regex not matched');
-    expect(requiredFailure.attempts).toBe(3);
+    expect(requiredFailure.attempts).toBe(1);
 
     globalThis.fetch = vi.fn(
       async () => new Response('status=ready secret=token-123', { status: 200 }),
@@ -310,7 +310,7 @@ describe('monitor/http', () => {
     const forbiddenFailure = await forbiddenFailurePromise;
     expect(forbiddenFailure.status).toBe('down');
     expect(forbiddenFailure.error).toBe('Forbidden response regex matched');
-    expect(forbiddenFailure.attempts).toBe(3);
+    expect(forbiddenFailure.attempts).toBe(1);
   });
 
   it('returns unknown when body assertions are requested but response has no readable body', async () => {
@@ -393,24 +393,22 @@ describe('monitor/http', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('retries transient failures and returns success when a later attempt passes', async () => {
-    vi.useFakeTimers();
+  it('does not retry a transient network failure', async () => {
     const fetchMock = vi
       .fn()
       .mockRejectedValueOnce(new Error('temporary dns error'))
       .mockResolvedValueOnce(new Response('ok', { status: 200 }));
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    const outcomePromise = runHttpCheck(BASE_CONFIG);
-    await vi.advanceTimersByTimeAsync(400);
-    const outcome = await outcomePromise;
+    const outcome = await runHttpCheck(BASE_CONFIG);
 
-    expect(outcome.status).toBe('up');
-    expect(outcome.attempts).toBe(2);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(outcome.status).toBe('down');
+    expect(outcome.error).toBe('temporary dns error');
+    expect(outcome.attempts).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('reports timeout after exhausting retry budget', async () => {
+  it('reports a timeout after a single attempt', async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn((_url: string, init?: RequestInit) => {
       return new Promise<Response>((_resolve, reject) => {
@@ -425,12 +423,12 @@ describe('monitor/http', () => {
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
     const outcomePromise = runHttpCheck({ ...BASE_CONFIG, timeoutMs: 50 });
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     const outcome = await outcomePromise;
 
     expect(outcome.status).toBe('down');
     expect(outcome.error).toBe('Timeout after 50ms');
-    expect(outcome.attempts).toBe(3);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(outcome.attempts).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

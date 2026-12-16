@@ -27,13 +27,8 @@ export type HttpCheckConfig = {
 };
 
 const USER_AGENT = 'Uptimer/0.1';
-const RETRY_DELAYS_MS = [300, 800] as const;
 const MAX_ASSERTION_BODY_BYTES = 1024 * 1024; // 1 MiB
 const MAX_REDIRECT_HOPS = 10;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 function toErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
@@ -501,34 +496,9 @@ export async function runHttpCheck(config: HttpCheckConfig): Promise<CheckOutcom
     };
   }
 
-  const maxAttempts = 1 + RETRY_DELAYS_MS.length;
-  let last: CheckOutcome | null = null;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const r = await attemptHttpCheck(config, preparedAssertions.assertions);
-    const outcome: CheckOutcome = { ...r, attempts: attempt };
-
-    if (outcome.status === 'up') {
-      return outcome;
-    }
-    if (outcome.status === 'unknown') {
-      return outcome;
-    }
-
-    last = outcome;
-    const delay = RETRY_DELAYS_MS[attempt - 1];
-    if (delay !== undefined) {
-      await sleep(delay);
-    }
-  }
-
-  return (
-    last ?? {
-      status: 'unknown',
-      latencyMs: null,
-      httpStatus: null,
-      error: 'No attempts executed',
-      attempts: 0,
-    }
-  );
+  // A single attempt per check. Retrying multiplies how long a regional Durable Object is
+  // kept awake and how often a trigger-style target is invoked; transient failures are
+  // absorbed by the monitor state machine's confirmation thresholds instead.
+  const r = await attemptHttpCheck(config, preparedAssertions.assertions);
+  return { ...r, attempts: 1 };
 }

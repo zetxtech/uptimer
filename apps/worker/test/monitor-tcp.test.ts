@@ -74,33 +74,31 @@ describe('monitor/tcp', () => {
     });
   });
 
-  it('retries transient connection failures and succeeds on a later attempt', async () => {
-    vi.useFakeTimers();
-    vi.mocked(connect)
-      .mockReturnValueOnce(createSocket(Promise.reject(new Error('ECONNREFUSED'))) as never)
-      .mockReturnValueOnce(createSocket(Promise.resolve()) as never);
+  it('does not retry a transient connection failure', async () => {
+    vi.mocked(connect).mockReturnValueOnce(
+      createSocket(Promise.reject(new Error('ECONNREFUSED'))) as never,
+    );
 
-    const resultPromise = runTcpCheck({ target: 'example.com:443', timeoutMs: 200 });
-    await vi.advanceTimersByTimeAsync(400);
-    const result = await resultPromise;
+    const result = await runTcpCheck({ target: 'example.com:443', timeoutMs: 200 });
 
-    expect(result.status).toBe('up');
-    expect(result.attempts).toBe(2);
-    expect(vi.mocked(connect)).toHaveBeenCalledTimes(2);
+    expect(result.status).toBe('down');
+    expect(result.error).toBe('ECONNREFUSED');
+    expect(result.attempts).toBe(1);
+    expect(vi.mocked(connect)).toHaveBeenCalledTimes(1);
   });
 
-  it('returns timeout after exhausting retries', async () => {
+  it('returns timeout after a single attempt', async () => {
     vi.useFakeTimers();
     vi.mocked(connect).mockImplementation(() => createSocket(new Promise(() => {})) as never);
 
     const resultPromise = runTcpCheck({ target: 'example.com:443', timeoutMs: 50 });
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     const result = await resultPromise;
 
     expect(result.status).toBe('down');
     expect(result.error).toBe('Timeout after 50ms');
-    expect(result.attempts).toBe(3);
-    expect(vi.mocked(connect)).toHaveBeenCalledTimes(3);
+    expect(result.attempts).toBe(1);
+    expect(vi.mocked(connect)).toHaveBeenCalledTimes(1);
   });
 
   it('handles synchronous connect failures as down', async () => {
@@ -110,11 +108,11 @@ describe('monitor/tcp', () => {
     });
 
     const resultPromise = runTcpCheck({ target: 'example.com:443', timeoutMs: 50 });
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(1_000);
     const result = await resultPromise;
 
     expect(result.status).toBe('down');
     expect(result.error).toBe('socket api unavailable');
-    expect(result.attempts).toBe(3);
+    expect(result.attempts).toBe(1);
   });
 });

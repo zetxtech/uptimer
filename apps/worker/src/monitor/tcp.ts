@@ -9,12 +9,6 @@ export type TcpCheckConfig = {
   timeoutMs: number;
 };
 
-const RETRY_DELAYS_MS = [300, 800] as const;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function toSocketHostname(host: string): string {
   return host.includes(':') ? `[${host}]` : host;
 }
@@ -97,34 +91,9 @@ export async function runTcpCheck(config: TcpCheckConfig): Promise<CheckOutcome>
     };
   }
 
-  const maxAttempts = 1 + RETRY_DELAYS_MS.length;
-  let last: CheckOutcome | null = null;
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const r = await attemptTcpCheck(config);
-    const outcome: CheckOutcome = { ...r, attempts: attempt };
-
-    if (outcome.status === 'up') {
-      return outcome;
-    }
-    if (outcome.status === 'unknown') {
-      return outcome;
-    }
-
-    last = outcome;
-    const delay = RETRY_DELAYS_MS[attempt - 1];
-    if (delay !== undefined) {
-      await sleep(delay);
-    }
-  }
-
-  return (
-    last ?? {
-      status: 'unknown',
-      latencyMs: null,
-      httpStatus: null,
-      error: 'No attempts executed',
-      attempts: 0,
-    }
-  );
+  // A single attempt per check. Retrying multiplies how long a regional Durable Object is
+  // kept awake; transient failures are absorbed by the monitor state machine's
+  // confirmation thresholds instead.
+  const r = await attemptTcpCheck(config);
+  return { ...r, attempts: 1 };
 }

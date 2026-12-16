@@ -53,6 +53,9 @@ UPTIMER_SCHEDULED_REFRESH_LOGS = "0"
 # Each region uses stable Durable Object names and its own best-effort location hint.
 UPTIMER_DO_PROBES = "1"
 UPTIMER_DO_SHARD_COUNT = "3"
+# Wake a regional shard only when it has due checks (default). Set to "0" to restore the
+# legacy behaviour of waking every region x shard object on every tick.
+UPTIMER_DO_DISPATCH_DUE_ONLY = "1"
 
 # Every regional shard uses the same class and is placed independently on first creation.
 [[durable_objects.bindings]]

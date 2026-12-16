@@ -249,15 +249,7 @@ describe('admin monitor response assertion routes', () => {
 
     const createdId = created.monitor.id;
 
-    const httpBodies = [
-      'ready:42',
-      'ready:42\nFAIL_TOKEN',
-      'ready:42\nFAIL_TOKEN',
-      'ready:42\nFAIL_TOKEN',
-      'starting up',
-      'starting up',
-      'starting up',
-    ];
+    const httpBodies = ['ready:42', 'ready:42\nFAIL_TOKEN', 'starting up'];
     globalThis.fetch = vi.fn().mockImplementation((input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       // Failing checks also resolve the hostname; answer those without consuming the queue.

@@ -18,6 +18,9 @@ export interface Env {
   PROBE_SHARD?: DurableObjectNamespace;
   UPTIMER_DO_PROBES?: string;
   UPTIMER_DO_SHARD_COUNT?: string;
+  // Due-only dispatch wakes a regional shard only when it has due checks. Set to "0" to
+  // fall back to waking every region × shard on every tick (legacy behaviour).
+  UPTIMER_DO_DISPATCH_DUE_ONLY?: string;
 
   // Optional dev-only trace secret. If set, trace headers are honored only when
   // callers present `X-Uptimer-Trace-Token`.
