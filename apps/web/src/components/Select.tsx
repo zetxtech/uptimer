@@ -121,6 +121,7 @@ export function Select({
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [rect, setRect] = useState<PopupRect | null>(null);
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
 
@@ -266,6 +267,10 @@ export function Select({
 
   const openPopup = () => {
     if (disabled) return;
+    // Inside a modal <dialog> everything outside the dialog subtree is inert and painted
+    // below its top layer, so a body-level portal would be unclickable. Mount the popup
+    // into the nearest open dialog instead; outside dialogs it stays on <body>.
+    setPortalTarget(triggerRef.current?.closest<HTMLElement>('dialog[open]') ?? document.body);
     const enabledFallback = options.findIndex((option) => !option.disabled);
     setHighlight(
       selectedIndex >= 0 && !options[selectedIndex]?.disabled
@@ -418,7 +423,7 @@ export function Select({
         </button>
       )}
       {name ? <input type="hidden" name={name} value={String(value ?? '')} /> : null}
-      {open && rect
+      {open && rect && portalTarget
         ? createPortal(
             <div
               ref={popupRef}
@@ -467,7 +472,7 @@ export function Select({
                 </div>
               ))}
             </div>,
-            document.body,
+            portalTarget,
           )
         : null}
     </>
