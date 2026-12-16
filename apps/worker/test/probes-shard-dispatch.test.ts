@@ -271,6 +271,7 @@ describe('loadDueProbeShardPlan', () => {
         id INTEGER PRIMARY KEY,
         is_active INTEGER NOT NULL DEFAULT 1,
         probe_mode TEXT NOT NULL DEFAULT 'worker',
+        probe_ids_json TEXT,
         interval_sec INTEGER NOT NULL DEFAULT 60
       );
       CREATE TABLE monitor_probe_state (

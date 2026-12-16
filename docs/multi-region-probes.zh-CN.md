@@ -14,7 +14,7 @@
 Cloudflare Cron (1 min)
   -> Worker 调度器（TCP / 心跳 / worker 模式监控）
   -> 海外探针（默认）：Worker 直连探测，不经过 Durable Object
-  -> 7 个独立 Durable Object 地区探针（默认停用，启用后按需唤醒）
+  -> 7 个独立 Durable Object 地区探针（按监控勾选，未勾选不唤醒）
      -> APAC Northeast / APAC Southeast
      -> Western Europe / Eastern Europe
      -> North America East / North America West
@@ -42,7 +42,7 @@ Cloudflare Cron (1 min)
 | `check_results`       | **聚合时间线**：每个监控每次评估一行，历史查询无需按探针过滤      |
 | `monitors.probe_mode` | `worker`（现有 Cron）或 `multi_region`（探针上报）                |
 
-HTTP 监控默认使用 `multi_region`：中国大陆由 EdgeOne 探测；海外默认由「海外」探针（`worker-overseas`）探测——它在每分钟 Cron 中由 Worker 直接发起检查，不经过 Durable Object，不消耗 DO 时长。七个 Durable Object 地区探针仍保留，但默认停用，在探针页启用后按需唤醒、空闲休眠。TCP 监控仍默认走 Worker，可在管理端显式切换。
+HTTP 监控默认使用 `multi_region`，由**选中的探针**提供观测：中国大陆由 EdgeOne 探测；海外默认由「海外」探针（`worker-overseas`）探测——它在每分钟 Cron 中由 Worker 直接发起检查，不经过 Durable Object，不消耗 DO 时长。每个监控用 `probe_ids`（JSON 数组）选择探测位置：新建与现有监控默认「海外 + 国内」两个；七个 Durable Object 地区探针保持启用，可在新建/编辑监控时按监控勾选（勾选后按需唤醒、空闲休眠）。TCP 监控仍默认走 Worker，可在管理端显式切换。`probe_ids` 缺失或损坏时回退为“全部启用探针”，避免监控静默失联。
 
 ## 3. 状态聚合策略
 
@@ -123,7 +123,7 @@ HTTP 监控默认使用 `multi_region`：中国大陆由 EdgeOne 探测；海外
 | `POST`   | `/api/v1/admin/probes/:id/bump-config`  | 递增配置版本                 |
 | `DELETE` | `/api/v1/admin/probes/:id`              | 删除探针及其区域状态         |
 
-监控切换：`PATCH /api/v1/admin/monitors/:id`，body `{ "probe_mode": "multi_region" }`。
+监控切换：`PATCH /api/v1/admin/monitors/:id`，body `{ "probe_mode": "multi_region" }`；探测位置选择：`{ "probe_ids": ["worker-overseas", "edgeone-cn", "cf-do-weur"] }`（至少一个，必须是已注册探针）。
 
 ## 6. 部署步骤
 
@@ -137,9 +137,9 @@ pnpm migrate:local   # 本地
 
 2. 确认中国大陆探针 `edgeone-cn` 已注册，类型 `edgeone`、Scope `domestic`、Region `cn`，并保持 EdgeOne 定时触发。
 3. 部署 `probes/edgeone`，确保生产环境变量与触发器正常。
-4. 海外探测默认由「海外」探针（`worker-overseas`）随每分钟 Cron 直连执行，无需额外部署。如需启用七个 DO 地区探针：在探针页启用对应地区探针，并确认 `UPTIMER_DO_PROBES = "1"`、`UPTIMER_DO_SHARD_COUNT = "3"`；每个地区由 3 个独立 DO 分片分担，按需唤醒（只有到期检查才唤醒分片，空闲分片休眠；`UPTIMER_DO_DISPATCH_DUE_ONLY = "0"` 可回退到全量唤醒）。已暂停（`paused`）的监控不会被探测：分片调度与探针配置端点都会将其过滤。
-5. 七个海外地区分别使用独立的稳定 DO 名称和 `locationHint`：`apac-ne`、`apac-se`、`weur`、`eeur`、`enam`、`wnam`、`oc`（默认停用，可在探针页启用）。首次创建时确定放置位置。
-6. HTTP 监控默认进入 `probe_mode = "multi_region"`，由探针页启用的全部探针按监控自身的检查间隔独立探测（默认即「海外」+「国内」两个）。
+4. 海外探测默认由「海外」探针（`worker-overseas`）随每分钟 Cron 直连执行，无需额外部署。七个 DO 地区探针保持注册：在监控表单里勾选对应区域即为该监控启用（启用后按需唤醒：只有到期检查才唤醒分片，空闲分片休眠；`UPTIMER_DO_PROBES = "1"`、`UPTIMER_DO_SHARD_COUNT = "3"`，`UPTIMER_DO_DISPATCH_DUE_ONLY = "0"` 可回退到全量唤醒）。已暂停（`paused`）的监控不会被探测：分片调度与探针配置端点都会将其过滤。
+5. 七个海外地区分别使用独立的稳定 DO 名称和 `locationHint`：`apac-ne`、`apac-se`、`weur`、`eeur`、`enam`、`wnam`、`oc`（在监控表单中按监控勾选）。首次创建时确定放置位置。
+6. HTTP 监控默认进入 `probe_mode = "multi_region"`，由选中的探针按监控自身的检查间隔独立探测（默认：海外 + 国内）。
 
 ## 7. 运维注意
 

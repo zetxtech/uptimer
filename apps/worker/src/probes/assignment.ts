@@ -40,6 +40,7 @@ type AssignedMonitorRow = {
   interval_sec: number;
   timeout_ms: number;
   state_status: string | null;
+  probe_ids_json: string | null;
   http_method: string | null;
   http_headers_json: string | null;
   http_body: string | null;
@@ -64,6 +65,7 @@ const LIST_ASSIGNED_MONITORS_SQL = `
     m.interval_sec,
     m.timeout_ms,
     s.status AS state_status,
+    m.probe_ids_json,
     m.http_method,
     m.http_headers_json,
     m.http_body,
@@ -118,9 +120,31 @@ export function monitorSupportsProbeKind(kind: ProbeKind, type: 'http' | 'tcp'):
   return type === 'http' || probeKindSupportsTcp(kind);
 }
 
+/**
+ * Probe ids every new multi-region monitor starts with: one overseas Worker-cron vantage point
+ * and one mainland vantage point. Additional regional probes can be selected per monitor.
+ */
+export const DEFAULT_MONITOR_PROBE_IDS: readonly string[] = ['worker-overseas', 'edgeone-cn'];
+
+/**
+ * A monitor selects its probes with a JSON array. NULL — or a value that cannot be read as a
+ * non-empty array — keeps the legacy "all enabled probes" behaviour, so a corrupt value can
+ * never silence a monitor.
+ */
+export function monitorSelectsProbe(raw: string | null | undefined, probeId: string): boolean {
+  if (raw === null || raw === undefined || raw.length === 0) return true;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return true;
+    return parsed.some((value) => value === probeId);
+  } catch {
+    return true;
+  }
+}
+
 export async function loadAssignedMonitors(
   db: D1Database,
-  kind: ProbeKind,
+  probe: { id: string; kind: ProbeKind },
 ): Promise<AssignedMonitor[]> {
   const nowMs = Date.now();
   const cachedRows = listAssignedMonitorRowsByDb.get(db);
@@ -143,7 +167,8 @@ export async function loadAssignedMonitors(
   }
 
   return rows
-    .filter((row) => monitorSupportsProbeKind(kind, row.type))
+    .filter((row) => monitorSelectsProbe(row.probe_ids_json, probe.id))
+    .filter((row) => monitorSupportsProbeKind(probe.kind, row.type))
     .map((row) => ({
       id: row.id,
       name: row.name,

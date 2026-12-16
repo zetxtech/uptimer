@@ -53,6 +53,7 @@ import {
   type WebhookChannel,
 } from '../notify/webhook';
 import { encryptTelegramBotToken } from '../notify/telegram-token';
+import { DEFAULT_MONITOR_PROBE_IDS } from '../probes/assignment';
 import { adminAnalyticsRoutes } from './admin-analytics';
 import { adminExportsRoutes } from './admin-exports';
 import { adminProbeRoutes } from './admin-probes';
@@ -73,6 +74,7 @@ import {
 import {
   assignMonitorsToGroupInputSchema,
   createMonitorInputSchema,
+  monitorProbeIdsJsonSchema,
   patchMonitorInputSchema,
   removeMonitorGroupInputSchema,
   renameMonitorGroupInputSchema,
@@ -286,6 +288,25 @@ function buildGroupReorderUpdate(
   return { sql, binds };
 }
 
+/**
+ * Probe ids must reference registered probes; a typo would otherwise pin a monitor to a probe
+ * that can never report and silently stop its checks.
+ */
+async function assertKnownProbeIds(db: D1Database, ids: readonly string[]): Promise<void> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return;
+  const placeholders = unique.map((_, index) => `?${index + 1}`).join(', ');
+  const { results } = await db
+    .prepare(`SELECT id FROM probes WHERE id IN (${placeholders})`)
+    .bind(...unique)
+    .all<{ id: string }>();
+  const known = new Set((results ?? []).map((row) => row.id));
+  const unknown = unique.filter((probeId) => !known.has(probeId));
+  if (unknown.length > 0) {
+    throw new AppError(400, 'INVALID_ARGUMENT', `Unknown probe ids: ${unknown.join(', ')}`);
+  }
+}
+
 function monitorRowToApi(
   row: typeof monitors.$inferSelect,
   state?: typeof monitorState.$inferSelect | null,
@@ -323,6 +344,9 @@ function monitorRowToApi(
     show_on_status_page: row.showOnStatusPage,
     is_active: row.isActive,
     probe_mode: row.probeMode,
+    probe_ids: parseDbJsonNullable(monitorProbeIdsJsonSchema, row.probeIdsJson, {
+      field: 'probe_ids_json',
+    }),
     notification_channel_ids: parseDbJsonNullable(
       notificationChannelIdsJsonSchema,
       row.notificationChannelIdsJson,
@@ -658,6 +682,9 @@ adminRoutes.post('/monitors', async (c) => {
     throw new AppError(400, 'INVALID_ARGUMENT', 'Invalid JSON body');
   });
   const input = createMonitorInputSchema.parse(rawBody);
+  if (input.probe_ids !== undefined) {
+    await assertKnownProbeIds(c.env.DB, input.probe_ids);
+  }
 
   const db = getDb(c.env);
   const now = Math.floor(Date.now() / 1000);
@@ -725,6 +752,10 @@ adminRoutes.post('/monitors', async (c) => {
       showOnStatusPage: input.show_on_status_page ?? true,
       isActive: input.is_active ?? true,
       probeMode: input.probe_mode ?? (input.type === 'http' ? 'multi_region' : 'worker'),
+      probeIdsJson:
+        input.type === 'http' && (input.probe_mode ?? 'multi_region') === 'multi_region'
+          ? JSON.stringify(input.probe_ids ?? DEFAULT_MONITOR_PROBE_IDS)
+          : null,
       notificationChannelIdsJson:
         input.notification_channel_ids !== undefined
           ? serializeDbJsonNullable(
@@ -782,6 +813,9 @@ adminRoutes.patch('/monitors/:id', async (c) => {
     throw new AppError(400, 'INVALID_ARGUMENT', 'Invalid JSON body');
   });
   const input = patchMonitorInputSchema.parse(rawBody);
+  if (input.probe_ids !== undefined) {
+    await assertKnownProbeIds(c.env.DB, input.probe_ids);
+  }
 
   const db = getDb(c.env);
   const existing = await db.select().from(monitors).where(eq(monitors.id, id)).get();
@@ -905,6 +939,19 @@ adminRoutes.patch('/monitors/:id', async (c) => {
     responseForbiddenKeywordMode: nextResponseForbiddenKeywordMode,
   });
 
+  const nextProbeMode = input.probe_mode ?? existing.probeMode;
+  const nextProbeIdsJson =
+    existing.type !== 'http'
+      ? null
+      : input.probe_ids !== undefined
+        ? JSON.stringify(input.probe_ids)
+        : nextProbeMode === 'worker'
+          ? null
+          : (existing.probeIdsJson ??
+            (existing.probeMode !== 'multi_region'
+              ? JSON.stringify(DEFAULT_MONITOR_PROBE_IDS)
+              : null));
+
   const updated = await db
     .update(monitors)
     .set({
@@ -944,7 +991,8 @@ adminRoutes.patch('/monitors/:id', async (c) => {
       sortOrder: input.sort_order ?? existing.sortOrder,
       showOnStatusPage: input.show_on_status_page ?? existing.showOnStatusPage,
       isActive: input.is_active ?? existing.isActive,
-      probeMode: input.probe_mode ?? existing.probeMode,
+      probeMode: nextProbeMode,
+      probeIdsJson: nextProbeIdsJson,
       notificationChannelIdsJson:
         input.notification_channel_ids !== undefined
           ? serializeDbJsonNullable(

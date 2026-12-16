@@ -52,6 +52,9 @@ export const monitors = sqliteTable(
     showOnStatusPage: integer('show_on_status_page', { mode: 'boolean' }).notNull().default(true),
     isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
     probeMode: text('probe_mode').$type<MonitorProbeMode>().notNull().default('worker'),
+    // JSON array of probe ids that check this monitor; NULL keeps the legacy "all enabled
+    // probes" semantics for rows created outside the admin API.
+    probeIdsJson: text('probe_ids_json'),
     // NULL notifies every enabled channel; otherwise the JSON array is the exact channel set.
     notificationChannelIdsJson: text('notification_channel_ids_json'),
     // Recurring daily maintenance window JSON; NULL disables suppression for this monitor.

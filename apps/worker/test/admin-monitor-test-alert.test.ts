@@ -41,6 +41,7 @@ function createApp(channels: Array<{ id: number; name: string; enabledEvents?: s
       display_url TEXT,
       forbidden_status_json TEXT,
       probe_mode TEXT NOT NULL DEFAULT 'worker',
+      probe_ids_json TEXT,
       notification_channel_ids_json TEXT,
       maintenance_window_json TEXT,
       ssl_expiry_enabled INTEGER NOT NULL DEFAULT 0,

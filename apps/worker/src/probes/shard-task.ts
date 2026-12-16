@@ -77,7 +77,7 @@ export async function runProbeShard(
     return baseResult(input, { ok: false, reason: 'probe_not_registered' });
   }
 
-  const assignedAll = await loadAssignedMonitors(env.DB, probe.kind);
+  const assignedAll = await loadAssignedMonitors(env.DB, { id: probe.id, kind: probe.kind });
   const assignedToShard = selectShardMonitors(assignedAll, input.shardIndex, input.shardCount);
   const lastCheckedAt = await loadProbeLastCheckedAt(
     env.DB,

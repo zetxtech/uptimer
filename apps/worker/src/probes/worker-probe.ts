@@ -55,7 +55,7 @@ export async function runWorkerOverseasProbe(
     return { ok: false, reason: 'probe_not_registered', ...empty };
   }
 
-  const assigned = await loadAssignedMonitors(env.DB, probe.kind);
+  const assigned = await loadAssignedMonitors(env.DB, { id: probe.id, kind: probe.kind });
   const lastCheckedAt = await loadProbeLastCheckedAt(
     env.DB,
     probe.id,

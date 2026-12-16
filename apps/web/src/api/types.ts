@@ -464,6 +464,8 @@ export interface AdminMonitor {
   response_forbidden_keyword_mode: HttpResponseMatchMode | null;
   is_active: boolean;
   probe_mode: MonitorProbeMode;
+  /** Probe ids that check this monitor; null keeps the legacy "all enabled probes" behaviour. */
+  probe_ids: string[] | null;
   /** Explicit notification channels; null notifies every enabled channel. */
   notification_channel_ids: number[] | null;
   /** Recurring daily maintenance window; null keeps notifications for every check. */
@@ -523,6 +525,7 @@ export interface CreateMonitorInput {
   response_forbidden_keyword_mode?: HttpResponseMatchMode;
   is_active?: boolean;
   probe_mode?: MonitorProbeMode;
+  probe_ids?: string[];
   notification_channel_ids?: number[] | null;
   maintenance_window?: MonitorMaintenanceWindow | null;
   metadata?: MonitorMetadataEntry[];
@@ -563,6 +566,7 @@ export interface PatchMonitorInput {
   response_forbidden_keyword_mode?: HttpResponseMatchMode | null;
   is_active?: boolean;
   probe_mode?: MonitorProbeMode;
+  probe_ids?: string[];
   notification_channel_ids?: number[] | null;
   maintenance_window?: MonitorMaintenanceWindow | null;
   metadata?: MonitorMetadataEntry[];

@@ -23,6 +23,7 @@ import { Button, FIELD_HELP_CLASS, INPUT_CLASS, SELECT_CLASS, TEXTAREA_CLASS, cn
 import type { MessageKey } from '../i18n/messages';
 import { decodeBasicHeader, encodeBasicCredentials } from '../utils/basicAuth';
 import { formatDateTime } from '../utils/datetime';
+import { probeRegionLabel } from '../utils/probeRegionLabel';
 import {
   defaultTimezone,
   formatGmtOffset,
@@ -849,14 +850,24 @@ export function MonitorForm(props: CreateProps | EditProps) {
     () => timezones.map((zone) => ({ value: zone, label: `(${formatGmtOffset(zone)}) ${zone}` })),
     [timezones],
   );
-  const enabledProbeRegions = useMemo(() => {
-    const byRegion = new Map<string, number>();
-    for (const probe of probesQuery.data?.probes ?? []) {
-      if (!probe.is_enabled) continue;
-      byRegion.set(probe.region, (byRegion.get(probe.region) ?? 0) + 1);
-    }
-    return [...byRegion.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [probesQuery.data]);
+  const enabledProbes = useMemo(
+    () =>
+      [...(probesQuery.data?.probes ?? [])]
+        .filter((probe) => probe.is_enabled)
+        .sort((a, b) =>
+          a.scope === b.scope
+            ? a.region === b.region
+              ? a.id.localeCompare(b.id)
+              : a.region.localeCompare(b.region)
+            : a.scope.localeCompare(b.scope),
+        ),
+    [probesQuery.data],
+  );
+  // Mirrors DEFAULT_MONITOR_PROBE_IDS in the worker: a new monitor starts with one overseas
+  // vantage point plus Mainland China; additional regions are opt-in per monitor.
+  const [probeIds, setProbeIds] = useState<string[]>(
+    () => monitor?.probe_ids ?? ['worker-overseas', 'edgeone-cn'],
+  );
 
   const [expectedStatusInput, setExpectedStatusInput] = useState(() => {
     if (!monitor || monitor.type !== 'http') return '';
@@ -1088,6 +1099,11 @@ export function MonitorForm(props: CreateProps | EditProps) {
   if (type === 'http' && httpHeadersParse.ok && !advancedHttpValid) {
     issues.push(t('monitor_form.advanced_errors'));
   }
+  const multiRegionProbing =
+    type === 'http' && (monitor?.probe_mode === 'multi_region' || !monitor);
+  if (multiRegionProbing && probeIds.length === 0) {
+    issues.push(t('monitor_form.issue_regions'));
+  }
   if (!maintenanceParse.ok) issues.push(maintenanceParse.error);
   if (!metadataParse.ok) issues.push(metadataParse.error);
 
@@ -1146,6 +1162,7 @@ export function MonitorForm(props: CreateProps | EditProps) {
             domain_expiry_alert_days: domainAlertDays ? Number(domainAlertDays) : null,
             ...(type === 'http' ? { keep_cookies: keepCookies } : {}),
           }),
+      ...(type === 'http' ? { probe_ids: probeIds } : {}),
     };
 
     if (monitor) {
@@ -2628,21 +2645,33 @@ export function MonitorForm(props: CreateProps | EditProps) {
                   last={false}
                 >
                   <div>
-                    {enabledProbeRegions.length === 0 ? (
+                    {enabledProbes.length === 0 ? (
                       <p className="text-[13px] leading-5 text-ink-3">
                         {t('monitor_form.regions_none')}
                       </p>
                     ) : (
                       <div className="flex flex-wrap gap-2">
-                        {enabledProbeRegions.map(([region, count]) => (
-                          <span
-                            key={region}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-2.5 py-1 text-[13px] text-ink-2"
-                          >
-                            {region}
-                            <span className="tabular-nums text-ink-3">{count}</span>
-                          </span>
-                        ))}
+                        {enabledProbes.map((probe) => {
+                          const active = probeIds.includes(probe.id);
+                          return (
+                            <button
+                              key={probe.id}
+                              type="button"
+                              aria-pressed={active}
+                              data-active={active}
+                              onClick={() =>
+                                setProbeIds((previous) =>
+                                  active
+                                    ? previous.filter((value) => value !== probe.id)
+                                    : [...previous, probe.id],
+                                )
+                              }
+                              className="ui-day-chip whitespace-nowrap"
+                            >
+                              {probeRegionLabel(probe.region, probe.name, t)}
+                            </button>
+                          );
+                        })}
                       </div>
                     )}
                     <p className={FIELD_HELP_CLASS}>

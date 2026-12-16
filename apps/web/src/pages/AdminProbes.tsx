@@ -32,6 +32,7 @@ import {
   cn,
 } from '../components/ui';
 import { formatDateTime, formatRelativeTime } from '../utils/datetime';
+import { probeRegionLabel } from '../utils/probeRegionLabel';
 
 const PROBE_KINDS: ProbeKind[] = ['edgeone', 'durable_object', 'worker', 'server'];
 const PROBE_SCOPES: ProbeScope[] = ['domestic', 'overseas'];
@@ -51,31 +52,6 @@ type ProbeFormState = {
 function errorMessage(err: unknown): string | null {
   if (!err) return null;
   return err instanceof Error ? err.message : String(err);
-}
-
-function regionLabel(region: string, fallback: string, t: Translate): string {
-  switch (region) {
-    case 'cn':
-      return t('probes.region_cn');
-    case 'apac-ne':
-      return t('probes.region_apac_ne');
-    case 'apac-se':
-      return t('probes.region_apac_se');
-    case 'weur':
-      return t('probes.region_weur');
-    case 'eeur':
-      return t('probes.region_eeur');
-    case 'enam':
-      return t('probes.region_enam');
-    case 'wnam':
-      return t('probes.region_wnam');
-    case 'oc':
-      return t('probes.region_oc');
-    case 'overseas':
-      return t('probes.region_overseas');
-    default:
-      return fallback;
-  }
 }
 
 function kindLabel(kind: ProbeKind, t: Translate): string {
@@ -166,7 +142,7 @@ function ProbeCard({
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2">
             <h3 className="min-w-0 flex-1 truncate text-[15px] font-semibold leading-5 text-ink">
-              {regionLabel(probe.region, probe.name, t)}
+              {probeRegionLabel(probe.region, probe.name, t)}
             </h3>
             <button
               type="button"
@@ -329,7 +305,7 @@ function ProbeSettingsDialog({
             {t('probes.settings_title')}
           </p>
           <h2 className="mt-1 truncate text-[20px] font-semibold tracking-[-0.02em] text-ink">
-            {regionLabel(probe.region, probe.name, t)}
+            {probeRegionLabel(probe.region, probe.name, t)}
           </h2>
           <p className="mt-1 truncate font-mono text-[12px] text-ink-2">{probe.id}</p>
         </div>

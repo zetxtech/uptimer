@@ -115,6 +115,13 @@ const DUE_PROBE_SHARDS_SQL = `
     ON ms.monitor_id = m.id
   WHERE p.kind = 'durable_object'
     AND p.is_enabled = 1
+    AND (
+      m.probe_ids_json IS NULL
+      OR EXISTS (
+        SELECT 1 FROM json_each(m.probe_ids_json) AS selected
+        WHERE selected.value = p.id
+      )
+    )
     AND (ms.status IS NULL OR ms.status <> 'paused')
     AND (s.last_checked_at IS NULL OR s.last_checked_at <= ?2 - m.interval_sec)
   GROUP BY p.id, shard_index

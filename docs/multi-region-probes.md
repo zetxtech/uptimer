@@ -13,7 +13,7 @@ Mainland scheduler (1 min)
 Cloudflare Cron (1 min)
   -> Worker scheduler (TCP / heartbeat / worker-mode monitors)
   -> overseas probe (default): direct in-Worker checks, no Durable Object
-  -> 7 independent regional Durable Object probes (disabled by default)
+  -> 7 independent regional Durable Object probes (selected per monitor; unselected shards never wake)
      -> APAC Northeast / APAC Southeast
      -> Western Europe / Eastern Europe
      -> North America East / North America West
@@ -35,7 +35,7 @@ All regions -> D1 (check_results / monitor_probe_state / monitor_state)
 | `check_results`       | **Aggregated timeline**: one row per monitor per evaluation                    |
 | `monitors.probe_mode` | `worker` (existing cron) or `multi_region` (probe ingest)                      |
 
-HTTP monitors use `multi_region` by default: EdgeOne probes mainland China, and the overseas vantage point is the in-Worker cron probe (probe id `worker-overseas`), which checks targets directly without a Durable Object and consumes no DO duration. The seven regional Durable Object probes stay registered but are disabled by default; enable them on the probes page for per-region coverage (shards wake on demand and hibernate when idle). TCP monitors remain on the Worker path unless explicitly switched.
+HTTP monitors use `multi_region` by default and are checked by the probes they select. EdgeOne probes mainland China; the overseas default is the in-Worker cron probe (probe id `worker-overseas`), which checks targets directly without a Durable Object and consumes no DO duration. Each monitor keeps a JSON list of probe ids (`probe_ids`); new and existing monitors default to Overseas + Mainland China. The seven regional Durable Object probes stay enabled and are selected per monitor when creating or editing it (selected shards wake on demand and hibernate when idle). TCP monitors remain on the Worker path unless explicitly switched. A missing or unreadable list falls back to every enabled probe, so a monitor can never go silently unchecked.
 
 ## Aggregation
 
@@ -59,7 +59,8 @@ Probe tokens (`Authorization: Bearer upt_probe_...`) are separate from the admin
 
 - UI: `/admin/probes` (linked from the admin header) - create probes, toggle enabled/required,
   rotate tokens, bump config version, delete, and switch a monitor between `worker` and
-  `multi_region`.
+  `multi_region`; a monitor's probe locations are set with `probe_ids` (for example
+  `["worker-overseas", "edgeone-cn", "cf-do-weur"]`).
 - API: `GET/POST /api/v1/admin/probes`, `PATCH /api/v1/admin/probes/:id`,
   `POST /api/v1/admin/probes/:id/rotate-token`, `POST /api/v1/admin/probes/:id/bump-config`,
   `DELETE /api/v1/admin/probes/:id`.
@@ -93,7 +94,7 @@ protection.
 
 ## Overseas Durable Object regions
 
-The Worker dispatches seven independent Durable Object probes when `UPTIMER_DO_PROBES = "1"` and the regional probes are enabled on the probes page — they are disabled by default:
+The Worker dispatches seven independent Durable Object probes when `UPTIMER_DO_PROBES = "1"`; each region only runs for monitors that selected it:
 
 | Probe ID        | Region             | Location hint |
 | --------------- | ------------------ | ------------- |

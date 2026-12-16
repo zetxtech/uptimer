@@ -42,7 +42,7 @@ export async function buildProbeConfigResponse(
   env: Env,
   probe: AuthenticatedProbe,
 ): Promise<Response> {
-  const assigned = await loadAssignedMonitors(env.DB, probe.kind);
+  const assigned = await loadAssignedMonitors(env.DB, { id: probe.id, kind: probe.kind });
   const now = Math.floor(Date.now() / 1000);
 
   const monitors = assigned.map((monitor) => ({

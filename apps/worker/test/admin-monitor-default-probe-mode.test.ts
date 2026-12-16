@@ -22,10 +22,10 @@ function createApp() {
   }
 
   const env = { DB: sqliteD1(database), ADMIN_TOKEN: 'test-admin' } as unknown as Env;
-  const request = (path: string, body: unknown) =>
+  const request = (path: string, body: unknown, method = 'POST') =>
     adminRoutes.fetch(
       new Request(`https://status.example.com${path}`, {
-        method: 'POST',
+        method,
         headers: {
           Authorization: 'Bearer test-admin',
           'Content-Type': 'application/json',
@@ -40,25 +40,25 @@ function createApp() {
 }
 
 describe('default probe mode for new monitors', () => {
-  it('keeps the regional probes registered but disabled, with the Worker overseas probe on by default', () => {
+  it('keeps the regional probes registered and selectable, with the Worker overseas probe enabled', () => {
     const app = createApp();
     const probes = app.database
       .prepare('SELECT id, region, kind, is_enabled FROM probes ORDER BY id')
       .all() as Array<{ id: string; region: string; kind: string; is_enabled: number }>;
 
     expect(probes).toEqual([
-      { id: 'cf-do-apac-ne', region: 'apac-ne', kind: 'durable_object', is_enabled: 0 },
-      { id: 'cf-do-apac-se', region: 'apac-se', kind: 'durable_object', is_enabled: 0 },
-      { id: 'cf-do-eeur', region: 'eeur', kind: 'durable_object', is_enabled: 0 },
-      { id: 'cf-do-enam', region: 'enam', kind: 'durable_object', is_enabled: 0 },
-      { id: 'cf-do-oc', region: 'oc', kind: 'durable_object', is_enabled: 0 },
-      { id: 'cf-do-weur', region: 'weur', kind: 'durable_object', is_enabled: 0 },
-      { id: 'cf-do-wnam', region: 'wnam', kind: 'durable_object', is_enabled: 0 },
+      { id: 'cf-do-apac-ne', region: 'apac-ne', kind: 'durable_object', is_enabled: 1 },
+      { id: 'cf-do-apac-se', region: 'apac-se', kind: 'durable_object', is_enabled: 1 },
+      { id: 'cf-do-eeur', region: 'eeur', kind: 'durable_object', is_enabled: 1 },
+      { id: 'cf-do-enam', region: 'enam', kind: 'durable_object', is_enabled: 1 },
+      { id: 'cf-do-oc', region: 'oc', kind: 'durable_object', is_enabled: 1 },
+      { id: 'cf-do-weur', region: 'weur', kind: 'durable_object', is_enabled: 1 },
+      { id: 'cf-do-wnam', region: 'wnam', kind: 'durable_object', is_enabled: 1 },
       { id: 'worker-overseas', region: 'overseas', kind: 'worker', is_enabled: 1 },
     ]);
   });
 
-  it('creates HTTP monitors with multi-region probing by default', async () => {
+  it('creates HTTP monitors with the two-region probe selection by default', async () => {
     const app = createApp();
     const response = await app.request('/monitors', {
       name: 'Public API',
@@ -67,13 +67,58 @@ describe('default probe mode for new monitors', () => {
     });
 
     expect(response.status).toBe(201);
-    const body = (await response.json()) as { monitor: { id: number; probe_mode: string } };
+    const body = (await response.json()) as {
+      monitor: { id: number; probe_mode: string; probe_ids: string[] | null };
+    };
     expect(body.monitor.probe_mode).toBe('multi_region');
+    expect(body.monitor.probe_ids).toEqual(['worker-overseas', 'edgeone-cn']);
 
     const row = app.database
-      .prepare('SELECT probe_mode FROM monitors WHERE id = ?')
-      .get(body.monitor.id) as { probe_mode: string };
-    expect(row.probe_mode).toBe('multi_region');
+      .prepare('SELECT probe_ids_json FROM monitors WHERE id = ?')
+      .get(body.monitor.id) as { probe_ids_json: string };
+    expect(JSON.parse(row.probe_ids_json)).toEqual(['worker-overseas', 'edgeone-cn']);
+  });
+
+  it('stores an explicit probe selection and rejects unknown probe ids', async () => {
+    const app = createApp();
+    const response = await app.request('/monitors', {
+      name: 'Regional API',
+      type: 'http',
+      target: 'https://example.com/health',
+      probe_ids: ['worker-overseas', 'cf-do-weur'],
+    });
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as {
+      monitor: { id: number; probe_ids: string[] | null };
+    };
+    expect(body.monitor.probe_ids).toEqual(['worker-overseas', 'cf-do-weur']);
+
+    const bad = await app.request('/monitors', {
+      name: 'Typo',
+      type: 'http',
+      target: 'https://example.com/health',
+      probe_ids: ['nope-does-not-exist'],
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it('updates the probe selection through PATCH', async () => {
+    const app = createApp();
+    const created = await app.request('/monitors', {
+      name: 'Public API',
+      type: 'http',
+      target: 'https://example.com/health',
+    });
+    const { monitor } = (await created.json()) as { monitor: { id: number } };
+
+    const patched = await app.request(
+      `/monitors/${monitor.id}`,
+      { probe_ids: ['worker-overseas', 'cf-do-weur'] },
+      'PATCH',
+    );
+    expect(patched.status).toBe(200);
+    const patchedBody = (await patched.json()) as { monitor: { probe_ids: string[] | null } };
+    expect(patchedBody.monitor.probe_ids).toEqual(['worker-overseas', 'cf-do-weur']);
   });
 
   it('keeps TCP and heartbeat monitors on the Worker path by default', async () => {

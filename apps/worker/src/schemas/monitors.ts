@@ -82,6 +82,8 @@ const displayUrlSchema = z.preprocess(
     .optional(),
 );
 
+export const monitorProbeIdsJsonSchema = z.array(z.string().min(1));
+
 export const createMonitorInputSchema = z
   .object({
     name: z.string().min(1),
@@ -110,6 +112,7 @@ export const createMonitorInputSchema = z
     show_on_status_page: z.boolean().optional(),
     is_active: z.boolean().optional(),
     probe_mode: z.enum(['worker', 'multi_region']).optional(),
+    probe_ids: z.array(z.string().trim().min(1).max(64)).min(1).max(32).optional(),
 
     failures_to_down_from_up: stateThresholdSchema.nullable().optional(),
     successes_to_up_from_down: stateThresholdSchema.nullable().optional(),
@@ -281,6 +284,7 @@ export const patchMonitorInputSchema = z
     show_on_status_page: z.boolean().optional(),
     is_active: z.boolean().optional(),
     probe_mode: z.enum(['worker', 'multi_region']).optional(),
+    probe_ids: z.array(z.string().trim().min(1).max(64)).min(1).max(32).optional(),
 
     failures_to_down_from_up: stateThresholdSchema.nullable().optional(),
     successes_to_up_from_down: stateThresholdSchema.nullable().optional(),

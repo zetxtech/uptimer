@@ -149,6 +149,7 @@ describe('admin single-resource reads', () => {
         show_on_status_page: false,
         is_active: false,
         probe_mode: 'multi_region',
+        probe_ids: null,
         notification_channel_ids: null,
         maintenance_window: null,
         metadata: [],

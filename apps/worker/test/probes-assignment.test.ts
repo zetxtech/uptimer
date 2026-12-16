@@ -96,12 +96,12 @@ describe('probe assignment helpers', () => {
     ]);
 
     try {
-      await loadAssignedMonitors(db, 'durable_object');
-      await loadAssignedMonitors(db, 'durable_object');
+      await loadAssignedMonitors(db, { id: 'cf-do-apac-ne', kind: 'durable_object' });
+      await loadAssignedMonitors(db, { id: 'cf-do-apac-ne', kind: 'durable_object' });
       expect(queryCount).toBe(1);
 
       vi.advanceTimersByTime(15_001);
-      await loadAssignedMonitors(db, 'durable_object');
+      await loadAssignedMonitors(db, { id: 'cf-do-apac-ne', kind: 'durable_object' });
       expect(queryCount).toBe(2);
     } finally {
       vi.useRealTimers();
@@ -114,7 +114,8 @@ describe('probe assignment helpers', () => {
       sql.exec(`
         CREATE TABLE monitors (
           id INTEGER PRIMARY KEY, name TEXT, type TEXT, target TEXT, interval_sec INTEGER,
-          timeout_ms INTEGER, is_active INTEGER, probe_mode TEXT, http_method TEXT,
+          timeout_ms INTEGER, is_active INTEGER, probe_mode TEXT, probe_ids_json TEXT,
+          http_method TEXT,
           http_headers_json TEXT, http_body TEXT, follow_redirects INTEGER, keep_cookies INTEGER,
           expected_status_json TEXT, forbidden_status_json TEXT, response_keyword TEXT,
           response_keyword_mode TEXT, response_forbidden_keyword TEXT,
@@ -124,15 +125,61 @@ describe('probe assignment helpers', () => {
       `);
       const insertMonitor = sql.prepare(`
         INSERT INTO monitors (id, name, type, target, interval_sec, timeout_ms, is_active,
-          probe_mode, follow_redirects, keep_cookies)
-        VALUES (?, ?, 'http', 'https://example.com', 300, 10000, 1, 'multi_region', 1, 0)
+          probe_mode, probe_ids_json, follow_redirects, keep_cookies)
+        VALUES (?, ?, 'http', 'https://example.com', 300, 10000, 1, 'multi_region',
+          '["worker-overseas","edgeone-cn"]', 1, 0)
       `);
       insertMonitor.run(1, 'API');
       insertMonitor.run(2, 'Paused API');
       sql.exec("INSERT INTO monitor_state VALUES (1, 'up'), (2, 'paused')");
 
-      const assigned = await loadAssignedMonitors(sqliteD1(sql), 'edgeone');
+      const assigned = await loadAssignedMonitors(sqliteD1(sql), {
+        id: 'edgeone-cn',
+        kind: 'edgeone',
+      });
       expect(assigned.map((monitor) => monitor.id)).toEqual([1]);
+    } finally {
+      sql.close();
+    }
+  });
+
+  it('only serves monitors that selected the probe', async () => {
+    const sql = new DatabaseSync(':memory:');
+    try {
+      sql.exec(`
+        CREATE TABLE monitors (
+          id INTEGER PRIMARY KEY, name TEXT, type TEXT, target TEXT, interval_sec INTEGER,
+          timeout_ms INTEGER, is_active INTEGER, probe_mode TEXT, probe_ids_json TEXT,
+          http_method TEXT,
+          http_headers_json TEXT, http_body TEXT, follow_redirects INTEGER, keep_cookies INTEGER,
+          expected_status_json TEXT, forbidden_status_json TEXT, response_keyword TEXT,
+          response_keyword_mode TEXT, response_forbidden_keyword TEXT,
+          response_forbidden_keyword_mode TEXT
+        );
+        CREATE TABLE monitor_state (monitor_id INTEGER PRIMARY KEY, status TEXT);
+      `);
+      const insertMonitor = sql.prepare(`
+        INSERT INTO monitors (id, name, type, target, interval_sec, timeout_ms, is_active,
+          probe_mode, probe_ids_json, follow_redirects, keep_cookies)
+        VALUES (?, ?, 'http', 'https://example.com', 300, 10000, 1, 'multi_region', ?, 1, 0)
+      `);
+      insertMonitor.run(1, 'Default two regions', '["worker-overseas","edgeone-cn"]');
+      insertMonitor.run(2, 'Picked a region', '["worker-overseas","edgeone-cn","cf-do-weur"]');
+      insertMonitor.run(3, 'Legacy row', null);
+      insertMonitor.run(4, 'Corrupt row', 'not-json');
+      sql.exec("INSERT INTO monitor_state VALUES (1, 'up'), (2, 'up'), (3, 'up'), (4, 'up')");
+
+      const regional = await loadAssignedMonitors(sqliteD1(sql), {
+        id: 'cf-do-weur',
+        kind: 'durable_object',
+      });
+      expect(regional.map((monitor) => monitor.id)).toEqual([2, 3, 4]);
+
+      const overseas = await loadAssignedMonitors(sqliteD1(sql), {
+        id: 'worker-overseas',
+        kind: 'worker',
+      });
+      expect(overseas.map((monitor) => monitor.id)).toEqual([1, 2, 3, 4]);
     } finally {
       sql.close();
     }

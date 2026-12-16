@@ -813,7 +813,7 @@ const en = {
   'monitor_form.regions_worker_note':
     'This monitor is checked from the Cloudflare network. Switch it to multi-region probing on the Probes page to check it from every enabled probe.',
   'monitor_form.regions_multi_note':
-    'Every enabled probe checks this monitor; the combined result decides its state.',
+    'Only the selected probe locations check this monitor; the combined result decides its state. Default: Overseas + Mainland China.',
   'monitor_form.regions_none': 'No enabled probes yet.',
   'monitor_form.regions_manage': 'Manage probes',
   'monitor_form.section_metadata': 'Metadata',
@@ -959,6 +959,7 @@ const en = {
   'monitor_form.plan_timeout': 'Timeout',
   'monitor_form.plan_custom': 'Custom',
   'monitor_form.issue_name': 'Add a name for this monitor.',
+  'monitor_form.issue_regions': 'Pick at least one probe location.',
   'monitor_form.issue_target_url': 'Add the URL to monitor.',
   'monitor_form.issue_target_host': 'Add the host and port to check.',
   'monitor_form.issue_grace': 'Enter a grace period between 0 and 86400 seconds.',
@@ -2169,7 +2170,8 @@ const zhCn: CompleteMessages = {
   'monitor_form.section_regions_hint': '要从哪些地点检查这个监控项？',
   'monitor_form.regions_worker_note':
     '这个监控项目前由 Cloudflare 网络检查。在「探针」页面切换到多区域探测后，所有已启用的探针都会检查它。',
-  'monitor_form.regions_multi_note': '所有已启用的探针都会检查它，综合结果决定监控项状态。',
+  'monitor_form.regions_multi_note':
+    '只有选中的探针位置会检查它，综合结果决定监控项状态；默认：海外 + 国内。',
   'monitor_form.regions_none': '还没有启用的探针。',
   'monitor_form.regions_manage': '管理探针',
   'monitor_form.section_metadata': '元数据',
@@ -2302,6 +2304,7 @@ const zhCn: CompleteMessages = {
   'monitor_form.plan_timeout': '超时',
   'monitor_form.plan_custom': '自定义',
   'monitor_form.issue_name': '请填写监控项名称。',
+  'monitor_form.issue_regions': '请至少选择一个探测位置。',
   'monitor_form.issue_target_url': '请填写要监控的网址。',
   'monitor_form.issue_target_host': '请填写要检查的主机和端口。',
   'monitor_form.issue_grace': '宽限期须为 0 到 86400 秒之间的整数。',
@@ -3496,7 +3499,8 @@ const zhTw: CompleteMessages = {
   'monitor_form.section_regions_hint': '要從哪些地點檢查這個監控項？',
   'monitor_form.regions_worker_note':
     '這個監控項目前由 Cloudflare 網路檢查。在「探針」頁面切換到多區域探測後，所有已啟用的探針都會檢查它。',
-  'monitor_form.regions_multi_note': '所有已啟用的探針都會檢查它，綜合結果決定監控項狀態。',
+  'monitor_form.regions_multi_note':
+    '只有選中的探針位置會檢查它，綜合結果決定監控項狀態；預設：海外 + 中國大陸。',
   'monitor_form.regions_none': '還沒有啟用的探針。',
   'monitor_form.regions_manage': '管理探針',
   'monitor_form.section_metadata': '中繼資料',
@@ -3629,6 +3633,7 @@ const zhTw: CompleteMessages = {
   'monitor_form.plan_timeout': '逾時',
   'monitor_form.plan_custom': '自訂',
   'monitor_form.issue_name': '請填寫監測器名稱。',
+  'monitor_form.issue_regions': '請至少選擇一個探測位置。',
   'monitor_form.issue_target_url': '請填寫要監控的網址。',
   'monitor_form.issue_target_host': '請填寫要檢查的主機與連接埠。',
   'monitor_form.issue_grace': '寬限期須為 0 到 86400 秒之間的整數。',

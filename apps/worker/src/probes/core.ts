@@ -298,7 +298,11 @@ export async function resolveProbeById(
   };
 }
 
-async function loadIngestMonitors(db: D1Database, ids: number[]): Promise<IngestMonitorRow[]> {
+async function loadIngestMonitors(
+  db: D1Database,
+  probeId: string,
+  ids: number[],
+): Promise<IngestMonitorRow[]> {
   if (ids.length === 0) return [];
   const { results } = await db
     .prepare(
@@ -326,11 +330,18 @@ async function loadIngestMonitors(db: D1Database, ids: number[]): Promise<Ingest
       LEFT JOIN monitor_state s ON s.monitor_id = m.id
       WHERE m.is_active = 1
         AND m.probe_mode = 'multi_region'
-        AND m.id IN (${buildPlaceholders(ids.length)})
+        AND (
+          m.probe_ids_json IS NULL
+          OR EXISTS (
+            SELECT 1 FROM json_each(m.probe_ids_json) AS selected
+            WHERE selected.value = ?1
+          )
+        )
+        AND m.id IN (${buildPlaceholders(ids.length, 2)})
       ORDER BY m.id
     `,
     )
-    .bind(...ids)
+    .bind(probeId, ...ids)
     .all<IngestMonitorRow>();
   return results ?? [];
 }
@@ -380,6 +391,13 @@ async function loadAggregateStates(db: D1Database, ids: number[]): Promise<Aggre
       WHERE p.is_enabled = 1
         AND m.is_active = 1 AND m.probe_mode = 'multi_region'
         AND (m.type = 'http' OR p.kind != 'edgeone')
+        AND (
+          m.probe_ids_json IS NULL
+          OR EXISTS (
+            SELECT 1 FROM json_each(m.probe_ids_json) AS selected
+            WHERE selected.value = p.id
+          )
+        )
         AND m.id IN (${buildPlaceholders(ids.length)})
     `,
     )
@@ -737,7 +755,7 @@ export async function ingestProbeBatch(input: {
   }
 
   const monitorIds = [...new Set(results.map((result) => result.monitor_id))];
-  const monitors = await loadIngestMonitors(db, monitorIds);
+  const monitors = await loadIngestMonitors(db, probe.id, monitorIds);
   const monitorById = new Map(monitors.map((monitor) => [monitor.id, monitor]));
 
   const rejected: ProbeIngestRejection[] = [];
