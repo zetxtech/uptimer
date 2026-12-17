@@ -172,6 +172,7 @@ export const outages = sqliteTable(
     monitorId: integer('monitor_id').notNull(),
     startedAt: integer('started_at').notNull(),
     endedAt: integer('ended_at'),
+    acknowledgedAt: integer('acknowledged_at'),
     initialError: text('initial_error'),
     lastError: text('last_error'),
     aiSummary: text('ai_summary'),
@@ -232,7 +233,6 @@ export const incidents = sqliteTable(
     resolvedAt: integer('resolved_at'),
     acknowledgedAt: integer('acknowledged_at'),
     similarGroupId: integer('similar_group_id'),
-    outageId: integer('outage_id'),
   },
   (t) => ({
     similarGroupIdx: index('idx_incidents_similar_group_id').on(t.similarGroupId),

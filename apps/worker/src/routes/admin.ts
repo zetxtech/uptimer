@@ -2596,14 +2596,20 @@ adminRoutes.post('/events/:id/acknowledge', async (c) => {
   const row = await c.env.DB.prepare(
     `UPDATE outages
      SET acknowledged_at = COALESCE(acknowledged_at, ?2)
-     WHERE id = ?1
+     WHERE id = ?1 AND ended_at IS NULL
      RETURNING id, acknowledged_at`,
   )
     .bind(id, acknowledgedAt)
     .first<{ id: number; acknowledged_at: number | null }>();
 
   if (!row) {
-    throw new AppError(404, 'NOT_FOUND', 'Event not found');
+    const event = await c.env.DB.prepare('SELECT id FROM outages WHERE id = ?1')
+      .bind(id)
+      .first<{ id: number }>();
+    if (!event) {
+      throw new AppError(404, 'NOT_FOUND', 'Event not found');
+    }
+    throw new AppError(409, 'CONFLICT', 'Resolved events cannot be acknowledged');
   }
 
   return c.json({ event: { id: row.id, acknowledged_at: row.acknowledged_at } });

@@ -492,7 +492,7 @@ function EventDetail({ eventId }: { eventId: number }) {
                 </svg>
                 <span className="leading-none">{t('events.acknowledged')}</span>
               </span>
-            ) : (
+            ) : open ? (
               <button
                 type="button"
                 disabled={actionState === 'working'}
@@ -519,7 +519,7 @@ function EventDetail({ eventId }: { eventId: number }) {
                 </svg>
                 <span className="leading-none">{t('events.acknowledge')}</span>
               </button>
-            )}
+            ) : null}
             <Link
               to={adminMonitorDetailPath(event.monitor_id)}
               className="ui-admin-inline-action whitespace-nowrap transition-colors hover:bg-surface-2 hover:text-ink"

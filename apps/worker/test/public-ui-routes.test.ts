@@ -810,4 +810,34 @@ describe('public ui routes', () => {
       ],
     });
   });
+
+  it('loads monitor day context without the removed incident outage link', async () => {
+    const incidentQuery = vi.fn((_args: unknown[], sql: string) => {
+      expect(sql).not.toContain('outage_id');
+      return [];
+    });
+    const handlers: FakeD1QueryHandler[] = [
+      {
+        match: (sql) => sql.includes('from monitors') && sql.includes('id = ?1 and is_active = 1'),
+        first: () => ({ id: 12 }),
+      },
+      {
+        match: (sql) => sql.includes('from maintenance_windows mw'),
+        all: () => [],
+      },
+      {
+        match: (sql) => sql.includes('from incidents i'),
+        all: (args, sql) => incidentQuery(args, sql),
+      },
+    ];
+
+    const { res, body } = await requestPublicUi(
+      '/monitors/12/day-context?day_start_at=1728000000',
+      handlers,
+    );
+
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ incidents: [], maintenance_windows: [] });
+    expect(incidentQuery).toHaveBeenCalledOnce();
+  });
 });

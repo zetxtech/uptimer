@@ -260,6 +260,12 @@ describe('POST /events/:id/acknowledge', () => {
          VALUES (10, 1, 1700001000, NULL, 'HTTP 500', 'HTTP 500')`,
       )
       .run();
+    app.database
+      .prepare(
+        `INSERT INTO outages (id, monitor_id, started_at, ended_at, initial_error, last_error)
+         VALUES (11, 1, 1700001000, 1700001100, 'HTTP 500', 'HTTP 500')`,
+      )
+      .run();
 
     const acknowledge = (id: number) =>
       adminRoutes.fetch(
@@ -289,6 +295,7 @@ describe('POST /events/:id/acknowledge', () => {
     const secondBody = (await second.json()) as { event: { acknowledged_at: number } };
     expect(secondBody.event.acknowledged_at).toBe(firstBody.event.acknowledged_at);
 
+    expect((await acknowledge(11)).status).toBe(409);
     expect((await acknowledge(999)).status).toBe(404);
   });
 });
