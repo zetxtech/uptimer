@@ -1,12 +1,10 @@
 /**
  * Cloudflare DNS failover.
  *
- * While a covered monitor stays down for `after_minutes`, switch a Cloudflare DNS record to the
- * standby value; on recovery, optionally switch it back. The previous record value is kept in the
- * plugin's key store so a restore always returns to what was live before the failover.
- *
- * Credentials: create a Cloudflare API token with DNS edit permission for the zone and store it as
- * a Worker secret (default name CLOUDFLARE_API_TOKEN). Only the secret NAME lives in the config.
+ * Settings hold the reusable credential (a Worker secret name). Each rule (entry) pairs one or more
+ * monitors with a DNS record: while a covered monitor stays down for `after_minutes`, the record is
+ * switched to the standby value; on recovery it is switched back (the previous value is kept in the
+ * plugin's key store, and a paused monitor is left alone).
  */
 import { definePlugin } from '../../apps/worker/src/plugins/api';
 
@@ -17,6 +15,11 @@ type CloudflareRecord = {
   content: string;
   name: string;
   type: string;
+};
+
+type CloudflareZone = {
+  id: string;
+  name: string;
 };
 
 type CloudflareEnvelope<T> = {
@@ -58,10 +61,10 @@ async function cloudflareRequest<T>(token: string, path: string, init?: RequestI
   return body.result;
 }
 
-type FailoverConfig = {
-  monitor_ids: number[];
+type FailoverEntry = {
+  id: string;
+  monitors: number[];
   after_minutes: number;
-  api_token_secret_ref: string;
   zone_id: string;
   record_name: string;
   record_type: 'A' | 'AAAA' | 'CNAME';
@@ -69,34 +72,34 @@ type FailoverConfig = {
   restore_on_recovery: boolean;
 };
 
-async function loadRecord(token: string, config: FailoverConfig): Promise<CloudflareRecord | null> {
-  const query = new URLSearchParams({ type: config.record_type, name: config.record_name });
+async function loadRecord(token: string, entry: FailoverEntry): Promise<CloudflareRecord | null> {
+  const query = new URLSearchParams({ type: entry.record_type, name: entry.record_name });
   const records = await cloudflareRequest<CloudflareRecord[]>(
     token,
-    `/zones/${encodeURIComponent(config.zone_id)}/dns_records?${query.toString()}`,
+    `/zones/${encodeURIComponent(entry.zone_id)}/dns_records?${query.toString()}`,
   );
   return records[0] ?? null;
 }
 
 async function updateRecordContent(
   token: string,
-  config: FailoverConfig,
+  entry: FailoverEntry,
   recordId: string,
   content: string,
 ): Promise<void> {
   await cloudflareRequest<CloudflareRecord>(
     token,
-    `/zones/${encodeURIComponent(config.zone_id)}/dns_records/${encodeURIComponent(recordId)}`,
+    `/zones/${encodeURIComponent(entry.zone_id)}/dns_records/${encodeURIComponent(recordId)}`,
     { method: 'PATCH', body: JSON.stringify({ content }) },
   );
 }
 
-function jobKey(config: FailoverConfig): string {
-  return `dns:${config.zone_id}:${config.record_name}:${config.record_type}`;
+function jobKey(entry: FailoverEntry): string {
+  return `dns:${entry.id}`;
 }
 
-function switchStateKey(config: FailoverConfig): string {
-  return `switch:${config.zone_id}:${config.record_name}:${config.record_type}`;
+function switchStateKey(entry: FailoverEntry): string {
+  return `switch:${entry.id}`;
 }
 
 type SwitchState = {
@@ -110,32 +113,26 @@ export default definePlugin({
   id: 'cloudflare-dns-failover',
   name: 'Cloudflare DNS failover',
   description:
-    'Switches a Cloudflare DNS record to a standby value when a monitor stays down, and back on recovery.',
+    'Switches Cloudflare DNS records to a standby value when their monitors stay down, and back on recovery.',
   locales: {
     'zh-CN': {
       name: 'Cloudflare DNS 故障切换',
       description:
         '监控项持续故障超过设定时间后，把 Cloudflare DNS 记录切到备用值；恢复后可选切回。',
       fields: {
-        monitor_ids: {
-          label: '监控项',
-          description: '这些监控项持续故障会触发切换。',
+        api_token_secret_ref: {
+          label: 'Cloudflare API 令牌',
+          description: '存放令牌的 Worker 密钥名（已保存的密钥会出现在下方的候选里）。',
         },
+        monitors: { label: '监控项', description: '这条规则覆盖的监控项。' },
         after_minutes: {
           label: '持续故障多久后切换（分钟）',
           description: '从故障开始计算；设 0 表示确认故障后立即切换。',
         },
-        api_token_secret_ref: {
-          label: 'Cloudflare API 令牌',
-          description: '存放令牌的 Worker 密钥名；令牌需要该区域的 DNS 编辑权限。',
-        },
-        zone_id: { label: '区域 ID', description: 'Cloudflare 区域（zone）ID。' },
+        zone_id: { label: '区域', description: '填写区域 ID；配置了令牌后可直接从列表中选择。' },
         record_name: { label: '记录名', description: '要切换的完整记录名，例如 app.example.com。' },
         record_type: { label: '记录类型' },
-        failover_value: {
-          label: '备用值',
-          description: '切换后记录的指向，例如备用 IP。',
-        },
+        failover_value: { label: '备用值', description: '切换后记录的指向，例如备用 IP。' },
         restore_on_recovery: {
           label: '恢复后切回原值',
           description: '监控项恢复时把记录切回切换前的值；暂停监控项不会触发切回。',
@@ -147,37 +144,43 @@ export default definePlugin({
       description:
         '監測器持續故障超過設定時間後，把 Cloudflare DNS 記錄切到備用值；恢復後可選切回。',
       fields: {
-        monitor_ids: { label: '監控項', description: '這些監控項持續故障會觸發切換。' },
-        after_minutes: {
-          label: '持續故障多久後切換（分鐘）',
-          description: '從故障開始計算；設 0 表示確認故障後立即切換。',
-        },
         api_token_secret_ref: {
           label: 'Cloudflare API 權杖',
-          description: '存放權杖的 Worker 密鑰名稱；權杖需要該區域的 DNS 編輯權限。',
+          description: '存放權杖的 Worker 密鑰名稱。',
         },
-        zone_id: { label: '區域 ID' },
+        monitors: { label: '監控項', description: '這條規則涵蓋的監控項。' },
+        after_minutes: { label: '持續故障多久後切換（分鐘）' },
+        zone_id: { label: '區域', description: '填寫區域 ID；設定權杖後可直接從清單選擇。' },
         record_name: {
           label: '記錄名稱',
           description: '要切換的完整記錄名稱，例如 app.example.com。',
         },
         record_type: { label: '記錄類型' },
         failover_value: { label: '備用值', description: '切換後記錄的指向，例如備用 IP。' },
-        restore_on_recovery: {
-          label: '恢復後切回原值',
-          description: '監控項恢復時把記錄切回切換前的值；暫停監控項不會觸發切回。',
-        },
+        restore_on_recovery: { label: '恢復後切回原值' },
       },
     },
   },
-  version: '1.0.0',
+  version: '2.0.0',
   defaultEnabled: false,
-  configFields: [
+
+  settingsFields: [
     {
-      key: 'monitor_ids',
+      key: 'api_token_secret_ref',
+      type: 'secret',
+      label: 'Cloudflare API token',
+      description:
+        'Worker secret holding a token with DNS edit permission (saved once for all rules).',
+      default: 'CLOUDFLARE_API_TOKEN',
+    },
+  ],
+
+  entryFields: [
+    {
+      key: 'monitors',
       type: 'monitors',
       label: 'Monitors',
-      description: 'Downtime of these monitors triggers the failover.',
+      description: 'Monitors this rule covers.',
     },
     {
       key: 'after_minutes',
@@ -191,16 +194,11 @@ export default definePlugin({
       default: 5,
     },
     {
-      key: 'api_token_secret_ref',
-      type: 'secret',
-      label: 'Cloudflare API token',
-      description: 'Worker secret holding a token with DNS edit permission for the zone.',
-      default: 'CLOUDFLARE_API_TOKEN',
-    },
-    {
       key: 'zone_id',
-      type: 'text',
-      label: 'Zone ID',
+      type: 'select',
+      label: 'Zone',
+      description: 'Zone ID. With a working token the zone list appears here.',
+      optionsFrom: 'zones',
       section: 'monitorDown',
     },
     {
@@ -241,85 +239,102 @@ export default definePlugin({
     },
   ],
 
+  async listOptions(ctx, input) {
+    if (input.key !== 'zones') return [];
+    const token = readSecret(ctx, ctx.settings.api_token_secret_ref);
+    // No token yet: the form falls back to free text instead of showing an error.
+    if (!token) return [];
+    const zones = await cloudflareRequest<CloudflareZone[]>(token, '/zones?per_page=50');
+    return zones.map((zone) => ({ value: zone.id, label: `${zone.name} (${zone.id})` }));
+  },
+
   hooks: {
     async monitorDown(ctx, event) {
-      const config = ctx.pluginConfig;
-      if (!config.monitor_ids.includes(event.monitor.id)) return;
-      // A flap inside one scheduler window reports down and up together; a monitor that is
-      // already back up must not queue a switch.
-      if (event.state.status !== null && event.state.status !== 'down') return;
-      await ctx.schedule({
-        key: jobKey(config),
-        afterSec: config.after_minutes * 60,
-        monitorId: event.monitor.id,
-        payload: { record_name: config.record_name },
-      });
-      ctx.log(
-        `queued DNS failover for ${config.record_name} in ${config.after_minutes}m (monitor ${event.monitor.id})`,
-      );
+      for (const entry of ctx.entries) {
+        if (!entry.monitors.includes(event.monitor.id)) continue;
+        // A flap inside one scheduler window reports down and up together; a monitor that is
+        // already back up must not queue a switch.
+        if (event.state.status !== null && event.state.status !== 'down') continue;
+        await ctx.schedule({
+          key: jobKey(entry),
+          afterSec: entry.after_minutes * 60,
+          monitorId: event.monitor.id,
+          payload: { entry_id: entry.id },
+        });
+        ctx.log(
+          `queued DNS failover for ${entry.record_name} in ${entry.after_minutes}m (monitor ${event.monitor.id})`,
+        );
+      }
     },
 
     async monitorUp(ctx, event) {
-      const config = ctx.pluginConfig;
-      if (!config.monitor_ids.includes(event.monitor.id)) return;
-      await ctx.cancel(jobKey(config));
-      if (!config.restore_on_recovery) return;
-      // A paused monitor means the operator took over; leave the record as it is.
-      if (event.state.status === 'paused') {
-        ctx.log('monitor paused during recovery; leaving DNS record unchanged');
-        return;
+      for (const entry of ctx.entries) {
+        if (!entry.monitors.includes(event.monitor.id)) continue;
+        await ctx.cancel(jobKey(entry));
+        if (!entry.restore_on_recovery) continue;
+        // A paused monitor means the operator took over; leave the record as it is.
+        if (event.state.status === 'paused') {
+          ctx.log('monitor paused during recovery; leaving DNS record unchanged');
+          continue;
+        }
+
+        const state = (await ctx.kv.get(switchStateKey(entry))) as SwitchState | null;
+        if (!state || state.monitor_id !== event.monitor.id) continue;
+
+        const token = readSecret(ctx, ctx.settings.api_token_secret_ref);
+        if (!token) throw new Error(`missing secret ${ctx.settings.api_token_secret_ref}`);
+
+        const record = await loadRecord(token, entry);
+        if (!record) throw new Error(`DNS record ${entry.record_name} not found`);
+        if (record.content !== entry.failover_value) {
+          // Someone changed the record manually while the failover was active; do not overwrite.
+          ctx.log(
+            `record ${entry.record_name} is ${record.content}, not the failover value; skipping restore`,
+          );
+          await ctx.kv.del(switchStateKey(entry));
+          continue;
+        }
+        await updateRecordContent(token, entry, record.id, state.previous_value);
+        await ctx.kv.del(switchStateKey(entry));
+        ctx.log(`restored ${entry.record_name} to ${state.previous_value}`);
       }
-
-      const state = (await ctx.kv.get(switchStateKey(config))) as SwitchState | null;
-      if (!state || state.monitor_id !== event.monitor.id) return;
-
-      const token = readSecret(ctx, config.api_token_secret_ref);
-      if (!token) throw new Error(`missing secret ${config.api_token_secret_ref}`);
-
-      const record = await loadRecord(token, config);
-      if (!record) throw new Error(`DNS record ${config.record_name} not found`);
-      if (record.content !== config.failover_value) {
-        // Someone changed the record manually while the failover was active; do not overwrite.
-        ctx.log(
-          `record ${config.record_name} is ${record.content}, not the failover value; skipping restore`,
-        );
-        await ctx.kv.del(switchStateKey(config));
-        return;
-      }
-      await updateRecordContent(token, config, record.id, state.previous_value);
-      await ctx.kv.del(switchStateKey(config));
-      ctx.log(`restored ${config.record_name} to ${state.previous_value}`);
     },
   },
 
   async runScheduled(ctx, run) {
-    const config = ctx.pluginConfig;
-    if (!run.monitor || !config.monitor_ids.includes(run.monitor.id)) return;
+    const payload = run.job.payload as { entry_id?: unknown } | null;
+    const entryId = typeof payload?.entry_id === 'string' ? payload.entry_id : null;
+    const entry = entryId === null ? undefined : ctx.entries.find((item) => item.id === entryId);
+    if (!entry) {
+      ctx.log(`rule ${entryId ?? '(unknown)'} is no longer configured; skipping`);
+      return;
+    }
+    if (!run.monitor || !entry.monitors.includes(run.monitor.id)) return;
     if (run.state?.status !== 'down') {
       ctx.log(`monitor ${run.monitor.id} is ${run.state?.status ?? 'unknown'}; skipping failover`);
       return;
     }
 
-    const token = readSecret(ctx, config.api_token_secret_ref);
-    if (!token) throw new Error(`missing secret ${config.api_token_secret_ref}`);
+    const token = readSecret(ctx, ctx.settings.api_token_secret_ref);
+    if (!token) throw new Error(`missing secret ${ctx.settings.api_token_secret_ref}`);
 
-    const record = await loadRecord(token, config);
-    if (!record) throw new Error(`DNS record ${config.record_name} not found`);
+    const record = await loadRecord(token, entry);
+    if (!record) throw new Error(`DNS record ${entry.record_name} not found`);
 
-    if (record.content === config.failover_value) {
-      ctx.log(`${config.record_name} already points at ${config.failover_value}`);
+    if (record.content === entry.failover_value) {
+      ctx.log(`${entry.record_name} already points at ${entry.failover_value}`);
       return;
     }
 
-    await ctx.kv.set(switchStateKey(config), {
+    await ctx.kv.set(switchStateKey(entry), {
       previous_value: record.content,
       record_id: record.id,
       switched_at: run.now,
       monitor_id: run.monitor.id,
     } satisfies SwitchState);
-    await updateRecordContent(token, config, record.id, config.failover_value);
+    await updateRecordContent(token, entry, record.id, entry.failover_value);
     ctx.log(
-      `switched ${config.record_name} from ${record.content} to ${config.failover_value} (monitor ${run.monitor.id} down)`,
+      `switched ${entry.record_name} from ${record.content} to ${entry.failover_value} (monitor ${run.monitor.id} down)`,
     );
   },
 });

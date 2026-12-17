@@ -637,7 +637,24 @@ export interface AdminPluginConfigField {
   step?: number;
   integer?: boolean;
   options?: Array<{ value: string; label: string }>;
+  /** Choices come from the plugin's listOptions hook instead of `options`. */
+  optionsFrom?: string;
   minItems?: number;
+}
+
+export interface AdminPluginOption {
+  value: string;
+  label: string;
+}
+
+export interface AdminPluginConfigEntry {
+  id: string;
+  [key: string]: unknown;
+}
+
+export interface AdminPluginConfig {
+  settings: Record<string, unknown>;
+  entries: AdminPluginConfigEntry[];
 }
 
 export interface AdminPluginJob {
@@ -671,9 +688,10 @@ export interface AdminPlugin {
   default_enabled: boolean;
   enabled: boolean;
   hooks: string[];
-  config_fields: AdminPluginConfigField[];
+  settings_fields: AdminPluginConfigField[];
+  entry_fields: AdminPluginConfigField[];
   secret_names: string[];
-  config: unknown;
+  config: AdminPluginConfig;
   last_run_at: number | null;
   last_error: string | null;
   jobs: {

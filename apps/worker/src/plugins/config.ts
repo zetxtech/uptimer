@@ -1,13 +1,14 @@
 /**
  * Derives the runtime configuration rules from a plugin's declared fields.
  *
- * The field list is the single source of truth: the admin UI renders controls from it, and this
- * module turns the same list into the validator and the defaults the runner uses. Nothing here is
- * plugin-facing — plugins only declare fields.
+ * The field lists are the single source of truth: the admin UI renders controls from them, and this
+ * module turns the same declarations into the validator and the defaults the runner uses. The
+ * stored configuration has two parts — global `settings` (saved tokens and names) and a list of
+ * `entries` (one per rule the operator configured). Nothing here is plugin-facing.
  */
 import { z } from 'zod';
 
-import type { PluginConfigField, PluginConfigFieldType } from './api';
+import type { PluginConfigField, PluginConfigFieldType, PluginDefinition } from './api';
 
 const FIELD_TYPES: readonly PluginConfigFieldType[] = [
   'text',
@@ -19,6 +20,16 @@ const FIELD_TYPES: readonly PluginConfigFieldType[] = [
   'monitors',
   'secret',
 ];
+
+export type PluginConfigState = {
+  settings: Record<string, unknown>;
+  entries: Array<Record<string, unknown> & { id: string }>;
+};
+
+/** Fields whose choices come from the plugin (`optionsFrom`) accept ids as well as free values. */
+function hasDynamicOptions(field: PluginConfigField): boolean {
+  return field.optionsFrom !== undefined && field.optionsFrom !== '';
+}
 
 function fieldSchema(field: PluginConfigField): z.ZodTypeAny {
   if (!FIELD_TYPES.includes(field.type)) {
@@ -34,16 +45,21 @@ function fieldSchema(field: PluginConfigField): z.ZodTypeAny {
     }
     case 'boolean':
       return z.boolean();
-    case 'monitor':
-      return z.coerce.number().int().positive();
+    case 'monitor': {
+      const id = z.coerce.number().int().positive();
+      return hasDynamicOptions(field) ? z.union([id, z.string().min(1)]) : id;
+    }
     case 'monitors': {
       const minItems = field.minItems ?? (field.required === false ? 0 : 1);
-      return z.array(z.coerce.number().int().positive()).min(minItems);
+      const id = z.coerce.number().int().positive();
+      const items = hasDynamicOptions(field) ? z.union([id, z.string().min(1)]) : id;
+      return z.array(items).min(minItems);
     }
     case 'select': {
+      if (hasDynamicOptions(field)) return z.string();
       const values = (field.options ?? []).map((option) => option.value);
       if (values.length === 0) {
-        throw new Error(`config field "${field.key}" is a select without options`);
+        throw new Error(`config field "${field.key}" is a select without options or optionsFrom`);
       }
       return z.enum(values as [string, ...string[]]);
     }
@@ -55,17 +71,7 @@ function fieldSchema(field: PluginConfigField): z.ZodTypeAny {
   }
 }
 
-/** The validator for a plugin's configuration, derived from its declared fields. */
-export function buildConfigSchema(fields: readonly PluginConfigField[] | undefined): z.ZodTypeAny {
-  const base =
-    fields === undefined || fields.length === 0
-      ? z.record(z.string(), z.unknown())
-      : z.object(buildConfigShape(fields)).strip();
-  // An unconfigured plugin parses as an empty object, so field defaults apply.
-  return z.preprocess((value) => (value === undefined || value === null ? {} : value), base);
-}
-
-function buildConfigShape(fields: readonly PluginConfigField[]): Record<string, z.ZodTypeAny> {
+function buildShape(fields: readonly PluginConfigField[]): Record<string, z.ZodTypeAny> {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const field of fields) {
     let schema = fieldSchema(field);
@@ -82,15 +88,83 @@ function buildConfigShape(fields: readonly PluginConfigField[]): Record<string, 
   return shape;
 }
 
-/** Field defaults, used when a plugin has never been configured. */
-export function defaultConfigFromFields(
+/** Validator for the global settings block. An unset block parses as empty, so defaults apply. */
+export function buildSettingsSchema(
+  fields: readonly PluginConfigField[] | undefined,
+): z.ZodTypeAny {
+  const base =
+    fields === undefined || fields.length === 0
+      ? z.record(z.string(), z.unknown())
+      : z.object(buildShape(fields)).strip();
+  return z.preprocess((value) => (value === undefined || value === null ? {} : value), base);
+}
+
+/** Validator for one entry of the rules list (`id` included). */
+export function buildEntrySchema(fields: readonly PluginConfigField[] | undefined): z.ZodTypeAny {
+  const shape = fields === undefined || fields.length === 0 ? {} : buildShape(fields);
+  return z.object({ id: z.string().min(1), ...shape }).strip();
+}
+
+/** Validator for the whole stored configuration. */
+export function buildPluginConfigSchema(
+  settingsFields: readonly PluginConfigField[] | undefined,
+  entryFields: readonly PluginConfigField[] | undefined,
+): z.ZodTypeAny {
+  const schema = z
+    .object({
+      settings: buildSettingsSchema(settingsFields),
+      entries: z.array(buildEntrySchema(entryFields)).max(200),
+    })
+    .strip();
+  return z.preprocess((value) => (value === undefined || value === null ? {} : value), schema);
+}
+
+/** Field defaults for the settings block, used when a plugin has never been configured. */
+export function defaultSettingsFromFields(
   fields: readonly PluginConfigField[] | undefined,
 ): Record<string, unknown> | null {
   if (fields === undefined || fields.length === 0) return null;
-  const config: Record<string, unknown> = {};
+  const settings: Record<string, unknown> = {};
   for (const field of fields) {
-    if (field.default !== undefined) config[field.key] = field.default;
-    else if (field.type === 'boolean') config[field.key] = false;
+    if (field.default !== undefined) settings[field.key] = field.default;
+    else if (field.type === 'boolean') settings[field.key] = false;
   }
-  return config;
+  return settings;
+}
+
+/** The configuration a plugin has before anything was saved: field defaults, no rules. */
+export function emptyPluginConfig(
+  settingsFields: readonly PluginConfigField[] | undefined,
+): PluginConfigState {
+  return { settings: defaultSettingsFromFields(settingsFields) ?? {}, entries: [] };
+}
+
+/** Parses and validates a stored configuration; field defaults fill what is unset. */
+export function parsePluginConfig(
+  plugin: PluginDefinition,
+  configJson: string | null | undefined,
+): { ok: true; config: PluginConfigState } | { ok: false; error: string } {
+  let raw: unknown;
+  if (configJson === undefined || configJson === null || configJson === '') {
+    raw = emptyPluginConfig(plugin.settingsFields);
+  } else {
+    try {
+      raw = JSON.parse(configJson);
+    } catch {
+      return { ok: false, error: 'config_json is not valid JSON' };
+    }
+  }
+  const parsed = buildPluginConfigSchema(plugin.settingsFields, plugin.entryFields).safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: `invalid config: ${parsed.error.issues
+        .map((issue) => {
+          const path = issue.path.length > 0 ? issue.path.join('.') : '(root)';
+          return `${path}: ${issue.message}`;
+        })
+        .join('; ')}`,
+    };
+  }
+  return { ok: true, config: parsed.data as PluginConfigState };
 }

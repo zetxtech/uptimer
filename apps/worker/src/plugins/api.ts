@@ -20,8 +20,9 @@ export type PluginLocaleText = {
 
 /**
  * Field types the admin UI knows how to render. Plugins declare their configuration as a list of
- * these fields and never touch JSON: the UI builds the form, the runner builds the validator and
- * fills in defaults, and the values reach the plugin as `ctx.pluginConfig`.
+ * these fields and never touch JSON: the UI builds the forms (global settings plus a list of
+ * entries), the runner builds the validator and fills in defaults, and the values reach the plugin
+ * as `ctx.settings` and `ctx.entries`.
  */
 export type PluginConfigFieldType =
   | 'text'
@@ -35,7 +36,7 @@ export type PluginConfigFieldType =
 
 export type PluginConfigFieldOption = { value: string; label: string };
 
-/** Where a field appears in the plugin card. Hook sections make the trigger/effect explicit. */
+/** Where a field appears in a settings or entry form. Hook sections make the trigger/effect explicit. */
 export type PluginConfigSection = 'general' | 'monitorDown' | 'monitorUp' | 'runScheduled';
 
 export type PluginConfigField = {
@@ -54,25 +55,38 @@ export type PluginConfigField = {
   max?: number;
   step?: number;
   integer?: boolean;
-  /** `select` only. */
+  /** `select` only: fixed choices. Ignored when `optionsFrom` is set. */
   options?: readonly PluginConfigFieldOption[];
+  /**
+   * Lets the plugin fill this field's choices at runtime: the UI asks the worker, which calls the
+   * plugin's `listOptions` hook with this key (for example: list the Cloudflare zones of the
+   * account, or add plugin-defined items to a monitor picker). Falls back to free text in the UI
+   * when no options come back.
+   */
+  optionsFrom?: string;
   /** `monitors` only: minimum number of selected monitors (default 1 while required). */
   minItems?: number;
 };
 
-type FieldValueOf<F extends PluginConfigField> = F['type'] extends 'number' | 'monitor'
-  ? number
-  : F['type'] extends 'boolean'
-    ? boolean
-    : F['type'] extends 'monitors'
-      ? number[]
-      : F['type'] extends 'select'
-        ? F['options'] extends readonly { value: infer V }[]
-          ? V
-          : string
-        : string;
+type FieldValueOf<F extends PluginConfigField> = F extends { optionsFrom: string }
+  ? F['type'] extends 'monitors'
+    ? Array<number | string>
+    : F['type'] extends 'monitor'
+      ? number | string
+      : string
+  : F['type'] extends 'number' | 'monitor'
+    ? number
+    : F['type'] extends 'boolean'
+      ? boolean
+      : F['type'] extends 'monitors'
+        ? number[]
+        : F['type'] extends 'select'
+          ? F['options'] extends readonly { value: infer V }[]
+            ? V
+            : string
+          : string;
 
-/** The configuration shape a plugin sees in `ctx.pluginConfig`, inferred from its fields. */
+/** The shape a field list produces, inferred from the fields. */
 export type PluginConfigOf<Fields extends readonly PluginConfigField[]> = {
   [Field in Fields[number] as Field['key']]: Field extends { default: unknown }
     ? FieldValueOf<Field>
@@ -146,12 +160,14 @@ export type PluginKv = {
   del: (key: string) => Promise<void>;
 };
 
-export type PluginContext<Config = unknown> = {
+export type PluginContext<Settings = Record<string, unknown>, Entry = Record<string, unknown>> = {
   /** Worker environment: bindings plus secrets (read them by name, never store them in config). */
   env: Env;
   now: number;
-  /** The plugin's validated configuration (its default when nothing was saved yet). */
-  pluginConfig: Config;
+  /** Global plugin settings, saved once per plugin — tokens, names and other shared values. */
+  settings: Settings;
+  /** Configured rules, one per entry. `id` is stable across edits and safe to use in job keys. */
+  entries: Array<Entry & { id: string }>;
   /** Writes to the worker console, prefixed with the plugin id. */
   log: (message: string, data?: unknown) => void;
   /** Per-plugin scratch space, isolated by plugin id. */
@@ -171,8 +187,10 @@ export type PluginContext<Config = unknown> = {
 };
 
 export type PluginDefinition<
-  Config = Record<string, unknown>,
-  Fields extends readonly PluginConfigField[] = readonly PluginConfigField[],
+  Settings = Record<string, unknown>,
+  Entry = Record<string, unknown>,
+  SFields extends readonly PluginConfigField[] = readonly PluginConfigField[],
+  EFields extends readonly PluginConfigField[] = readonly PluginConfigField[],
 > = {
   /** Stable identifier; used in the database and the admin UI. Changing it resets the plugin state. */
   id: string;
@@ -186,23 +204,36 @@ export type PluginDefinition<
   /** Wall-clock budget for a single hook or job run (default 10s). */
   timeoutMs?: number;
   /**
-   * The configuration form: each entry becomes a labeled control in the admin UI and a validated
-   * value in `ctx.pluginConfig`. Leave it out for plugins without configuration.
+   * Global settings shown once per plugin (saved tokens, secret names, shared parameters).
+   * Each field becomes a labeled control and a validated value in `ctx.settings`.
    */
-  configFields?: Fields;
+  settingsFields?: SFields;
+  /**
+   * Per-entry fields: the plugin card grows a list of rules the operator can add, edit and remove.
+   * Each entry reaches the plugin as `ctx.entries[i]` with a stable `id`.
+   */
+  entryFields?: EFields;
+  /** Choices for fields that declare `optionsFrom`; see `PluginConfigField.optionsFrom`. */
+  listOptions?(
+    ctx: PluginContext<Settings, Entry>,
+    input: { key: string },
+  ): Promise<PluginConfigFieldOption[]> | PluginConfigFieldOption[];
   hooks?: {
     /** Runs after an outage opens: the monitor is confirmed down. */
-    monitorDown?(ctx: PluginContext<Config>, event: PluginEvent): Promise<void> | void;
+    monitorDown?(ctx: PluginContext<Settings, Entry>, event: PluginEvent): Promise<void> | void;
     /** Runs after an outage closes: the monitor recovered (or the operator paused it). */
-    monitorUp?(ctx: PluginContext<Config>, event: PluginEvent): Promise<void> | void;
+    monitorUp?(ctx: PluginContext<Settings, Entry>, event: PluginEvent): Promise<void> | void;
   };
   /** Runs a due action previously queued with `ctx.schedule`. */
-  runScheduled?(ctx: PluginContext<Config>, run: PluginJobRun): Promise<void> | void;
+  runScheduled?(ctx: PluginContext<Settings, Entry>, run: PluginJobRun): Promise<void> | void;
 };
 
-export function definePlugin<const Fields extends readonly PluginConfigField[]>(
-  definition: PluginDefinition<PluginConfigOf<Fields>, Fields>,
-): PluginDefinition<PluginConfigOf<Fields>, Fields> {
+export function definePlugin<
+  const SFields extends readonly PluginConfigField[] = [],
+  const EFields extends readonly PluginConfigField[] = [],
+>(
+  definition: PluginDefinition<PluginConfigOf<SFields>, PluginConfigOf<EFields>, SFields, EFields>,
+): PluginDefinition<PluginConfigOf<SFields>, PluginConfigOf<EFields>, SFields, EFields> {
   return definition;
 }
 
@@ -212,5 +243,6 @@ export function pluginHookNames(plugin: PluginDefinition): string[] {
   if (plugin.hooks?.monitorDown) names.push('monitorDown');
   if (plugin.hooks?.monitorUp) names.push('monitorUp');
   if (plugin.runScheduled) names.push('runScheduled');
+  if (plugin.listOptions) names.push('listOptions');
   return names;
 }

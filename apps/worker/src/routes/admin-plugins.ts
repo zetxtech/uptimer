@@ -4,7 +4,8 @@ import { z } from 'zod';
 import type { Env } from '../env';
 import { AppError } from '../middleware/errors';
 import { pluginHookNames, type PluginDefinition } from '../plugins/api';
-import { buildConfigSchema, defaultConfigFromFields } from '../plugins/config';
+import { buildPluginConfigSchema, emptyPluginConfig, parsePluginConfig } from '../plugins/config';
+import { listPluginFieldOptions } from '../plugins/runner';
 import { findPluginDefinition, listPluginDefinitions } from '../plugins/registry';
 
 export const adminPluginRoutes = new Hono<{ Bindings: Env }>();
@@ -44,15 +45,10 @@ function emptyJobCounts(): JobCounts {
   return { pending: 0, running: 0, done: 0, failed: 0, cancelled: 0, total: 0 };
 }
 
+/** The stored configuration, or the field defaults when nothing was saved (or it is broken). */
 function parseStoredConfig(plugin: PluginDefinition, row: PluginRow | undefined): unknown {
-  if (row?.config_json !== null && row?.config_json !== undefined && row.config_json !== '') {
-    try {
-      return JSON.parse(row.config_json);
-    } catch {
-      return null;
-    }
-  }
-  return defaultConfigFromFields(plugin.configFields);
+  const parsed = parsePluginConfig(plugin, row?.config_json ?? null);
+  return parsed.ok ? parsed.config : emptyPluginConfig(plugin.settingsFields);
 }
 
 /** Worker secret names (string-valued bindings) an operator can reference from a `secret` field. */
@@ -78,7 +74,8 @@ function pluginPayload(
     default_enabled: plugin.defaultEnabled === true,
     enabled: (row?.enabled ?? 0) === 1,
     hooks: pluginHookNames(plugin),
-    config_fields: plugin.configFields ?? [],
+    settings_fields: plugin.settingsFields ?? [],
+    entry_fields: plugin.entryFields ?? [],
     secret_names: secretNames,
     config: parseStoredConfig(plugin, row),
     last_run_at: row?.last_run_at ?? null,
@@ -150,25 +147,29 @@ adminPluginRoutes.get('/', async (c) => {
 adminPluginRoutes.patch('/:id', async (c) => {
   const plugin = requirePlugin(c.req.param('id'));
   const body = patchPluginSchema.parse(await c.req.json().catch(() => ({})));
+  let storedConfigJson: string | undefined;
   if (body.config !== undefined) {
-    const parsed = buildConfigSchema(plugin.configFields).safeParse(body.config);
+    const parsed = buildPluginConfigSchema(plugin.settingsFields, plugin.entryFields).safeParse(
+      body.config,
+    );
     if (!parsed.success) {
       const detail = parsed.error.issues
         .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
         .join('; ');
       throw new AppError(400, 'INVALID_ARGUMENT', detail);
     }
+    // Store the validated, normalised value so the form always reads back what the runner uses.
+    storedConfigJson = JSON.stringify(parsed.data);
   }
 
   const now = Math.floor(Date.now() / 1000);
   const existing = (await loadPluginRows(c.env.DB, [plugin.id])).get(plugin.id);
   const nextEnabled =
     body.enabled ?? (existing ? existing.enabled === 1 : plugin.defaultEnabled === true);
-  const defaults = defaultConfigFromFields(plugin.configFields);
+  const defaults = emptyPluginConfig(plugin.settingsFields);
+  const hasConfig = plugin.settingsFields !== undefined || plugin.entryFields !== undefined;
   const nextConfigJson =
-    body.config !== undefined
-      ? JSON.stringify(body.config)
-      : (existing?.config_json ?? (defaults === null ? null : JSON.stringify(defaults)));
+    storedConfigJson ?? existing?.config_json ?? (hasConfig ? JSON.stringify(defaults) : null);
 
   await c.env.DB.prepare(
     `INSERT INTO plugins (id, enabled, config_json, updated_at)
@@ -204,6 +205,24 @@ adminPluginRoutes.patch('/:id', async (c) => {
       listSecretNames(c.env),
     ),
   });
+});
+
+adminPluginRoutes.get('/:id/options', async (c) => {
+  const plugin = requirePlugin(c.req.param('id'));
+  const key = c.req.query('key') ?? '';
+  if (key === '') throw new AppError(400, 'INVALID_ARGUMENT', 'Missing options key');
+  const row = (await loadPluginRows(c.env.DB, [plugin.id])).get(plugin.id);
+  const parsed = parsePluginConfig(plugin, row?.config_json ?? null);
+  if (!parsed.ok) throw new AppError(400, 'INVALID_ARGUMENT', parsed.error);
+  const result = await listPluginFieldOptions(
+    c.env,
+    plugin,
+    key,
+    parsed.config,
+    Math.floor(Date.now() / 1000),
+  );
+  if (!result.ok) throw new AppError(400, 'INVALID_ARGUMENT', result.error);
+  return c.json({ options: result.options });
 });
 
 adminPluginRoutes.get('/:id/jobs', async (c) => {

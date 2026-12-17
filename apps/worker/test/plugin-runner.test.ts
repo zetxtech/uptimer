@@ -317,7 +317,7 @@ describe('plugin runner', () => {
     expect(row?.last_error).toContain('timed out after 20ms');
   });
 
-  it('skips plugins whose stored config does not match the declared fields', async () => {
+  it('skips plugins whose stored settings do not match the declared fields', async () => {
     const db = createDb();
     const calls: string[] = [];
     const plugin = definePlugin({
@@ -325,12 +325,14 @@ describe('plugin runner', () => {
       name: 'Alpha',
       description: '',
       defaultEnabled: true,
-      configFields: [{ key: 'threshold', type: 'number', label: 'Threshold', default: 1 }],
+      settingsFields: [{ key: 'threshold', type: 'number', label: 'Threshold', default: 1 }],
       hooks: { monitorDown: (_ctx, event) => calls.push(`alpha:${event.monitor.id}`) },
     });
     seedMonitor(db, 1, 'down');
     await runPluginPass(makeEnv(db), 1_000, [plugin]);
-    db.exec('UPDATE plugins SET config_json = \'{"threshold":"high"}\' WHERE id = \'alpha\'');
+    db.exec(
+      'UPDATE plugins SET config_json = \'{"settings":{"threshold":"high"},"entries":[]}\' WHERE id = \'alpha\'',
+    );
     seedOutage(db, { monitorId: 1, startedAt: 1_010, withIncident: true });
 
     await runPluginPass(makeEnv(db), 1_020, [plugin]);
@@ -338,10 +340,37 @@ describe('plugin runner', () => {
     const row = db
       .prepare("SELECT last_error FROM plugins WHERE id = 'alpha'")
       .get<{ last_error: string }>();
-    expect(row?.last_error).toContain('invalid config: threshold:');
+    expect(row?.last_error).toContain('invalid config: settings.threshold:');
   });
 
-  it('hands plugins their declared fields with defaults filled in', async () => {
+  it('skips plugins whose stored entries do not match the declared fields', async () => {
+    const db = createDb();
+    const calls: string[] = [];
+    const plugin = definePlugin({
+      id: 'alpha',
+      name: 'Alpha',
+      description: '',
+      defaultEnabled: true,
+      entryFields: [{ key: 'label', type: 'text', label: 'Label' }],
+      hooks: { monitorDown: (_ctx, event) => calls.push(`alpha:${event.monitor.id}`) },
+    });
+    seedMonitor(db, 1, 'down');
+    await runPluginPass(makeEnv(db), 1_000, [plugin]);
+    // A missing required value inside an entry, and an entry without an id.
+    db.exec(
+      'UPDATE plugins SET config_json = \'{"settings":{},"entries":[{"id":"a","label":""}]}\' WHERE id = \'alpha\'',
+    );
+    seedOutage(db, { monitorId: 1, startedAt: 1_010, withIncident: true });
+
+    await runPluginPass(makeEnv(db), 1_020, [plugin]);
+    expect(calls).toEqual([]);
+    const row = db
+      .prepare("SELECT last_error FROM plugins WHERE id = 'alpha'")
+      .get<{ last_error: string }>();
+    expect(row?.last_error).toContain('invalid config: entries.0.label:');
+  });
+
+  it('hands plugins their settings and entries with defaults filled in', async () => {
     const db = createDb();
     const seen: unknown[] = [];
     const plugin = definePlugin({
@@ -349,7 +378,7 @@ describe('plugin runner', () => {
       name: 'Alpha',
       description: '',
       defaultEnabled: true,
-      configFields: [
+      settingsFields: [
         {
           key: 'kind',
           type: 'select',
@@ -361,26 +390,67 @@ describe('plugin runner', () => {
         { key: 'label', type: 'text', label: 'Label', required: false },
         { key: 'flag', type: 'boolean', label: 'Flag' },
       ],
+      entryFields: [
+        { key: 'title', type: 'text', label: 'Title' },
+        { key: 'urgent', type: 'boolean', label: 'Urgent' },
+      ],
       hooks: {
         monitorDown: (ctx) => {
-          seen.push({ ...ctx.pluginConfig });
+          seen.push({ settings: { ...ctx.settings }, entries: ctx.entries });
         },
       },
     });
     seedMonitor(db, 1, 'down');
     await runPluginPass(makeEnv(db), 1_000, [plugin]); // inserts the row with field defaults
+    db.exec(
+      'UPDATE plugins SET config_json = \'{"settings":{"kind":"a","attempts":4},"entries":[{"id":"rule-1","title":"First"}]}\' WHERE id = \'alpha\'',
+    );
     seedOutage(db, { monitorId: 1, startedAt: 1_010, withIncident: true });
     await runPluginPass(makeEnv(db), 1_020, [plugin]);
 
-    expect(seen).toEqual([{ kind: 'a', attempts: 2, flag: false }]);
-    const stored = db
-      .prepare("SELECT config_json FROM plugins WHERE id = 'alpha'")
-      .get<{ config_json: string }>();
-    expect(JSON.parse(stored?.config_json ?? 'null')).toEqual({
-      kind: 'a',
-      attempts: 2,
-      flag: false,
+    expect(seen).toEqual([
+      {
+        settings: { kind: 'a', attempts: 4, flag: false },
+        entries: [{ id: 'rule-1', title: 'First', urgent: false }],
+      },
+    ]);
+  });
+
+  it('accepts plugin-provided items in monitor fields that declare optionsFrom', async () => {
+    const db = createDb();
+    const seen: unknown[] = [];
+    const plugin = definePlugin({
+      id: 'alpha',
+      name: 'Alpha',
+      description: '',
+      defaultEnabled: true,
+      entryFields: [
+        { key: 'targets', type: 'monitors', label: 'Targets', optionsFrom: 'targets' },
+        {
+          key: 'primary',
+          type: 'monitor',
+          label: 'Primary',
+          required: false,
+          optionsFrom: 'targets',
+        },
+      ],
+      hooks: {
+        monitorDown: (ctx) => {
+          seen.push(
+            ctx.entries.map((entry) => ({ targets: entry.targets, primary: entry.primary })),
+          );
+        },
+      },
     });
+    seedMonitor(db, 1, 'down');
+    await runPluginPass(makeEnv(db), 1_000, [plugin]);
+    db.exec(
+      'UPDATE plugins SET config_json = \'{"settings":{},"entries":[{"id":"r1","targets":[1,"all-monitors"],"primary":"external:cdn"}]}\' WHERE id = \'alpha\'',
+    );
+    seedOutage(db, { monitorId: 1, startedAt: 1_010, withIncident: true });
+    await runPluginPass(makeEnv(db), 1_020, [plugin]);
+
+    expect(seen).toEqual([[{ targets: [1, 'all-monitors'], primary: 'external:cdn' }]]);
   });
 
   it('gives plugins an isolated key-value store', async () => {

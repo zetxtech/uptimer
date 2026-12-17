@@ -40,7 +40,7 @@ describe('plugin pass inside the scheduled tick', () => {
         VALUES (
           'cloudflare-dns-failover',
           1,
-          '{"monitor_ids":[1],"after_minutes":5,"zone_id":"zone123","record_name":"app.example.com","record_type":"A","failover_value":"192.0.2.10","restore_on_recovery":true,"api_token_secret_ref":"CLOUDFLARE_API_TOKEN"}',
+          '{"settings":{"api_token_secret_ref":"CLOUDFLARE_API_TOKEN"},"entries":[{"id":"rule-1","monitors":[1],"after_minutes":5,"zone_id":"zone123","record_name":"app.example.com","record_type":"A","failover_value":"192.0.2.10","restore_on_recovery":true}]}',
           ${now - 3600}
         )
       `);
@@ -61,7 +61,7 @@ describe('plugin pass inside the scheduled tick', () => {
           "SELECT key, due_at, status FROM plugin_jobs WHERE plugin_id = 'cloudflare-dns-failover'",
         )
         .get<JobAttempt>();
-      expect(job).toMatchObject({ key: 'dns:zone123:app.example.com:A', status: 'pending' });
+      expect(job).toMatchObject({ key: 'dns:rule-1', status: 'pending' });
       expect(job?.due_at).toBeGreaterThanOrEqual(now + 299);
       expect(job?.due_at).toBeLessThanOrEqual(now + 301);
 

@@ -8,13 +8,14 @@
  */
 import type { Env } from '../env';
 import {
+  type PluginConfigFieldOption,
   type PluginContext,
   type PluginDefinition,
   type PluginEvent,
   type PluginJobRun,
   type PluginMonitorState,
 } from './api';
-import { buildConfigSchema, defaultConfigFromFields } from './config';
+import { emptyPluginConfig, parsePluginConfig, type PluginConfigState } from './config';
 import { listPluginDefinitions } from './registry';
 
 export const PLUGIN_CURSOR_SETTING_KEY = 'plugins.cursor';
@@ -115,7 +116,7 @@ async function ensurePluginRows(
   const missing = registry.filter((plugin) => !existing.has(plugin.id));
   if (missing.length === 0) return existingRows;
   for (const plugin of missing) {
-    const defaults = defaultConfigFromFields(plugin.configFields);
+    const hasConfig = plugin.settingsFields !== undefined || plugin.entryFields !== undefined;
     await db
       .prepare(
         `INSERT OR IGNORE INTO plugins (id, enabled, config_json, updated_at)
@@ -124,7 +125,7 @@ async function ensurePluginRows(
       .bind(
         plugin.id,
         plugin.defaultEnabled === true ? 1 : 0,
-        defaults === null ? null : JSON.stringify(defaults),
+        hasConfig ? JSON.stringify(emptyPluginConfig(plugin.settingsFields)) : null,
         now,
       )
       .run();
@@ -238,40 +239,24 @@ function toPluginEvent(
   };
 }
 
-function parseConfig<Config>(
-  plugin: PluginDefinition<Config>,
+function parseConfig(
+  plugin: PluginDefinition,
   row: PluginRow,
-): { ok: true; config: Config | undefined } | { ok: false; error: string } {
-  let raw: unknown = undefined;
-  if (row.config_json !== null && row.config_json !== '') {
-    try {
-      raw = JSON.parse(row.config_json);
-    } catch {
-      return { ok: false, error: 'config_json is not valid JSON' };
-    }
-  } else {
-    raw = defaultConfigFromFields(plugin.configFields) ?? undefined;
-  }
-  const parsed = buildConfigSchema(plugin.configFields).safeParse(raw);
-  if (!parsed.success) {
-    return {
-      ok: false,
-      error: `invalid config: ${parsed.error.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`).join('; ')}`,
-    };
-  }
-  return { ok: true, config: parsed.data as Config | undefined };
+): { ok: true; config: PluginConfigState } | { ok: false; error: string } {
+  return parsePluginConfig(plugin, row.config_json);
 }
 
-function buildContext<Config>(
+function buildContext<Settings, Entry>(
   env: Env,
-  plugin: PluginDefinition<Config>,
-  config: Config | undefined,
+  plugin: PluginDefinition<Settings, Entry>,
+  config: PluginConfigState,
   now: number,
-): PluginContext<Config> {
+): PluginContext<Settings, Entry> {
   return {
     env,
     now,
-    pluginConfig: config as Config,
+    settings: config.settings as Settings,
+    entries: config.entries as Array<Entry & { id: string }>,
     log: (message, data) => {
       if (data === undefined) console.log(`plugin ${plugin.id}: ${message}`);
       else console.log(`plugin ${plugin.id}: ${message}`, data);
@@ -350,6 +335,53 @@ async function recordPluginRun(
     .prepare('UPDATE plugins SET last_run_at = ?2, last_error = ?3 WHERE id = ?1')
     .bind(pluginId, now, error)
     .run();
+}
+
+function normalizeFieldOptions(input: PluginConfigFieldOption[]): PluginConfigFieldOption[] {
+  const seen = new Set<string>();
+  const options: PluginConfigFieldOption[] = [];
+  for (const item of input) {
+    if (!item || typeof item.value !== 'string' || typeof item.label !== 'string') continue;
+    const value = item.value.trim();
+    if (value === '' || seen.has(value)) continue;
+    seen.add(value);
+    options.push({ value, label: item.label });
+    if (options.length >= 200) break;
+  }
+  return options;
+}
+
+/**
+ * Runs a plugin's `listOptions` hook for a field that declared `optionsFrom`.
+ *
+ * Failures are returned, not thrown: the admin UI falls back to free text and shows the reason, so
+ * an unconfigured plugin (for example a missing token) never breaks the form.
+ */
+export async function listPluginFieldOptions(
+  env: Env,
+  plugin: PluginDefinition,
+  key: string,
+  config: PluginConfigState,
+  now: number,
+): Promise<{ ok: true; options: PluginConfigFieldOption[] } | { ok: false; error: string }> {
+  if (!plugin.listOptions) {
+    return { ok: false, error: 'plugin does not provide dynamic options' };
+  }
+  const fields = [...(plugin.settingsFields ?? []), ...(plugin.entryFields ?? [])];
+  if (!fields.some((field) => field.optionsFrom === key)) {
+    return { ok: false, error: `unknown options key: ${key}` };
+  }
+  const ctx = buildContext(env, plugin, config, now);
+  try {
+    const listed = await withTimeout(
+      `${plugin.id}.listOptions`,
+      plugin.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS,
+      () => plugin.listOptions?.(ctx, { key }),
+    );
+    return { ok: true, options: normalizeFieldOptions(listed ?? []) };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 export async function runPluginPass(

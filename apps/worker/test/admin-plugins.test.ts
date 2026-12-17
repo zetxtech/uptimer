@@ -35,14 +35,19 @@ function createApp() {
 }
 
 const validConfig = {
-  monitor_ids: [1],
-  after_minutes: 5,
-  zone_id: 'zone123',
-  record_name: 'app.example.com',
-  record_type: 'A',
-  failover_value: '192.0.2.10',
-  restore_on_recovery: true,
-  api_token_secret_ref: 'CLOUDFLARE_API_TOKEN',
+  settings: { api_token_secret_ref: 'CLOUDFLARE_API_TOKEN' },
+  entries: [
+    {
+      id: 'rule-1',
+      monitors: [1],
+      after_minutes: 5,
+      zone_id: 'zone123',
+      record_name: 'app.example.com',
+      record_type: 'A',
+      failover_value: '192.0.2.10',
+      restore_on_recovery: true,
+    },
+  ],
 };
 
 type PluginPayload = {
@@ -51,7 +56,8 @@ type PluginPayload = {
     enabled: boolean;
     default_enabled: boolean;
     hooks: string[];
-    config_fields: Array<{ key: string; type: string; section?: string }>;
+    settings_fields: Array<{ key: string; type: string }>;
+    entry_fields: Array<{ key: string; type: string; section?: string }>;
     secret_names: string[];
     config: Record<string, unknown>;
     last_error: string | null;
@@ -72,39 +78,37 @@ describe('admin plugin routes', () => {
         id: 'cloudflare-dns-failover',
         enabled: false,
         default_enabled: false,
-        hooks: ['monitorDown', 'monitorUp', 'runScheduled'],
+        hooks: ['monitorDown', 'monitorUp', 'runScheduled', 'listOptions'],
         secret_names: ['ADMIN_TOKEN'],
         last_error: null,
         jobs: { pending: 0, running: 0, done: 0, failed: 0, cancelled: 0, total: 0 },
       });
-      expect(plugin.config_fields.map((field) => field.key)).toEqual([
-        'monitor_ids',
+      expect(plugin.settings_fields.map((field) => field.key)).toEqual(['api_token_secret_ref']);
+      expect(plugin.entry_fields.map((field) => field.key)).toEqual([
+        'monitors',
         'after_minutes',
-        'api_token_secret_ref',
         'zone_id',
         'record_name',
         'record_type',
         'failover_value',
         'restore_on_recovery',
       ]);
-      expect(plugin.config_fields.find((field) => field.key === 'monitor_ids')).toMatchObject({
+      expect(plugin.entry_fields.find((field) => field.key === 'monitors')).toMatchObject({
         type: 'monitors',
       });
-      expect(plugin.config_fields.find((field) => field.key === 'record_type')).toMatchObject({
+      expect(plugin.entry_fields.find((field) => field.key === 'zone_id')).toMatchObject({
         type: 'select',
-        section: 'monitorDown',
+        optionsFrom: 'zones',
       });
       expect(
-        plugin.config_fields.find((field) => field.key === 'restore_on_recovery'),
+        plugin.entry_fields.find((field) => field.key === 'restore_on_recovery'),
       ).toMatchObject({
         type: 'boolean',
         section: 'monitorUp',
       });
-      expect(plugin.config).toMatchObject({
-        after_minutes: 5,
-        record_type: 'A',
-        restore_on_recovery: true,
-        api_token_secret_ref: 'CLOUDFLARE_API_TOKEN',
+      expect(plugin.config).toEqual({
+        settings: { api_token_secret_ref: 'CLOUDFLARE_API_TOKEN' },
+        entries: [],
       });
     } finally {
       database.close();
@@ -116,12 +120,17 @@ describe('admin plugin routes', () => {
     try {
       const invalid = await request('/api/v1/admin/plugins/cloudflare-dns-failover', 'PATCH', {
         enabled: true,
-        config: { monitor_ids: [], zone_id: '', record_name: '', failover_value: '' },
+        config: {
+          settings: { api_token_secret_ref: '' },
+          entries: [
+            { id: 'rule-1', monitors: [], zone_id: '', record_name: '', failover_value: '' },
+          ],
+        },
       });
       expect(invalid.status).toBe(400);
       const invalidBody = (await invalid.json()) as { error: { code: string; message: string } };
       expect(invalidBody.error.code).toBe('INVALID_ARGUMENT');
-      expect(invalidBody.error.message).toContain('monitor_ids');
+      expect(invalidBody.error.message).toContain('entries.0.monitors');
       const untouched = database
         .prepare("SELECT enabled FROM plugins WHERE id = 'cloudflare-dns-failover'")
         .get<{ enabled: number }>();
@@ -133,10 +142,18 @@ describe('admin plugin routes', () => {
       });
       expect(valid.status).toBe(200);
       const body = (await valid.json()) as {
-        plugin: { enabled: boolean; config: Record<string, unknown> };
+        plugin: {
+          enabled: boolean;
+          config: { settings: unknown; entries: Array<Record<string, unknown>> };
+        };
       };
       expect(body.plugin.enabled).toBe(true);
-      expect(body.plugin.config).toMatchObject({
+      expect(body.plugin.config.settings).toMatchObject({
+        api_token_secret_ref: 'CLOUDFLARE_API_TOKEN',
+      });
+      expect(body.plugin.config.entries[0]).toMatchObject({
+        id: 'rule-1',
+        monitors: [1],
         zone_id: 'zone123',
         failover_value: '192.0.2.10',
       });
@@ -145,7 +162,10 @@ describe('admin plugin routes', () => {
         .prepare("SELECT enabled, config_json FROM plugins WHERE id = 'cloudflare-dns-failover'")
         .get<{ enabled: number; config_json: string }>();
       expect(row?.enabled).toBe(1);
-      expect(JSON.parse(row?.config_json ?? '{}')).toMatchObject({ monitor_ids: [1] });
+      expect(JSON.parse(row?.config_json ?? '{}')).toMatchObject({
+        settings: { api_token_secret_ref: 'CLOUDFLARE_API_TOKEN' },
+        entries: [{ id: 'rule-1', monitors: [1] }],
+      });
     } finally {
       database.close();
     }
@@ -230,6 +250,33 @@ describe('admin plugin routes', () => {
 
       const unknown = await request('/api/v1/admin/plugins/nope', 'PATCH', { enabled: true });
       expect(unknown.status).toBe(404);
+    } finally {
+      database.close();
+    }
+  });
+
+  it('serves field options from the plugin hook and falls back cleanly', async () => {
+    const { database, request } = createApp();
+    try {
+      // No token configured in this environment: the hook returns an empty list, not an error.
+      const zones = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/options?key=zones',
+        'GET',
+      );
+      expect(zones.status).toBe(200);
+      expect(await zones.json()).toEqual({ options: [] });
+
+      const unknownKey = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/options?key=nope',
+        'GET',
+      );
+      expect(unknownKey.status).toBe(400);
+
+      const missingKey = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/options',
+        'GET',
+      );
+      expect(missingKey.status).toBe(400);
     } finally {
       database.close();
     }

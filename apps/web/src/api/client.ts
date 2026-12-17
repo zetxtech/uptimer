@@ -2,6 +2,7 @@ import type {
   AdminMonitor,
   AdminPlugin,
   AdminPluginJobsResponse,
+  AdminPluginOption,
   AdminPluginsResponse,
   AdminProbe,
   AdminProbeWithToken,
@@ -1148,6 +1149,17 @@ export async function patchAdminPlugin(
     body: JSON.stringify(input),
   });
   return handleResponse<{ plugin: AdminPlugin }>(res);
+}
+
+export async function fetchAdminPluginOptions(
+  id: string,
+  key: string,
+): Promise<{ options: AdminPluginOption[] }> {
+  const res = await fetch(
+    `${API_BASE}/admin/plugins/${encodeURIComponent(id)}/options?key=${encodeURIComponent(key)}`,
+    { headers: getAuthHeaders() },
+  );
+  return handleResponse<{ options: AdminPluginOption[] }>(res);
 }
 
 export async function fetchAdminPluginJobs(
