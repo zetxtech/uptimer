@@ -1265,8 +1265,8 @@ const en = {
   'plugins.settings_hint':
     'Saved once and shared by every rule below — tokens and names live here.',
   'plugins.entries_configured': '{count} configured',
-  'plugins.entries_managed_in_menu':
-    "Rules are created and edited from a monitor's row menu (the \u2026 button): open the monitor you want to change. This page only lists them and can remove one.",
+  'plugins.entries_managed_in_menu': "To add or edit a rule, open that monitor's \u2026 menu.",
+  'plugins.entries_empty_in_menu': "No rules yet. Add one from a monitor's \u2026 menu.",
   'plugins.entries_title': 'Rules',
   'plugins.entry_add': 'Add rule',
   'plugins.entry_remove': 'Remove rule',
@@ -2710,8 +2710,8 @@ const zhCn: CompleteMessages = {
   'plugins.settings_title': '设置',
   'plugins.settings_hint': '保存一次、下面所有条目共用；令牌与名称放在这里。',
   'plugins.entries_configured': '已配置 {count} 条',
-  'plugins.entries_managed_in_menu':
-    '规则在监控项行的「⋯」菜单里新建和修改：要改哪条规则，就打开对应监控项的菜单。这里只做汇总，可以删除。',
+  'plugins.entries_managed_in_menu': '要添加或修改规则，请打开对应监控项的「⋯」菜单。',
+  'plugins.entries_empty_in_menu': '还没有规则。在监控项的「⋯」菜单里添加。',
   'plugins.entries_title': '条目',
   'plugins.entry_add': '添加条目',
   'plugins.entry_remove': '删除条目',
@@ -4148,8 +4148,8 @@ const zhTw: CompleteMessages = {
   'plugins.settings_title': '設定',
   'plugins.settings_hint': '儲存一次、下列所有條目共用；權杖與名稱放在這裡。',
   'plugins.entries_configured': '已設定 {count} 條',
-  'plugins.entries_managed_in_menu':
-    '規則在監控項行的「⋯」選單裡新增和修改：要改哪條規則，就打開對應監控項的選單。這裡只做彙總，可以刪除。',
+  'plugins.entries_managed_in_menu': '要新增或修改規則，請打開對應監控項的「⋯」選單。',
+  'plugins.entries_empty_in_menu': '還沒有規則。在監控項的「⋯」選單裡新增。',
   'plugins.entries_title': '條目',
   'plugins.entry_add': '新增條目',
   'plugins.entry_remove': '刪除條目',
@@ -4790,7 +4790,9 @@ const ja: LocaleMessages = {
     '一度保存して以下のすべてのルールで共有します。トークンと名前はここに置きます。',
   'plugins.entries_configured': '{count} 件設定済み',
   'plugins.entries_managed_in_menu':
-    'ルールは監視項目の行メニュー（「⋯」）で作成・編集します。変更したい監視項目のメニューを開いてください。ここは一覧と削除のみです。',
+    'ルールの追加・編集は、該当する監視項目の「⋯」メニューから行います。',
+  'plugins.entries_empty_in_menu':
+    'ルールがまだありません。監視項目の「⋯」メニューから追加してください。',
   'plugins.entries_title': 'ルール',
   'plugins.entry_add': 'ルールを追加',
   'plugins.entry_remove': 'ルールを削除',
@@ -5343,7 +5345,9 @@ const es: LocaleMessages = {
   'plugins.rows_empty': 'Nada configurado todavía.',
   'plugins.entries_configured': '{count} configuradas',
   'plugins.entries_managed_in_menu':
-    'Las reglas se crean y editan desde el menú de fila de un monitor (el botón \u2026): abre el monitor que quieras cambiar. Esta página solo las lista y permite eliminarlas.',
+    'Para añadir o editar una regla, abre el menú \u2026 de ese monitor.',
+  'plugins.entries_empty_in_menu':
+    'Aún no hay reglas. Añade una desde el menú \u2026 de un monitor.',
   'plugins.entries_title': 'Reglas',
   'plugins.entry_add': 'Añadir regla',
   'plugins.entry_remove': 'Quitar regla',

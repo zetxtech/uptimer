@@ -875,7 +875,9 @@ export function PluginConfigForm({ plugin }: { plugin: AdminPlugin }) {
             {t('plugins.entries_managed_in_menu')}
           </p>
           {entries.length === 0 ? (
-            <p className="mt-3 text-[12px] text-ink-3">{t('plugins.entries_empty')}</p>
+            <p className="mt-3 text-[12px] text-ink-3">
+              {t('plugins.entries_empty_in_menu')}
+            </p>
           ) : (
             <ul className="mt-3 space-y-3">
               {entries.map((entry) => (
