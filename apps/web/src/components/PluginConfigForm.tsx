@@ -22,6 +22,7 @@ import type {
   AdminPluginSection,
 } from '../api/types';
 import { useI18n } from '../app/I18nContext';
+import { Select } from '../components/Select';
 import { Badge, Button, INPUT_CLASS, cn } from '../components/ui';
 import { formatDateTime, formatRelativeTime } from '../utils/datetime';
 import type { MessageKey } from '../i18n/messages';
@@ -482,17 +483,14 @@ export function ConfigFieldControl({
             }
           />
         ) : field.type === 'select' && (!hasDynamic || dynamicOptions.length > 0) ? (
-          <select
+          <Select
             id={`field-${field.key}`}
-            aria-describedby={describedBy}
-            className={cn(INPUT_CLASS, 'pr-8')}
             value={typeof value === 'string' ? value : ''}
-            onChange={(event) => onChange(event.target.value)}
+            onChange={(next) => onChange(next)}
+            {...(isFieldRequired(field) ? { placeholder: t('plugins.field_select_empty') } : {})}
           >
-            {!isFieldRequired(field) || value === '' || value === undefined ? (
-              <option value="">
-                {isFieldRequired(field) ? t('plugins.field_select_empty') : ''}
-              </option>
+            {field.required === false ? (
+              <option value="">{t('plugins.field_select_any')}</option>
             ) : null}
             {(hasDynamic
               ? dynamicOptions.map((option) => ({ ...option }))
@@ -502,7 +500,7 @@ export function ConfigFieldControl({
                 {option.label}
               </option>
             ))}
-          </select>
+          </Select>
         ) : field.type === 'select' ? (
           <input
             id={`field-${field.key}`}
@@ -513,14 +511,12 @@ export function ConfigFieldControl({
             onChange={(event) => onChange(event.target.value)}
           />
         ) : field.type === 'monitor' ? (
-          <select
+          <Select
             id={`field-${field.key}`}
-            aria-describedby={describedBy}
-            className={cn(INPUT_CLASS, 'pr-8')}
             value={typeof value === 'string' ? value : ''}
-            onChange={(event) => onChange(event.target.value)}
+            onChange={(next) => onChange(next)}
+            placeholder={t('plugins.select_monitor')}
           >
-            <option value="">{t('plugins.select_monitor')}</option>
             {monitors.map((monitor) => (
               <option key={monitor.id} value={String(monitor.id)}>
                 {monitor.name} #{monitor.id}
@@ -531,7 +527,7 @@ export function ConfigFieldControl({
                 {option.label}
               </option>
             ))}
-          </select>
+          </Select>
         ) : field.type === 'monitors' ? (
           checkboxItems.length === 0 && extraItems.length === 0 ? (
             <p className="text-[12px] text-ink-3">{t('plugins.no_monitors')}</p>
