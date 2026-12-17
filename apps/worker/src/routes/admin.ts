@@ -58,6 +58,7 @@ import { DEFAULT_MONITOR_PROBE_IDS } from '../probes/assignment';
 import { adminAnalyticsRoutes } from './admin-analytics';
 import { adminExportsRoutes } from './admin-exports';
 import { adminProbeRoutes } from './admin-probes';
+import { adminPluginRoutes } from './admin-plugins';
 import { adminNotificationGroupRoutes } from './admin-notification-groups';
 import { adminSettingsRoutes } from './admin-settings';
 import { attachmentNamesSchema, updateAttachmentsSchema } from '../schemas/attachments';
@@ -113,6 +114,7 @@ adminRoutes.route('/analytics', adminAnalyticsRoutes);
 adminRoutes.route('/exports', adminExportsRoutes);
 adminRoutes.route('/settings', adminSettingsRoutes);
 adminRoutes.route('/probes', adminProbeRoutes);
+adminRoutes.route('/plugins', adminPluginRoutes);
 adminRoutes.route('/notification-groups', adminNotificationGroupRoutes);
 
 function queuePublicHomepageSnapshotRefresh(c: { env: Env; executionCtx: ExecutionContext }) {

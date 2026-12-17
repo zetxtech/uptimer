@@ -1,5 +1,8 @@
 import type {
   AdminMonitor,
+  AdminPlugin,
+  AdminPluginJobsResponse,
+  AdminPluginsResponse,
   AdminProbe,
   AdminProbeWithToken,
   AdminProbesResponse,
@@ -29,6 +32,7 @@ import type {
   NotificationDeliveriesResponse,
   NotificationGroup,
   NotificationGroupInput,
+  PatchAdminPluginInput,
   PatchAdminProbeInput,
   PatchMaintenanceWindowInput,
   PatchMonitorInput,
@@ -1127,6 +1131,42 @@ export async function updateAdminUptimeRating(
 export async function fetchAdminProbes(): Promise<AdminProbesResponse> {
   const res = await fetch(`${API_BASE}/admin/probes`, { headers: getAuthHeaders() });
   return handleResponse<AdminProbesResponse>(res);
+}
+
+export async function fetchAdminPlugins(): Promise<AdminPluginsResponse> {
+  const res = await fetch(`${API_BASE}/admin/plugins`, { headers: getAuthHeaders() });
+  return handleResponse<AdminPluginsResponse>(res);
+}
+
+export async function patchAdminPlugin(
+  id: string,
+  input: PatchAdminPluginInput,
+): Promise<{ plugin: AdminPlugin }> {
+  const res = await fetch(`${API_BASE}/admin/plugins/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(input),
+  });
+  return handleResponse<{ plugin: AdminPlugin }>(res);
+}
+
+export async function fetchAdminPluginJobs(
+  id: string,
+  limit = 20,
+): Promise<AdminPluginJobsResponse> {
+  const res = await fetch(
+    `${API_BASE}/admin/plugins/${encodeURIComponent(id)}/jobs?limit=${encodeURIComponent(String(limit))}`,
+    { headers: getAuthHeaders() },
+  );
+  return handleResponse<AdminPluginJobsResponse>(res);
+}
+
+export async function cancelAdminPluginJob(id: string, jobId: number): Promise<{ ok: boolean }> {
+  const res = await fetch(
+    `${API_BASE}/admin/plugins/${encodeURIComponent(id)}/jobs/${encodeURIComponent(String(jobId))}/cancel`,
+    { method: 'POST', headers: getAuthHeaders() },
+  );
+  return handleResponse<{ ok: boolean }>(res);
 }
 
 export async function createAdminProbe(input: CreateAdminProbeInput): Promise<AdminProbeWithToken> {

@@ -609,6 +609,59 @@ export interface AdminProbesResponse {
   probes: AdminProbe[];
 }
 
+export type AdminPluginJobStatus = 'pending' | 'running' | 'done' | 'failed' | 'cancelled';
+
+export interface AdminPluginJob {
+  id: number;
+  key: string;
+  monitor_id: number | null;
+  due_at: number;
+  status: AdminPluginJobStatus;
+  attempts: number;
+  last_error: string | null;
+  created_at: number;
+  updated_at: number;
+  monitor_name: string | null;
+}
+
+export interface AdminPlugin {
+  id: string;
+  name: string;
+  description: string;
+  locales?: Partial<Record<SupportedLocale, { name: string; description: string }>>;
+  version?: string;
+  default_enabled: boolean;
+  enabled: boolean;
+  hooks: string[];
+  has_config_schema: boolean;
+  config_hint?: string;
+  default_config?: unknown;
+  config: unknown;
+  last_run_at: number | null;
+  last_error: string | null;
+  jobs: {
+    pending: number;
+    running: number;
+    done: number;
+    failed: number;
+    cancelled: number;
+    total: number;
+  };
+}
+
+export interface AdminPluginsResponse {
+  plugins: AdminPlugin[];
+}
+
+export interface AdminPluginJobsResponse {
+  jobs: AdminPluginJob[];
+}
+
+export interface PatchAdminPluginInput {
+  enabled?: boolean;
+  config?: unknown;
+}
+
 export interface CreateAdminProbeInput {
   id: string;
   name: string;

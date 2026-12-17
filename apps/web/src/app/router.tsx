@@ -7,6 +7,7 @@ import { ProtectedRoute } from './ProtectedRoute';
 import {
   AdminDashboard,
   AdminAnalytics,
+  AdminPlugins,
   AdminProbes,
   IncidentHistoryPage,
   MaintenanceHistoryPage,
@@ -46,6 +47,7 @@ export const router = createBrowserRouter([
       { path: 'reporting', lazy: AdminReporting.routeLazy },
       { path: 'analytics', lazy: AdminAnalytics.routeLazy },
       { path: 'probes', lazy: AdminProbes.routeLazy },
+      { path: 'plugins', lazy: AdminPlugins.routeLazy },
     ],
   },
   {

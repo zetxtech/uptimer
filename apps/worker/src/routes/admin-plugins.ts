@@ -1,0 +1,243 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+
+import type { Env } from '../env';
+import { AppError } from '../middleware/errors';
+import { pluginHookNames, type PluginDefinition } from '../plugins/api';
+import { findPluginDefinition, listPluginDefinitions } from '../plugins/registry';
+
+export const adminPluginRoutes = new Hono<{ Bindings: Env }>();
+
+type PluginRow = {
+  id: string;
+  enabled: number;
+  config_json: string | null;
+  updated_at: number;
+  last_run_at: number | null;
+  last_error: string | null;
+};
+
+type JobCountRow = {
+  plugin_id: string;
+  status: string;
+  count: number;
+};
+
+const patchPluginSchema = z.object({
+  enabled: z.boolean().optional(),
+  config: z.unknown().optional(),
+});
+
+const JOB_STATUSES = ['pending', 'running', 'done', 'failed', 'cancelled'] as const;
+
+type JobCounts = {
+  pending: number;
+  running: number;
+  done: number;
+  failed: number;
+  cancelled: number;
+  total: number;
+};
+
+function emptyJobCounts(): JobCounts {
+  return { pending: 0, running: 0, done: 0, failed: 0, cancelled: 0, total: 0 };
+}
+
+function parseStoredConfig(plugin: PluginDefinition, row: PluginRow | undefined): unknown {
+  if (row?.config_json !== null && row?.config_json !== undefined && row.config_json !== '') {
+    try {
+      return JSON.parse(row.config_json);
+    } catch {
+      return null;
+    }
+  }
+  return plugin.defaultConfig ?? null;
+}
+
+function pluginPayload(
+  plugin: PluginDefinition,
+  row: PluginRow | undefined,
+  counts: JobCounts | undefined,
+): Record<string, unknown> {
+  return {
+    id: plugin.id,
+    name: plugin.name,
+    description: plugin.description,
+    ...(plugin.locales === undefined ? {} : { locales: plugin.locales }),
+    ...(plugin.version === undefined ? {} : { version: plugin.version }),
+    default_enabled: plugin.defaultEnabled === true,
+    enabled: (row?.enabled ?? 0) === 1,
+    hooks: pluginHookNames(plugin),
+    has_config_schema: plugin.configSchema !== undefined,
+    ...(plugin.configHint === undefined ? {} : { config_hint: plugin.configHint }),
+    ...(plugin.defaultConfig === undefined ? {} : { default_config: plugin.defaultConfig }),
+    config: parseStoredConfig(plugin, row),
+    last_run_at: row?.last_run_at ?? null,
+    last_error: row?.last_error ?? null,
+    jobs: counts ?? emptyJobCounts(),
+  };
+}
+
+async function loadPluginRows(db: D1Database, ids: string[]): Promise<Map<string, PluginRow>> {
+  const byId = new Map<string, PluginRow>();
+  if (ids.length === 0) return byId;
+  const placeholders = ids.map((_id, index) => `?${index + 1}`).join(', ');
+  const { results } = await db
+    .prepare(
+      `SELECT id, enabled, config_json, updated_at, last_run_at, last_error
+       FROM plugins WHERE id IN (${placeholders})`,
+    )
+    .bind(...ids)
+    .all<PluginRow>();
+  for (const row of results ?? []) byId.set(row.id, row);
+  return byId;
+}
+
+async function loadJobCounts(db: D1Database, ids: string[]): Promise<Map<string, JobCounts>> {
+  const byId = new Map<string, JobCounts>();
+  if (ids.length === 0) return byId;
+  const placeholders = ids.map((_id, index) => `?${index + 1}`).join(', ');
+  const { results } = await db
+    .prepare(
+      `SELECT plugin_id, status, COUNT(*) AS count
+       FROM plugin_jobs WHERE plugin_id IN (${placeholders})
+       GROUP BY plugin_id, status`,
+    )
+    .bind(...ids)
+    .all<JobCountRow>();
+  for (const row of results ?? []) {
+    const counts = byId.get(row.plugin_id) ?? emptyJobCounts();
+    if ((JOB_STATUSES as readonly string[]).includes(row.status)) {
+      const status = row.status as (typeof JOB_STATUSES)[number];
+      counts[status] += row.count;
+      counts.total += row.count;
+    }
+    byId.set(row.plugin_id, counts);
+  }
+  return byId;
+}
+
+function requirePlugin(id: string): PluginDefinition {
+  const plugin = findPluginDefinition(id);
+  if (!plugin) throw new AppError(404, 'NOT_FOUND', `Unknown plugin: ${id}`);
+  return plugin;
+}
+
+adminPluginRoutes.get('/', async (c) => {
+  const registry = listPluginDefinitions();
+  const ids = registry.map((plugin) => plugin.id);
+  const [rows, counts] = await Promise.all([
+    loadPluginRows(c.env.DB, ids),
+    loadJobCounts(c.env.DB, ids),
+  ]);
+  return c.json({
+    plugins: registry.map((plugin) =>
+      pluginPayload(plugin, rows.get(plugin.id), counts.get(plugin.id)),
+    ),
+  });
+});
+
+adminPluginRoutes.patch('/:id', async (c) => {
+  const plugin = requirePlugin(c.req.param('id'));
+  const body = patchPluginSchema.parse(await c.req.json().catch(() => ({})));
+  if (body.config !== undefined && plugin.configSchema !== undefined) {
+    const parsed = plugin.configSchema.safeParse(body.config);
+    if (!parsed.success) {
+      const detail = parsed.error.issues
+        .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+        .join('; ');
+      throw new AppError(400, 'INVALID_ARGUMENT', detail);
+    }
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const existing = (await loadPluginRows(c.env.DB, [plugin.id])).get(plugin.id);
+  const nextEnabled =
+    body.enabled ?? (existing ? existing.enabled === 1 : plugin.defaultEnabled === true);
+  const nextConfigJson =
+    body.config !== undefined
+      ? JSON.stringify(body.config)
+      : (existing?.config_json ??
+        (plugin.defaultConfig === undefined ? null : JSON.stringify(plugin.defaultConfig)));
+
+  await c.env.DB.prepare(
+    `INSERT INTO plugins (id, enabled, config_json, updated_at)
+     VALUES (?1, ?2, ?3, ?4)
+     ON CONFLICT(id) DO UPDATE SET
+       enabled = excluded.enabled,
+       config_json = excluded.config_json,
+       updated_at = excluded.updated_at`,
+  )
+    .bind(plugin.id, nextEnabled ? 1 : 0, nextConfigJson, now)
+    .run();
+
+  if (!nextEnabled) {
+    // Disabling a plugin must not leave actions armed: a DNS switch scheduled before the toggle
+    // should not fire minutes later.
+    await c.env.DB.prepare(
+      `UPDATE plugin_jobs SET status = 'cancelled', updated_at = ?2
+       WHERE plugin_id = ?1 AND status = 'pending'`,
+    )
+      .bind(plugin.id, now)
+      .run();
+  }
+
+  const [rows, counts] = await Promise.all([
+    loadPluginRows(c.env.DB, [plugin.id]),
+    loadJobCounts(c.env.DB, [plugin.id]),
+  ]);
+  return c.json({ plugin: pluginPayload(plugin, rows.get(plugin.id), counts.get(plugin.id)) });
+});
+
+adminPluginRoutes.get('/:id/jobs', async (c) => {
+  const plugin = requirePlugin(c.req.param('id'));
+  const limitParam = Number.parseInt(c.req.query('limit') ?? '20', 10);
+  const limit = Number.isFinite(limitParam) ? Math.min(Math.max(limitParam, 1), 100) : 20;
+  const { results } = await c.env.DB.prepare(
+    `SELECT j.id, j.key, j.monitor_id, j.due_at, j.status, j.attempts, j.last_error,
+            j.created_at, j.updated_at, m.name AS monitor_name
+     FROM plugin_jobs j
+     LEFT JOIN monitors m ON m.id = j.monitor_id
+     WHERE j.plugin_id = ?1
+     ORDER BY j.id DESC LIMIT ?2`,
+  )
+    .bind(plugin.id, limit)
+    .all<{
+      id: number;
+      key: string;
+      monitor_id: number | null;
+      due_at: number;
+      status: string;
+      attempts: number;
+      last_error: string | null;
+      created_at: number;
+      updated_at: number;
+      monitor_name: string | null;
+    }>();
+  return c.json({ jobs: results ?? [] });
+});
+
+adminPluginRoutes.post('/:id/jobs/:jobId/cancel', async (c) => {
+  const plugin = requirePlugin(c.req.param('id'));
+  const jobId = Number.parseInt(c.req.param('jobId'), 10);
+  if (!Number.isFinite(jobId)) {
+    throw new AppError(400, 'INVALID_ARGUMENT', 'Invalid job id');
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const result = await c.env.DB.prepare(
+    `UPDATE plugin_jobs SET status = 'cancelled', updated_at = ?3
+     WHERE id = ?1 AND plugin_id = ?2 AND status = 'pending'`,
+  )
+    .bind(jobId, plugin.id, now)
+    .run();
+  if ((result.meta?.changes ?? 0) === 0) {
+    const existing = await c.env.DB.prepare(
+      'SELECT id FROM plugin_jobs WHERE id = ?1 AND plugin_id = ?2',
+    )
+      .bind(jobId, plugin.id)
+      .first<{ id: number }>();
+    if (!existing) throw new AppError(404, 'NOT_FOUND', 'Job not found');
+    throw new AppError(409, 'CONFLICT', 'Only pending jobs can be cancelled');
+  }
+  return c.json({ ok: true, id: jobId });
+});

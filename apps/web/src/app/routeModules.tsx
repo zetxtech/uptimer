@@ -41,6 +41,11 @@ export const AdminProbes = preloadablePage(async () => {
   return { default: mod.AdminProbes };
 });
 
+export const AdminPlugins = preloadablePage(async () => {
+  const mod = await import('../pages/AdminPlugins');
+  return { default: mod.AdminPlugins };
+});
+
 export const IncidentHistoryPage = preloadablePage(async () => {
   const mod = await import('../pages/IncidentHistoryPage');
   return { default: mod.IncidentHistoryPage };
@@ -87,6 +92,7 @@ export const adminRouteModules = [
   AdminAnalytics,
   AdminHeartbeats,
   AdminProbes,
+  AdminPlugins,
   AdminReporting,
   AdminMonitorDetail,
   AdminIncidentDetail,

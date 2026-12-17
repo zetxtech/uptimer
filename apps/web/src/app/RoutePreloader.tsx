@@ -6,6 +6,8 @@ import {
   fetchAdminMonitorAnalytics,
   fetchAdminMonitorOutages,
   fetchAdminMonitors,
+  fetchAdminPluginJobs,
+  fetchAdminPlugins,
   fetchAdminProbeHistory,
   fetchAdminProbes,
   fetchAdminSettings,
@@ -71,6 +73,18 @@ function adminDataTasks(): PreloadTask[] {
         queryFn: () => fetchAllAdminMonitors(),
       }),
     () => queryClient.prefetchQuery({ queryKey: ['admin-probes'], queryFn: fetchAdminProbes }),
+    () => queryClient.prefetchQuery({ queryKey: ['admin-plugins'], queryFn: fetchAdminPlugins }),
+    async () => {
+      const plugins = queryClient.getQueryData<Awaited<ReturnType<typeof fetchAdminPlugins>>>([
+        'admin-plugins',
+      ]);
+      const first = plugins?.plugins[0]?.id;
+      if (first === undefined) return;
+      await queryClient.prefetchQuery({
+        queryKey: ['admin-plugin-jobs', first],
+        queryFn: () => fetchAdminPluginJobs(first),
+      });
+    },
     async () => {
       const monitors = queryClient.getQueryData<Awaited<ReturnType<typeof fetchAllAdminMonitors>>>([
         'admin-monitors',

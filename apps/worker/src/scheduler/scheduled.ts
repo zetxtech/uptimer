@@ -19,6 +19,7 @@ import {
 } from '../monitor/screenshot';
 import { heartbeatDeadlineAt } from '../monitor/heartbeat';
 import { incidentStatementsForOutageAction } from '../monitor/outage-incident';
+import { runPluginPass } from '../plugins/runner';
 import {
   computeNextState,
   resolveStateMachineConfig,
@@ -2121,6 +2122,11 @@ export async function runScheduledTick(env: Env, ctx: ExecutionContext): Promise
 
   if (!(await hasSchedulableMonitors(env.DB))) {
     await queueIdleWork();
+    // Plugins have their own clock: events and due actions must still be handled on a tick that
+    // has no monitors to check (this path returns before the scheduler lease is taken).
+    await runPluginPass(env, now).catch((err) => {
+      console.warn('scheduled: plugin pass failed', err);
+    });
     return;
   }
 
@@ -2138,6 +2144,7 @@ export async function runScheduledTick(env: Env, ctx: ExecutionContext): Promise
     logPrefix: 'scheduled',
   });
 
+  let leaseLost = false;
   try {
     const useRuntimeFragmentPipeline = shouldUseScheduledRuntimeFragmentPipeline(env);
 
@@ -2390,11 +2397,20 @@ export async function runScheduledTick(env: Env, ctx: ExecutionContext): Promise
     }
   } catch (err) {
     if (err instanceof LeaseLostError) {
+      leaseLost = true;
       console.warn(err.message);
       return;
     }
     throw err;
   } finally {
+    // Operator plugins observe the events this tick produced and run their due actions. The pass
+    // is awaited (a plugin must not overlap another tick) but bounded, and its failures never
+    // break the scheduler. While the lease is lost, another instance owns the tick.
+    if (!leaseLost) {
+      await runPluginPass(env, now).catch((err) => {
+        console.warn('scheduled: plugin pass failed', err);
+      });
+    }
     await schedulerLease.stop().catch((err) => {
       console.warn('scheduled: lease renewal task failed', err);
     });

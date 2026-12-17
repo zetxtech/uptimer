@@ -73,11 +73,20 @@ Every change must:
 - Admin Token goes only in Workers Secrets or `.dev.vars` (local). Never in Git, D1, or frontend code.
 - Cloudflare API credentials for local Dev operations are stored in `.env` (gitignored). Load them only for required Wrangler commands; never print, commit, copy into docs, or expose token values in tool output.
 - Local operational notes belong in `Develop/Local-Development-Experience.md` (gitignored) and must record only paths/procedures, never actual secret values.
-- Webhook signing secrets must reference Worker secrets — never store in the database.
+- Webhook signing secrets must reference Worker secrets — never store in the database. The same rule applies to plugin configuration: reference secrets by name, never store values.
 
 ---
 
-## 7. Change Description Format
+## 7. Plugins
+
+- Plugin code lives in the repository under `plugins/<plugin-id>/` (one folder per plugin, API module re-exports `z`) and is registered in `apps/worker/src/plugins/registry.ts`.
+- Runtime state (enabled flag, configuration, queued actions) lives in D1 (`plugins`, `plugin_jobs`, `plugin_kv`, migration 0054) and is managed from the admin **插件 / Plugins** page; no redeploy is needed to toggle or configure a plugin.
+- Read `plugins/README.md` before writing or modifying a plugin: it documents the hook contract, job semantics (retries, idempotency, disable cancels pending actions) and the bundled Cloudflare DNS failover plugin.
+- The runner executes inside the minute scheduled tick (`apps/worker/src/plugins/runner.ts`): keep hooks idempotent and bounded, never let a plugin failure break the scheduler, and keep plugin code free of secrets.
+
+---
+
+## 8. Change Description Format
 
 When reporting changes, include:
 
