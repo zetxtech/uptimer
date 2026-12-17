@@ -659,17 +659,14 @@ export function NotificationChannelForm({
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-sm text-ink dark:text-ink-2">
-                <input
-                  type="checkbox"
-                  checked={showAdvancedTelegram}
-                  onChange={(e) => setShowAdvancedTelegram(e.target.checked)}
-                />
-                <span>{t('notification_form.advanced_options')}</span>
-              </label>
-
-              {showAdvancedTelegram && (
-                <div className="space-y-4 border-t border-line pt-4">
+              <FormCollapse
+                id="notification-channel-telegram-advanced"
+                title={t('notification_form.advanced_options')}
+                compact
+                open={showAdvancedTelegram}
+                onToggle={() => setShowAdvancedTelegram((previous) => !previous)}
+              >
+                <div className="space-y-4">
                   <div>
                     <label className={labelClass}>
                       {t('notification_form.telegram_token_source')}
@@ -772,50 +769,22 @@ export function NotificationChannelForm({
                     </div>
                   </div>
 
-                  <div>
-                    <label className={labelClass}>
-                      {t('notification_form.enabled_events_optional')}
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {allEvents.map((ev) => (
-                        <label
-                          key={ev}
-                          className="flex items-center gap-2 text-sm text-ink dark:text-ink-2"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={enabledEvents.includes(ev)}
-                            onChange={() => toggleEnabledEvent(ev)}
-                          />
-                          <span>{ev}</span>
-                        </label>
-                      ))}
-                    </div>
-                    <div className={FIELD_HELP_CLASS}>
-                      {t('notification_form.enabled_events_help')}
-                    </div>
-                  </div>
-
                   <div className="space-y-2">
-                    <label className="flex items-center gap-2 text-sm text-ink dark:text-ink-2">
-                      <input
-                        type="checkbox"
-                        checked={telegramDisableNotification}
-                        onChange={(e) => setTelegramDisableNotification(e.target.checked)}
-                      />
-                      <span>{t('notification_form.telegram_disable_notification')}</span>
-                    </label>
-                    <label className="flex items-center gap-2 text-sm text-ink dark:text-ink-2">
-                      <input
-                        type="checkbox"
-                        checked={telegramProtectContent}
-                        onChange={(e) => setTelegramProtectContent(e.target.checked)}
-                      />
-                      <span>{t('notification_form.telegram_protect_content')}</span>
-                    </label>
+                    <CheckboxRow
+                      id="notification-channel-telegram-disable-notification"
+                      label={t('notification_form.telegram_disable_notification')}
+                      checked={telegramDisableNotification}
+                      onChange={setTelegramDisableNotification}
+                    />
+                    <CheckboxRow
+                      id="notification-channel-telegram-protect-content"
+                      label={t('notification_form.telegram_protect_content')}
+                      checked={telegramProtectContent}
+                      onChange={setTelegramProtectContent}
+                    />
                   </div>
                 </div>
-              )}
+              </FormCollapse>
             </>
           ) : (
             <>

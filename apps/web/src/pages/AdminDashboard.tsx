@@ -3222,6 +3222,7 @@ export function AdminDashboard() {
                         />
                         <SettingsRow
                           label={t('admin_settings.state_machine.failures_to_down')}
+                          help={t('admin_settings.state_machine.failures_help')}
                           control={
                             <input
                               type="number"
@@ -3259,6 +3260,7 @@ export function AdminDashboard() {
                         />
                         <SettingsRow
                           label={t('admin_settings.state_machine.successes_to_up')}
+                          help={t('admin_settings.state_machine.successes_help')}
                           control={
                             <input
                               type="number"
