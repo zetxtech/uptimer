@@ -36,6 +36,11 @@ export const AdminAnalytics = preloadablePage(async () => {
   return { default: mod.AdminAnalytics };
 });
 
+export const AdminPluginDetail = preloadablePage(async () => {
+  const mod = await import('../pages/AdminPluginDetail');
+  return { default: mod.AdminPluginDetail };
+});
+
 export const AdminCloudflare = preloadablePage(async () => {
   const mod = await import('../pages/AdminCloudflare');
   return { default: mod.AdminCloudflare };

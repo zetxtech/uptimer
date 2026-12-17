@@ -1248,6 +1248,9 @@ const en = {
   'cloudflare_usage.config_failed': 'Could not save the Cloudflare account.',
   'cloudflare_usage.footnote':
     'Limits shown are the Workers Free plan quotas for the whole account (all Workers, databases and namespaces), not just Uptimer.',
+  'plugins.back': 'Back to plugins',
+  'plugins.configure': 'Configure',
+  'plugins.not_found': 'This plugin is not registered.',
   'plugins.title': 'Plugins',
   'plugins.subtitle':
     'Automation written for this deployment: plugins react to monitor events and can act on external systems. Code lives under plugins/ in the repository; enable and configure it here.',
@@ -2686,6 +2689,9 @@ const zhCn: CompleteMessages = {
   'cloudflare_usage.config_failed': '保存 Cloudflare 账号失败。',
   'cloudflare_usage.footnote':
     '上面显示的是整个账号的 Workers 免费额度（所有 Worker、数据库与命名空间），不只是 Uptimer 自身。',
+  'plugins.back': '返回插件列表',
+  'plugins.configure': '配置',
+  'plugins.not_found': '没有找到这个插件。',
   'plugins.title': '插件',
   'plugins.subtitle':
     '为这套部署编写的自动化：插件响应监控项事件并可以操作外部系统。代码位于仓库的 plugins/ 目录，在这里开关和配置。',
@@ -4116,6 +4122,9 @@ const zhTw: CompleteMessages = {
   'cloudflare_usage.config_failed': '儲存 Cloudflare 帳號失敗。',
   'cloudflare_usage.footnote':
     '上面顯示的是整個帳號的 Workers 免費額度（所有 Worker、資料庫與命名空間），不只是 Uptimer 本身。',
+  'plugins.back': '返回外掛清單',
+  'plugins.configure': '設定',
+  'plugins.not_found': '找不到這個外掛。',
   'plugins.title': '外掛',
   'plugins.subtitle':
     '為這套部署撰寫的自動化：外掛會回應監控項事件，並可操作外部系統。程式碼位於倉庫的 plugins/ 目錄，在這裡開關與設定。',
@@ -4748,6 +4757,9 @@ const ja: LocaleMessages = {
   'cloudflare_usage.config_failed': 'Cloudflare アカウントを保存できませんでした。',
   'cloudflare_usage.footnote':
     '表示している上限はアカウント全体の Workers Free 枠（すべての Worker、データベース、ネームスペース）で、Uptimer だけの値ではありません。',
+  'plugins.back': 'プラグイン一覧へ',
+  'plugins.configure': '設定',
+  'plugins.not_found': 'このプラグインは登録されていません。',
   'plugins.title': 'プラグイン',
   'plugins.subtitle':
     'このデプロイ向けに書かれた自動化です。プラグインは監視項目のイベントに反応し、外部システムを操作できます。コードはリポジトリの plugins/ にあり、ここで有効化と設定を行います。',
@@ -5293,6 +5305,9 @@ const es: LocaleMessages = {
   'cloudflare_usage.config_failed': 'No se pudo guardar la cuenta de Cloudflare.',
   'cloudflare_usage.footnote':
     'Los límites mostrados son las cuotas del plan Workers Free para toda la cuenta (todos los Workers, bases de datos y espacios de nombres), no solo Uptimer.',
+  'plugins.back': 'Volver a los complementos',
+  'plugins.configure': 'Configurar',
+  'plugins.not_found': 'Este complemento no está registrado.',
   'plugins.title': 'Complementos',
   'plugins.subtitle':
     'Automatización escrita para esta instalación: los complementos reaccionan a los eventos de los monitores y pueden actuar sobre sistemas externos. El código está en plugins/ del repositorio; aquí se habilita y se configura.',

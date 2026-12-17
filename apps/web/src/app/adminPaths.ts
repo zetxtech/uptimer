@@ -33,6 +33,7 @@ export const ADMIN_ANALYTICS_PATH = `${ADMIN_PATH}/analytics`;
 export const ADMIN_PROBES_PATH = `${ADMIN_PATH}/probes`;
 export const ADMIN_PLUGINS_PATH = `${ADMIN_PATH}/plugins`;
 export const ADMIN_CLOUDFLARE_PATH = `${ADMIN_PATH}/cloudflare`;
+export const ADMIN_PLUGIN_DETAIL_ROUTE = `${ADMIN_PATH}/plugins/:pluginId`;
 export const ADMIN_HEARTBEATS_PATH = `${ADMIN_PATH}/heartbeats`;
 export const ADMIN_REPORTING_PATH = `${ADMIN_PATH}/reporting`;
 export const ADMIN_MONITOR_DETAIL_ROUTE = `${ADMIN_PATH}/monitors/:id`;
@@ -50,4 +51,8 @@ export function adminIncidentDetailPath(incidentId: number): string {
 
 export function adminSimilarIncidentsPath(groupId: number): string {
   return `${ADMIN_PATH}/similar-incidents/${groupId}`;
+}
+
+export function adminPluginDetailPath(pluginId: string): string {
+  return `${ADMIN_PATH}/plugins/${encodeURIComponent(pluginId)}`;
 }
