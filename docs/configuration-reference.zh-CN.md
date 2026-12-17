@@ -41,10 +41,11 @@ Uptimer 所有可配置参数，按部署时、运行时、本地开发分类。
 
 ### Secrets
 
-| 名称          | 必需 | 说明                                                             |
-| ------------- | ---- | ---------------------------------------------------------------- |
-| `ADMIN_TOKEN` | 是   | 管理员 API Bearer Token                                          |
-| `CRON_KEY`    | 否   | 用于通过 HTTP 手动触发 Cron 的安全密钥；为空时不可通过 HTTP 触发 |
+| 名称                         | 必需 | 说明                                                                                                                                    |
+| ---------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_TOKEN`                | 是   | 管理员 API Bearer Token                                                                                                                 |
+| `CRON_KEY`                   | 否   | 用于通过 HTTP 手动触发 Cron 的安全密钥；为空时不可通过 HTTP 触发                                                                        |
+| `CLOUDFLARE_ANALYTICS_TOKEN` | 否   | 具备 **Account Analytics 读取**权限的 API 令牌，供管理后台「Cloudflare 用量」页面使用。密钥名可在该页面里修改；不配置时页面只显示提示。 |
 
 如果设置了 `CRON_KEY`，也可以通过 HTTP 触发调度任务（适合配合第三方计划任务，或在 Cloudflare
 Cron 触发不可用时兜底）：
@@ -97,6 +98,8 @@ Cron 触发不可用时兜底）：
 | `admin_default_overview_range`    | 管理后台总览默认时间范围                                    |
 | `admin_default_monitor_range`     | 管理后台监控详情默认时间范围                                |
 | `uptime_rating_level`             | 可用率评级阈值                                              |
+| `cf_usage_account_id`             | 「Cloudflare 用量」页面使用的 Cloudflare 账号 ID            |
+| `cf_usage_token_secret`           | 该页面所用 API 令牌的 Worker 密钥名                         |
 
 ## 5. 本地开发
 

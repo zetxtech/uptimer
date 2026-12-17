@@ -60,6 +60,7 @@ English | **[中文](README.zh-CN.md)**
 - Notification channel management with test button
 - Analytics with uptime/latency charts and CSV export
 - System settings (site title, timezone, thresholds, retention)
+- Cloudflare usage panel (Workers, D1, Durable Objects, KV) against the free-plan limits
 
 ## Architecture
 

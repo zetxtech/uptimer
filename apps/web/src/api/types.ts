@@ -725,6 +725,47 @@ export interface AdminPluginMonitorActionsResponse {
   actions: AdminPluginMonitorAction[];
 }
 
+export type CloudflareUsageUnit = 'count' | 'ms_per_request' | 'bytes' | 'gb_s';
+
+export type CloudflareUsageMetricKey =
+  | 'workers_requests'
+  | 'workers_cpu'
+  | 'd1_rows_read'
+  | 'd1_rows_written'
+  | 'do_requests'
+  | 'do_duration'
+  | 'kv_reads'
+  | 'kv_writes'
+  | 'kv_deletes'
+  | 'kv_lists'
+  | 'd1_storage'
+  | 'kv_storage';
+
+export type CloudflareUsageMetric = {
+  key: CloudflareUsageMetricKey;
+  value: number;
+  limit: number | null;
+  unit: CloudflareUsageUnit;
+  series: Array<{ t: number; v: number }>;
+};
+
+export type CloudflareUsageResponse = {
+  configured: boolean;
+  token_present: boolean;
+  account_id: string | null;
+  token_secret: string;
+  fetched_at: number | null;
+  cached: boolean;
+  series_hours: number;
+  metrics: CloudflareUsageMetric[];
+  errors: string[];
+};
+
+export type CloudflareUsageConfig = {
+  account_id: string;
+  token_secret: string;
+};
+
 export interface AdminPluginsResponse {
   plugins: AdminPlugin[];
 }

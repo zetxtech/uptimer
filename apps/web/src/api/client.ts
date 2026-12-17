@@ -11,6 +11,8 @@ import type {
   AdminProbeTokenRotation,
   AdminSettings,
   AdminSettingsResponse,
+  CloudflareUsageConfig,
+  CloudflareUsageResponse,
   EventMetadata,
   FetchAdminIncidentsOptions,
   AdminIncidentsResponse,
@@ -1090,6 +1092,23 @@ export async function fetchAdminMonitorOutages(
     },
   );
   return handleResponse<MonitorOutagesResponse>(res);
+}
+
+export async function fetchCloudflareUsage(): Promise<CloudflareUsageResponse> {
+  const res = await fetch(`${API_BASE}/admin/cloudflare/usage`, { headers: getAuthHeaders() });
+  return handleResponse<CloudflareUsageResponse>(res);
+}
+
+export async function putCloudflareUsageConfig(input: {
+  account_id: string;
+  token_secret?: string;
+}): Promise<{ ok: boolean; config: CloudflareUsageConfig }> {
+  const res = await fetch(`${API_BASE}/admin/cloudflare/config`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(input),
+  });
+  return handleResponse<{ ok: boolean; config: CloudflareUsageConfig }>(res);
 }
 
 export async function fetchAdminSettings(): Promise<AdminSettingsResponse> {

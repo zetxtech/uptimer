@@ -5,6 +5,7 @@ import {
   ADMIN_ANALYTICS_PATH,
   ADMIN_HEARTBEATS_PATH,
   ADMIN_PATH,
+  ADMIN_CLOUDFLARE_PATH,
   ADMIN_PLUGINS_PATH,
   ADMIN_PROBES_PATH,
   ADMIN_REPORTING_PATH,
@@ -27,6 +28,7 @@ export type AdminNavKey =
   | 'reporting'
   | 'heartbeats'
   | 'plugins'
+  | 'cloudflare'
   | 'status';
 
 type NavItem = {
@@ -53,6 +55,8 @@ const NAV_ICONS: Record<AdminNavKey, string> = {
   reporting:
     'M3.75 3v11.25A2.25 2.25 0 0 0 6 16.5h2.25M3.75 3h-1.5m1.5 0h16.5m0 0h1.5m-1.5 0v11.25A2.25 2.25 0 0 1 18 16.5h-2.25m-7.5 0h7.5m-7.5 0-1 3m8.5-3 1 3m0 0 .5 1.5m-.5-1.5h-9.5m0 0-.5 1.5m.75-9 3-3 2.148 2.148A12.061 12.061 0 0 1 16.5 7.605',
   plugins: 'M9 3v4m6-4v4M6 7h12v4a6 6 0 0 1-12 0V7zm6 10v4',
+  cloudflare:
+    'M17.5 18h-11a3.5 3.5 0 0 1-.6-6.95A5 5 0 0 1 15.7 9.6 4.2 4.2 0 0 1 22 13.6 4.4 4.4 0 0 1 17.5 18Z',
   status: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z',
 };
 
@@ -102,6 +106,12 @@ const NAV_ITEMS: NavItem[] = [
   },
   { key: 'plugins', to: ADMIN_PLUGINS_PATH, labelKey: 'plugins.title', icon: NAV_ICONS.plugins },
   {
+    key: 'cloudflare',
+    to: ADMIN_CLOUDFLARE_PATH,
+    labelKey: 'cloudflare_usage.title',
+    icon: NAV_ICONS.cloudflare,
+  },
+  {
     key: 'settings',
     to: `${ADMIN_PATH}?tab=settings`,
     labelKey: 'admin_dashboard.tab.settings',
@@ -114,7 +124,10 @@ const NAV_GROUPS: Array<{ labelKey: MessageKey; keys: AdminNavKey[] }> = [
   { labelKey: 'admin_nav.monitoring', keys: ['monitors', 'heartbeats', 'probes'] },
   { labelKey: 'admin_nav.operations', keys: ['incidents', 'maintenance'] },
   { labelKey: 'admin_nav.insights', keys: ['analytics', 'reporting'] },
-  { labelKey: 'admin_nav.manage', keys: ['notifications', 'plugins', 'settings', 'status'] },
+  {
+    labelKey: 'admin_nav.manage',
+    keys: ['notifications', 'plugins', 'cloudflare', 'settings', 'status'],
+  },
 ];
 
 function NavIcon({ path, className = 'h-4 w-4' }: { path: string; className?: string }) {

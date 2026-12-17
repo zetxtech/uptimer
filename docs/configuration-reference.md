@@ -41,10 +41,11 @@ Source: `.github/workflows/deploy.yml`
 
 ### Secrets
 
-| Name          | Required | Description                                                                                   |
-| ------------- | -------- | --------------------------------------------------------------------------------------------- |
-| `ADMIN_TOKEN` | Yes      | Admin API Bearer Token                                                                        |
-| `CRON_KEY`    | No       | Security key for manually triggering HTTP crons. When empty, HTTP cron triggers are disabled. |
+| Name                         | Required | Description                                                                                                                                                                      |
+| ---------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_TOKEN`                | Yes      | Admin API Bearer Token                                                                                                                                                           |
+| `CRON_KEY`                   | No       | Security key for manually triggering HTTP crons. When empty, HTTP cron triggers are disabled.                                                                                    |
+| `CLOUDFLARE_ANALYTICS_TOKEN` | No       | API token with **Account Analytics: Read**, used by the admin **Cloudflare usage** panel. The secret name is configurable in that panel; without it the panel only shows a hint. |
 
 If `CRON_KEY` is set, the scheduled work can also be triggered over HTTP - useful with a
 third-party scheduler or when the Cloudflare cron trigger is unavailable:
@@ -98,6 +99,8 @@ Configurable via Admin API: `PATCH /api/v1/admin/settings`
 | `admin_default_overview_range`    | Default time range for admin overview                           |
 | `admin_default_monitor_range`     | Default time range for admin monitor detail                     |
 | `uptime_rating_level`             | Uptime rating thresholds                                        |
+| `cf_usage_account_id`             | Cloudflare account ID shown by the Cloudflare usage panel       |
+| `cf_usage_token_secret`           | Worker secret name holding that panel's API token               |
 
 ## 5. Local Development
 
