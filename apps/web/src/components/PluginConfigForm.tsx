@@ -4,7 +4,7 @@
 // The plugins list is a card overview; PluginConfigForm and PluginJobRow render on the detail page.
 
 import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
   cancelAdminPluginJob,
@@ -637,6 +637,7 @@ function formatStoredRuleValue(
   raw: unknown,
   monitors: Array<{ id: number; name: string }>,
   t: MaybeTranslate,
+  optionLabels: Record<string, string>,
 ): string {
   const monitorName = (value: unknown): string => {
     const key = String(value);
@@ -664,8 +665,14 @@ function formatStoredRuleValue(
         .filter((text) => text !== '')
         .join('；');
     }
-    default:
-      return raw === undefined || raw === null ? '' : String(raw);
+    default: {
+      if (raw === undefined || raw === null) return '';
+      const key = String(raw);
+      // A select fed by optionsFrom holds an id (an account, a zone): show the name the options
+      // list carries, not the raw id. A select with static options shows its (localized) label.
+      const staticLabel = field.options?.find((option) => option.value === key)?.label;
+      return optionLabels[key] ?? staticLabel ?? key;
+    }
   }
 }
 
@@ -702,6 +709,36 @@ export function PluginConfigForm({ plugin }: { plugin: AdminPlugin }) {
     id: monitor.id,
     name: monitor.name,
   }));
+
+  // For the read-only overview: selects whose choices come from the plugin (an account id, a zone
+  // id) need the option labels so the summary can show names instead of ids.
+  const optionFields = useMemo(
+    () =>
+      plugin.entry_editing === 'monitorMenu'
+        ? entryFields.filter(
+            (field) =>
+              field.type === 'select' &&
+              field.optionsFrom !== undefined &&
+              (field.optionsContext === undefined || field.optionsContext.length === 0),
+          )
+        : [],
+    [plugin.entry_editing, entryFields],
+  );
+  const optionLabelEntries = useQueries({
+    queries: optionFields.map((field) => ({
+      queryKey: ['admin-plugin-options', plugin.id, field.optionsFrom ?? '', '{}'],
+      queryFn: () => fetchAdminPluginOptions(plugin.id, field.optionsFrom ?? ''),
+      staleTime: 60_000,
+    })),
+  });
+  const optionLabelsByField = useMemo(() => {
+    const out: Record<string, Record<string, string>> = {};
+    optionFields.forEach((field, index) => {
+      const options = optionLabelEntries[index]?.data?.options ?? [];
+      out[field.key] = Object.fromEntries(options.map((option) => [option.value, option.label]));
+    });
+    return out;
+  }, [optionFields, optionLabelEntries]);
 
   const savedSnapshot = useMemo(
     () =>
@@ -875,9 +912,7 @@ export function PluginConfigForm({ plugin }: { plugin: AdminPlugin }) {
             {t('plugins.entries_managed_in_menu')}
           </p>
           {entries.length === 0 ? (
-            <p className="mt-3 text-[12px] text-ink-3">
-              {t('plugins.entries_empty_in_menu')}
-            </p>
+            <p className="mt-3 text-[12px] text-ink-3">{t('plugins.entries_empty_in_menu')}</p>
           ) : (
             <ul className="mt-3 space-y-3">
               {entries.map((entry) => (
@@ -890,6 +925,7 @@ export function PluginConfigForm({ plugin }: { plugin: AdminPlugin }) {
                           entry.values[field.key],
                           monitors,
                           t,
+                          optionLabelsByField[field.key] ?? {},
                         );
                         if (text === '') return null;
                         return (
