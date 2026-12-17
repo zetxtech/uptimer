@@ -563,7 +563,7 @@ export function NotificationChannelForm({
           </div>
 
           {preset === 'custom' ? (
-            <>
+            <div className="space-y-6">
               <div>
                 <label className={labelClass}>{t('notification_form.webhook_url')}</label>
                 <input
@@ -625,9 +625,9 @@ export function NotificationChannelForm({
                 )}
                 <div className={FIELD_HELP_CLASS}>{t('notification_form.headers_help')}</div>
               </div>
-            </>
+            </div>
           ) : preset === 'telegram' ? (
-            <>
+            <div className="space-y-6">
               {!telegramUsesSecretRef && (
                 <div>
                   <label className={labelClass}>{t('notification_form.telegram_bot_token')}</label>
@@ -785,9 +785,9 @@ export function NotificationChannelForm({
                   </div>
                 </div>
               </FormCollapse>
-            </>
+            </div>
           ) : (
-            <>
+            <div className="space-y-6">
               {preset === 'bark' && (
                 <div>
                   <label className={labelClass}>{t('notification_form.bark_server')}</label>
@@ -947,16 +947,16 @@ export function NotificationChannelForm({
                   </div>
                 </>
               )}
-            </>
+            </div>
           )}
         </FormRow>
 
-        <FormRow
-          label={t('notification_form.section_delivery')}
-          description={t('notification_form.section_delivery_hint')}
-        >
-          {preset !== 'telegram' && (
-            <>
+        {preset !== 'telegram' && (
+          <FormRow
+            label={t('notification_form.section_delivery')}
+            description={t('notification_form.section_delivery_hint')}
+          >
+            <div className="space-y-6">
               <div>
                 <label className={labelClass}>{t('notification_form.timeout_ms')}</label>
                 <div className="w-28">
@@ -1013,9 +1013,9 @@ export function NotificationChannelForm({
                   </div>
                 </div>
               )}
-            </>
-          )}
-        </FormRow>
+            </div>
+          </FormRow>
+        )}
 
         <FormRow
           label={t('notification_form.section_events')}

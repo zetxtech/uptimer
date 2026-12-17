@@ -383,7 +383,7 @@ export function FormPageShell({
   const failure = error ?? (issues.length > 0 ? issues.join(' · ') : undefined);
 
   return (
-    <div className="ui-form-page mx-auto w-full max-w-[52rem] px-5 pb-20 pt-4 sm:px-7">
+    <div className="ui-form-page mx-auto w-full max-w-[52rem] px-5 pb-20 pt-9 sm:px-7">
       <button
         type="button"
         onClick={onBack}

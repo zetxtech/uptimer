@@ -364,7 +364,7 @@ a {
 
 @media (min-width: 768px) {
   .ui-monitor-form-page {
-    top: 52px;
+    top: 0;
     left: 17rem;
     z-index: 30;
   }
