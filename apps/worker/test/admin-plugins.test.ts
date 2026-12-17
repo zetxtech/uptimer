@@ -137,7 +137,11 @@ describe('admin plugin routes', () => {
       expect(plugin.entry_fields.find((field) => field.key === 'candidates')).toMatchObject({
         type: 'rows',
       });
-      expect(plugin.monitor_actions.map((action) => action.key)).toEqual(['configure', 'check']);
+      expect(plugin.monitor_actions.map((action) => action.key)).toEqual([
+        'configure',
+        'check',
+        'log',
+      ]);
       expect(plugin.monitor_actions[0]).toMatchObject({ label: 'Configure DNS failover' });
       expect(plugin.monitor_actions[0]?.form?.fields).toHaveLength(9);
       expect(plugin.monitor_actions[1]).toEqual({ key: 'check', label: 'Check DNS records' });
@@ -371,7 +375,7 @@ describe('admin plugin routes', () => {
           plugin_locales?: Record<string, { name: string; actions?: Record<string, unknown> }>;
         }>;
       };
-      expect(actions.actions.map((action) => action.key)).toEqual(['configure', 'check']);
+      expect(actions.actions.map((action) => action.key)).toEqual(['configure', 'check', 'log']);
       expect(actions.actions[0]).toMatchObject({
         plugin_id: 'cloudflare-dns-failover',
         key: 'configure',
@@ -388,8 +392,14 @@ describe('admin plugin routes', () => {
         ).plugin_locales?.['zh-CN']?.actions?.configure?.submitLabel,
       ).toBe('保存规则');
       expect(actions.actions[1]).toMatchObject({ key: 'check', label: 'Check DNS records' });
+      expect(actions.actions[2]).toMatchObject({
+        key: 'log',
+        label: 'View switch history',
+        panel: { columns: { at: 'Time', kind: 'Type', record: 'Record', detail: 'Details' } },
+      });
       expect(actions.actions[0]?.plugin_locales?.['zh-CN']?.actions).toHaveProperty('configure');
       expect(actions.actions[1]?.plugin_locales?.['zh-CN']?.actions).toHaveProperty('check');
+      expect(actions.actions[2]?.plugin_locales?.['zh-CN']?.actions).toHaveProperty('log');
 
       // No token is stored in this environment, so the action reports that instead of failing.
       const run = await request(
@@ -546,6 +556,16 @@ describe('admin plugin routes', () => {
         { monitor_id: 1, values: { record_name: 'nope' } },
       );
       expect(valuesForCheck.status).toBe(400);
+
+      const logPanel = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/actions/log/load',
+        'POST',
+        { monitor_id: 1, locale: 'zh-CN' },
+      );
+      expect(logPanel.status).toBe(200);
+      expect(await logPanel.json()).toEqual({
+        panel: { columns: ['at', 'kind', 'record', 'detail'], rows: [] },
+      });
 
       const loadUnknown = await request(
         '/api/v1/admin/plugins/cloudflare-dns-failover/actions/nope/load',

@@ -128,19 +128,19 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 
 `definePlugin` fields:
 
-| Field                | Meaning                                                                                              |
-| -------------------- | ---------------------------------------------------------------------------------------------------- |
-| `id`                 | Stable identifier used in the database and the UI.                                                   |
-| `name`               | Display name; `locales` can override it per language (`en`, `zh-CN`, `zh-TW`, `ja`, `es`).           |
-| `description`        | One or two sentences for the plugin list.                                                            |
-| `defaultEnabled`     | Whether a freshly registered plugin starts enabled. Default `false`.                                 |
-| `timeoutMs`          | Budget for a single hook or job run; default 10s. A timeout is recorded as a plugin error.           |
-| `settingsFields`     | Global settings form (tokens, names, shared parameters) — saved once as `ctx.settings`.              |
-| `entryFields`        | Per-rule form — the card grows a rules list; each rule is `ctx.entries[i]` with a stable `id`.       |
-| `listOptions`        | Supplies the choices for fields that declare `optionsFrom`, called with the current settings.        |
-| `monitorActions`     | Entries this plugin adds to a monitor's row menu (the "…" button); one with a `form` opens a dialog. |
-| `loadsMonitorAction` | Current values for such a dialog, for the monitor it was opened on.                                  |
-| `runsMonitorAction`  | Runs one of those menu entries for a monitor; return `{ message }` to show it as a toast.            |
+| Field                | Meaning                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------ |
+| `id`                 | Stable identifier used in the database and the UI.                                                     |
+| `name`               | Display name; `locales` can override it per language (`en`, `zh-CN`, `zh-TW`, `ja`, `es`).             |
+| `description`        | One or two sentences for the plugin list.                                                              |
+| `defaultEnabled`     | Whether a freshly registered plugin starts enabled. Default `false`.                                   |
+| `timeoutMs`          | Budget for a single hook or job run; default 10s. A timeout is recorded as a plugin error.             |
+| `settingsFields`     | Global settings form (tokens, names, shared parameters) — saved once as `ctx.settings`.                |
+| `entryFields`        | Per-rule form — the card grows a rules list; each rule is `ctx.entries[i]` with a stable `id`.         |
+| `listOptions`        | Supplies the choices for fields that declare `optionsFrom`, called with the current settings.          |
+| `monitorActions`     | Entries this plugin adds to a monitor's row menu (the "…" button); one with a `form` opens a dialog.   |
+| `loadsMonitorAction` | Current values for such a dialog, or the rows for a read-only panel, for the monitor it was opened on. |
+| `runsMonitorAction`  | Runs one of those menu entries for a monitor; return `{ message }` to show it as a toast.              |
 
 ### Configuration fields
 
@@ -196,7 +196,10 @@ Hooks:
 
 - `loadsMonitorAction(ctx, input)` — an action with a `form` was opened: return `{ values }` to
   prefill its dialog for this monitor (return `{}` or nothing when nothing is configured yet, so
-  the field defaults apply). Optional — without it a form starts empty.
+  the field defaults apply). For an action that declares `panel` instead of `form`, return
+  `{ panel: { rows, columns? } }` — the UI renders the rows as a read-only table (a log or a
+  report) with nothing to submit. Optional — without it a form starts empty and a panel starts
+  with no rows.
 - `runsMonitorAction(ctx, input)` — an operator clicked one of your `monitorActions` in a monitor's
   row menu. `input` carries `key`, the `monitor`, its current `state`, the UI `locale`, and — for
   actions with a `form` — the validated `values` from the dialog. Return `{ message: '…' }` to show
@@ -253,8 +256,10 @@ could go instead of trusting a fixed standby value:
   the winning candidate. On recovery the previous value and type are restored (unless the monitor
   was paused or the record was edited by hand while the failover was active).
 - **Monitor menu** — every monitor row gets **Configure DNS failover** (a dialog that creates the
-  rule for that monitor, or edits the existing one) and **Check DNS records** (the current record
-  plus a live probe of every candidate).
+  rule for that monitor, or edits the existing one), **Check DNS records** (the current record
+  plus a live probe of every candidate) and **View switch history** (the latest switches,
+  restores and failures with their times and details, newest first — kept in the plugin's key
+  store, last 40 entries).
 
 Setup:
 

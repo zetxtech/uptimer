@@ -68,8 +68,8 @@ export function PluginActionDialog({
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const valuesQuery = useQuery({
-    queryKey: ['plugin-action-values', action.plugin_id, action.key, monitor.id],
-    queryFn: () => loadPluginMonitorAction(action.plugin_id, action.key, monitor.id),
+    queryKey: ['plugin-action-values', action.plugin_id, action.key, monitor.id, locale],
+    queryFn: () => loadPluginMonitorAction(action.plugin_id, action.key, monitor.id, locale),
     staleTime: 0,
   });
 
@@ -111,6 +111,84 @@ export function PluginActionDialog({
   const title = localizedAction?.label ?? action.label;
   const submitLabel = localizedAction?.submitLabel ?? action.form?.submit_label ?? t('common.save');
   const localizedFields = localizedPlugin?.fields;
+
+  if (action.panel) {
+    const panel = valuesQuery.data?.panel;
+    const rows = panel?.rows ?? [];
+    const columns = panel?.columns ?? (rows[0] ? Object.keys(rows[0]) : []);
+    const columnLabel = (key: string) =>
+      action.plugin_locales?.[locale]?.actions?.[action.key]?.columns?.[key] ??
+      action.panel?.columns?.[key] ??
+      key;
+    const description =
+      action.plugin_locales?.[locale]?.actions?.[action.key]?.description ??
+      action.panel.description;
+    return (
+      <PublicDialog
+        label={title}
+        onClose={onClose}
+        panelClassName="w-[min(94vw,760px)] max-h-[86vh] overflow-y-auto"
+      >
+        <div className="p-5">
+          <h2 className="text-[16px] font-semibold text-ink">{title}</h2>
+          <p className="mt-1 text-[12px] text-ink-3">
+            {action.plugin_name} · {monitor.name} #{monitor.id}
+          </p>
+          {description ? (
+            <p className="mt-2 max-w-[640px] text-[13px] leading-5 text-ink-2">{description}</p>
+          ) : null}
+
+          {valuesQuery.isLoading ? (
+            <div className="mt-4 space-y-2">
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-full" />
+            </div>
+          ) : valuesQuery.isError ? (
+            <p className="mt-4 text-[13px] text-status-down">
+              {valuesQuery.error instanceof Error
+                ? valuesQuery.error.message
+                : String(valuesQuery.error)}
+            </p>
+          ) : rows.length === 0 ? (
+            <p className="mt-4 text-[13px] text-ink-3">{t('plugins.panel_empty')}</p>
+          ) : (
+            <div className="mt-4 overflow-x-auto rounded-lg border border-line">
+              <table className="w-full text-left text-[12px]">
+                <thead className="bg-surface-2 text-ink-3">
+                  <tr>
+                    {columns.map((column) => (
+                      <th key={column} className="whitespace-nowrap px-3 py-2 font-medium">
+                        {columnLabel(column)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row, index) => (
+                    <tr key={index} className="border-t border-line align-top">
+                      {columns.map((column) => (
+                        <td key={column} className="px-3 py-2 text-ink-2">
+                          {row[column] === null || row[column] === undefined
+                            ? '—'
+                            : String(row[column])}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <div className="mt-5 flex items-center justify-end">
+            <Button size="sm" variant="secondary" onClick={onClose}>
+              {t('common.close')}
+            </Button>
+          </div>
+        </div>
+      </PublicDialog>
+    );
+  }
 
   return (
     <PublicDialog

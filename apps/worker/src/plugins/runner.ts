@@ -10,6 +10,7 @@ import type { Env } from '../env';
 import { buildActionFormSchema } from './config';
 import {
   type PluginActionInput,
+  type PluginMonitorLoaderInput,
   type PluginActionOutcome,
   type PluginConfigFieldOption,
   type PluginContext,
@@ -413,19 +414,36 @@ export async function loadPluginMonitorActionValues(
   state: PluginMonitorState | null,
   config: PluginConfigState,
   now: number,
-): Promise<{ ok: true; values: Record<string, unknown> } | { ok: false; error: string }> {
+  locale?: PluginMonitorLoaderInput['locale'],
+): Promise<
+  | { ok: true; values?: Record<string, unknown>; panel?: { rows: unknown[]; columns?: string[] } }
+  | { ok: false; error: string }
+> {
   const action = (plugin.monitorActions ?? []).find((item) => item.key === actionKey);
   if (!action) return { ok: false, error: `unknown action: ${actionKey}` };
-  if (!action.form) return { ok: false, error: `action has no form: ${actionKey}` };
-  if (!plugin.loadsMonitorAction) return { ok: true, values: {} };
+  if (!action.form && !action.panel) {
+    return { ok: false, error: `action has no form or panel: ${actionKey}` };
+  }
+  if (!plugin.loadsMonitorAction) {
+    return action.panel ? { ok: true, panel: { rows: [] } } : { ok: true, values: {} };
+  }
   const ctx = buildContext(env, plugin, config, now);
   try {
     const loaded = await withTimeout(
       `${plugin.id}.loadsMonitorAction`,
       plugin.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS,
-      () => plugin.loadsMonitorAction?.(ctx, { key: actionKey, monitor, state }),
+      () =>
+        plugin.loadsMonitorAction?.(ctx, {
+          key: actionKey,
+          monitor,
+          state,
+          ...(locale === undefined ? {} : { locale }),
+        }),
     );
-    return { ok: true, values: loaded?.values ?? {} };
+    if (action.panel) {
+      return { ok: true, panel: loaded && 'panel' in loaded ? loaded.panel : { rows: [] } };
+    }
+    return { ok: true, values: loaded && 'values' in loaded ? (loaded.values ?? {}) : {} };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -460,6 +478,9 @@ export async function runPluginMonitorAction(
   if (values !== undefined && !action.form) {
     return { ok: false, error: `action takes no values: ${actionKey}` };
   }
+  if (action.panel && values !== undefined) {
+    return { ok: false, error: `action takes no values: ${actionKey}` };
+  }
   let parsedValues: Record<string, unknown> | undefined;
   if (values !== undefined && action.form) {
     const parsed = buildActionFormSchema(action.form.fields).safeParse(values);
@@ -487,7 +508,12 @@ export async function runPluginMonitorAction(
           ...(parsedValues === undefined ? {} : { values: parsedValues }),
         }),
     );
-    const message = outcome && typeof outcome.message === 'string' ? outcome.message : undefined;
+    // A panel is only meaningful from loadsMonitorAction; a run that returns one is treated as
+    // having nothing to say.
+    const message =
+      outcome && 'message' in outcome && typeof outcome.message === 'string'
+        ? outcome.message
+        : undefined;
     return message === undefined ? { ok: true } : { ok: true, message };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };

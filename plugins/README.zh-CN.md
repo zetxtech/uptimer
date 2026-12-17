@@ -138,7 +138,7 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 | `entryFields`        | 每个条目的表单；卡片上出现可增删的条目列表，每条是 `ctx.entries[i]`，带稳定 `id`。      |
 | `listOptions`        | 为声明了 `optionsFrom` 的字段提供可选值，可读取当前设置。                               |
 | `monitorActions`     | 往每个监控项行菜单（仪表盘的「⋯」按钮）里加的动作项；带 `form` 的动作会先弹配置对话框。 |
-| `loadsMonitorAction` | 为该对话框提供当前值（按被点击的监控项）。                                              |
+| `loadsMonitorAction` | 为该对话框（或只读面板）提供当前值/数据行（按被点击的监控项）。                         |
 | `runsMonitorAction`  | 执行上面某个动作；返回 `{ message }` 会以提示形式展示给操作者。                         |
 
 ### 配置项（字段类型）
@@ -187,7 +187,9 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 - `runScheduled(ctx, run)` — 执行 `ctx.schedule` 排队的到期动作。
 
 - `loadsMonitorAction(ctx, input)` — 带 `form` 的动作被打开时调用：返回 `{ values }` 作为对话框的初值
-  （该监控项还没有配置时返回 `{}` 或不返回，让字段默认值生效）。可选；不实现则对话框从空开始。
+  （该监控项还没有配置时返回 `{}` 或不返回，让字段默认值生效）。声明 `panel` 而不是 `form` 的动作返回
+  `{ panel: { rows, columns? } }`——界面会把它们渲染成只读表格（日志、报表），没有可提交的内容。可选；
+  不实现则对话框从空开始、面板没有数据。
 - `runsMonitorAction(ctx, input)` — 操作者在监控项行菜单里点了你声明的 `monitorActions`。`input` 带上
   `key`、被点的 `monitor`、它当前的 `state`、界面 `locale`，带 `form` 的动作还会带上对话框校验后的
   `values`；返回 `{ message: '…' }` 会以提示展示。只有启用中的插件才会出现在菜单里。
@@ -233,8 +235,9 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
   候选（各发一次请求，按期望状态码列表和可选的正则校验响应），**最快且健康**的那个胜出：候选是 IP 时写成
   A/AAAA 记录，是主机名时写成 CNAME。不需要选区域或记录类型——区域由记录名自动识别，类型随获胜候选决定。
   恢复后切回原来的值和类型（监控项被暂停、或切换期间有人手动改过记录，则不动）。
-- **监控项菜单**：每个监控项行的「⋯」菜单里有「配置 DNS 切换」（对话框，给这个监控项新建规则或修改已有的
-  那条）和「检查 DNS 记录」（显示当前记录值，并实时探测每个候选）。
+- **监控项菜单**：每个监控项行的「⋯」菜单里有三项——「配置 DNS 切换」（对话框，给这个监控项新建规则或
+  修改已有的那条）、「检查 DNS 记录」（显示当前记录值，并实时探测每个候选）和「查看切换记录」（最近的
+  切换、恢复与失败记录，含时间与详情，最新在上；存在插件自己的 key 存储里，保留最近 40 条）。
 
 使用步骤：
 

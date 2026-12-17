@@ -19,8 +19,19 @@ export type PluginLocaleText = {
     string,
     { label?: string; description?: string; options?: Record<string, string> }
   >;
-  /** Per-action label overrides, keyed by monitor action key. */
-  actions?: Record<string, { label?: string; submitLabel?: string }>;
+  /**
+   * Per-action label overrides, keyed by monitor action key. A panel action can also translate
+   * its panel's supporting line (`description`) and its columns (`columns`, keyed by column key).
+   */
+  actions?: Record<
+    string,
+    {
+      label?: string;
+      submitLabel?: string;
+      description?: string;
+      columns?: Record<string, string>;
+    }
+  >;
 };
 
 /**
@@ -194,6 +205,16 @@ export type PluginMonitorAction = {
     /** Submit button label; the UI uses "Save" when omitted. */
     submitLabel?: string;
   };
+  /**
+   * Opens a read-only panel instead of a form: the plugin supplies the rows to show (a log, a
+   * report). The operator cannot submit anything; the panel has just a close button.
+   */
+  panel?: {
+    /** One supporting sentence shown under the panel title. */
+    description?: string;
+    /** Optional translated strings for the column keys in `rows`, keyed by column key. */
+    columns?: Record<string, string>;
+  };
 };
 
 export type PluginActionInput = {
@@ -206,11 +227,27 @@ export type PluginActionInput = {
   values?: Record<string, unknown>;
 };
 
+/** Input passed to `loadsMonitorAction`, which also receives the locale. */
+export type PluginMonitorLoaderInput = {
+  key: string;
+  monitor: PluginMonitorSummary;
+  state: PluginMonitorState | null;
+  locale?: PluginLocale;
+};
+
 export type PluginMonitorActionForm = {
   values: Record<string, unknown>;
 };
 
-export type PluginActionOutcome = { message?: string } | void;
+export type PluginMonitorActionPanel = {
+  panel: {
+    rows: Array<Record<string, string | number | boolean | null>>;
+    /** Keys of `rows`, in display order. When omitted the first row's keys are used. */
+    columns?: string[];
+  };
+};
+
+export type PluginActionOutcome = { message?: string } | PluginMonitorActionPanel | void;
 
 export type PluginKv = {
   get: (key: string) => Promise<unknown | null>;
@@ -295,12 +332,17 @@ export type PluginDefinition<
   monitorActions?: readonly PluginMonitorAction[];
   /**
    * Current values for an action's dialog, for the monitor it was clicked on (`{}` when the
-   * monitor has nothing configured yet, so the field defaults apply).
+   * monitor has nothing configured yet, so the field defaults apply). For an action that opens a
+   * panel, this returns the panel's rows (`{ panel: { rows, columns } }`).
    */
   loadsMonitorAction?(
     ctx: PluginContext<Settings, Entry>,
-    input: { key: string; monitor: PluginMonitorSummary; state: PluginMonitorState | null },
-  ): Promise<PluginMonitorActionForm | void> | PluginMonitorActionForm | void;
+    input: PluginMonitorLoaderInput,
+  ):
+    | Promise<PluginMonitorActionForm | PluginMonitorActionPanel | void>
+    | PluginMonitorActionForm
+    | PluginMonitorActionPanel
+    | void;
   /** Runs a monitor menu action. Return a message to show the operator as a toast. */
   runsMonitorAction?(
     ctx: PluginContext<Settings, Entry>,

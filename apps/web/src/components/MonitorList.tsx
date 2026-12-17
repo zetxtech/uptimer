@@ -824,7 +824,7 @@ export function MonitorList({
                           icon="M9 3v4m6-4v4M6 7h12v4a6 6 0 0 1-12 0V7zm6 10v4"
                           onClick={() => {
                             close();
-                            if (action.form) {
+                            if (action.form || action.panel) {
                               onConfigurePluginAction?.(action, monitor);
                               return;
                             }

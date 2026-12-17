@@ -1219,16 +1219,32 @@ export async function loadPluginMonitorAction(
   pluginId: string,
   actionKey: string,
   monitorId: number,
-): Promise<{ values: Record<string, unknown> }> {
+  locale?: SupportedLocale,
+): Promise<{
+  values?: Record<string, unknown>;
+  panel?: {
+    rows: Array<Record<string, string | number | boolean | null>>;
+    columns?: string[];
+  };
+}> {
   const res = await fetch(
     `${API_BASE}/admin/plugins/${encodeURIComponent(pluginId)}/actions/${encodeURIComponent(actionKey)}/load`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-      body: JSON.stringify({ monitor_id: monitorId }),
+      body: JSON.stringify({
+        monitor_id: monitorId,
+        ...(locale === undefined ? {} : { locale }),
+      }),
     },
   );
-  return handleResponse<{ values: Record<string, unknown> }>(res);
+  return handleResponse<{
+    values?: Record<string, unknown>;
+    panel?: {
+      rows: Array<Record<string, string | number | boolean | null>>;
+      columns?: string[];
+    };
+  }>(res);
 }
 
 export async function fetchAdminPluginJobs(

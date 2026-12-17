@@ -79,6 +79,7 @@ type PluginCtx = {
   kv: {
     get: (key: string) => Promise<unknown>;
     set: (key: string, value: unknown) => Promise<void>;
+    del: (key: string) => Promise<void>;
   };
   log: (message: string, data?: unknown) => void;
 };
@@ -411,6 +412,24 @@ function switchStateKey(entry: FailoverEntry): string {
   return `switch:${entry.id}`;
 }
 
+const LOG_KEY = 'switch_log';
+const LOG_LIMIT = 40;
+
+/** One line in the switch log: what happened, to which record, when, and how it went. */
+type SwitchLogEntry = {
+  at: number;
+  /** switch = pointed at a healthy candidate; restore = switched back on recovery; error = failed. */
+  kind: 'switch' | 'restore' | 'error';
+  record: string;
+  detail: string;
+};
+
+async function appendLog(ctx: PluginCtx, entry: Omit<SwitchLogEntry, 'at'>): Promise<void> {
+  const existing = ((await ctx.kv.get(LOG_KEY)) as SwitchLogEntry[] | null) ?? [];
+  const next: SwitchLogEntry[] = [{ ...entry, at: ctx.now }, ...existing].slice(0, LOG_LIMIT);
+  await ctx.kv.set(LOG_KEY, next);
+}
+
 type SwitchState = {
   previous_value: string;
   previous_type: string;
@@ -476,6 +495,16 @@ export default definePlugin({
       actions: {
         configure: { label: '配置 DNS 切换', submitLabel: '保存规则' },
         check: { label: '检查 DNS 记录' },
+        log: {
+          label: '查看切换记录',
+          description: '最近的 DNS 切换、恢复和失败记录（最新在上）。',
+          columns: {
+            at: '时间',
+            kind: '类型',
+            record: '记录',
+            detail: '详情',
+          },
+        },
       },
     },
     'zh-TW': {
@@ -512,6 +541,16 @@ export default definePlugin({
       actions: {
         configure: { label: '設定 DNS 切換', submitLabel: '儲存規則' },
         check: { label: '檢查 DNS 記錄' },
+        log: {
+          label: '查看切換記錄',
+          description: '最近的 DNS 切換、恢復與失敗記錄（最新在上）。',
+          columns: {
+            at: '時間',
+            kind: '類型',
+            record: '記錄',
+            detail: '詳情',
+          },
+        },
       },
     },
   },
@@ -556,6 +595,14 @@ export default definePlugin({
       },
     },
     { key: 'check', label: 'Check DNS records' },
+    {
+      key: 'log',
+      label: 'View switch history',
+      panel: {
+        description: 'Recent DNS switches, restores and failures — newest first.',
+        columns: { at: 'Time', kind: 'Type', record: 'Record', detail: 'Details' },
+      },
+    },
   ],
 
   async listOptions(ctx, input) {
@@ -569,6 +616,27 @@ export default definePlugin({
   },
 
   async loadsMonitorAction(ctx, input) {
+    if (input.key === 'log') {
+      const typed = ctx as unknown as PluginCtx;
+      const chinese = isChinese(input.locale);
+      const log = ((await typed.kv.get(LOG_KEY)) as SwitchLogEntry[] | null) ?? [];
+      // The log is per rule set: only entries about the record this monitor's rule controls are
+      // relevant, but an operator may also look before configuring a rule — show everything.
+      const kindLabel: Record<SwitchLogEntry['kind'], string> = chinese
+        ? { switch: '切换', restore: '恢复', error: '失败' }
+        : { switch: 'switch', restore: 'restore', error: 'error' };
+      return {
+        panel: {
+          columns: ['at', 'kind', 'record', 'detail'],
+          rows: log.map((entry) => ({
+            at: new Date(entry.at * 1000).toISOString().replace('T', ' ').slice(0, 19),
+            kind: kindLabel[entry.kind] ?? entry.kind,
+            record: entry.record,
+            detail: entry.detail,
+          })),
+        },
+      };
+    }
     if (input.key !== 'configure') return;
     const found = (ctx.entries as FailoverEntry[]).find((item) =>
       item.monitors.includes(input.monitor.id),
@@ -726,6 +794,16 @@ export default definePlugin({
           content: state.previous_value,
         });
         await ctx.kv.del(switchStateKey(entry));
+        const restoreLocale = (await typed.kv.get(LOCALE_KEY)) as PluginLocale | null;
+        await appendLog(typed, {
+          kind: 'restore',
+          record: entry.record_name,
+          detail: failureText(
+            isChinese(restoreLocale ?? undefined),
+            `${state.candidate} → ${state.previous_value}（监控项恢复）`,
+            `${state.candidate} → ${state.previous_value} (monitor recovered)`,
+          ),
+        });
         ctx.log(`restored ${entry.record_name} to ${state.previous_value}`);
       }
     },
@@ -762,19 +840,24 @@ export default definePlugin({
       .sort((a, b) => a.duration_ms - b.duration_ms);
     const winner = healthy[0];
     if (!winner) {
-      throw new Error(
-        failureText(
-          chinese,
-          `没有健康的候选地址：${describeProbes(probes)}`,
-          `no healthy candidate: ${describeProbes(probes)}`,
-        ),
+      const message = failureText(
+        chinese,
+        `没有健康的候选地址：${describeProbes(probes)}`,
+        `no healthy candidate: ${describeProbes(probes)}`,
       );
+      await appendLog(ctx, { kind: 'error', record: entry.record_name, detail: message });
+      throw new Error(message);
     }
     ctx.log(`probes: ${describeProbes(probes)}`);
 
+    const fail = async (message: string): Promise<never> => {
+      await appendLog(ctx, { kind: 'error', record: entry.record_name, detail: message });
+      throw new Error(message);
+    };
+
     const token = accountToken(ctx, entry.account_id);
     if (!token) {
-      throw new Error(
+      return fail(
         failureText(
           chinese,
           `账号 ${entry.account_id} 缺少 API 令牌密钥`,
@@ -783,10 +866,23 @@ export default definePlugin({
       );
     }
 
-    const zoneId = await resolveZoneId(ctx, token, entry.account_id, entry.record_name);
-    const record = await loadRecordByName(token, zoneId, entry.record_name);
+    let zoneId: string;
+    let record: CloudflareRecord | null;
+    try {
+      zoneId = await resolveZoneId(ctx, token, entry.account_id, entry.record_name);
+      record = await loadRecordByName(token, zoneId, entry.record_name);
+    } catch (err) {
+      return fail(
+        failureText(
+          chinese,
+          `查询 DNS 记录失败：${err instanceof Error ? err.message : String(err)}`,
+          `could not read the DNS record: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      );
+      throw err;
+    }
     if (!record) {
-      throw new Error(
+      return fail(
         failureText(
           chinese,
           `找不到 DNS 记录 ${entry.record_name}`,
@@ -810,7 +906,29 @@ export default definePlugin({
       monitor_id: run.monitor.id,
       candidate: winner.candidate.host,
     } satisfies SwitchState);
-    await updateRecord(token, zoneId, record.id, target);
+    try {
+      await updateRecord(token, zoneId, record.id, target);
+    } catch (err) {
+      await appendLog(ctx, {
+        kind: 'error',
+        record: entry.record_name,
+        detail: failureText(
+          chinese,
+          `切换到 ${target.content} 失败：${err instanceof Error ? err.message : String(err)}`,
+          `switch to ${target.content} failed: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      });
+      throw err;
+    }
+    await appendLog(ctx, {
+      kind: 'switch',
+      record: entry.record_name,
+      detail: failureText(
+        chinese,
+        `${record.content} → ${target.content}（${winner.candidate.host}:${winner.candidate.port}，${winner.duration_ms}ms）`,
+        `${record.content} → ${target.content} (${winner.candidate.host}:${winner.candidate.port}, ${winner.duration_ms}ms)`,
+      ),
+    });
     ctx.log(
       `switched ${entry.record_name} from ${record.type} ${record.content} to ${target.type} ${target.content} ` +
         `(fastest healthy candidate, ${winner.duration_ms}ms)`,

@@ -728,7 +728,15 @@ export interface AdminPluginMonitorAction {
           string,
           { label?: string; description?: string; options?: Record<string, string> }
         >;
-        actions?: Record<string, { label?: string; submitLabel?: string }>;
+        actions?: Record<
+          string,
+          {
+            label?: string;
+            submitLabel?: string;
+            description?: string;
+            columns?: Record<string, string>;
+          }
+        >;
       }
     >
   >;
@@ -739,6 +747,11 @@ export interface AdminPluginMonitorAction {
   form?: {
     fields: AdminPluginConfigField[];
     submit_label?: string;
+  };
+  /** Present when the action opens a read-only panel (a log, a report) instead of a form. */
+  panel?: {
+    description?: string;
+    columns?: Record<string, string>;
   };
 }
 

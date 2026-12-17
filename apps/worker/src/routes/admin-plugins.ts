@@ -256,6 +256,7 @@ adminPluginRoutes.get('/monitor-actions', async (c) => {
                   : { submit_label: action.form.submitLabel }),
               },
             }),
+        ...(action.panel === undefined ? {} : { panel: action.panel }),
       })),
     );
   return c.json({ actions });
@@ -362,9 +363,11 @@ adminPluginRoutes.post('/:id/actions/:actionKey/load', async (c) => {
     target.state,
     parsed.config,
     Math.floor(Date.now() / 1000),
+    body.locale,
   );
   if (!result.ok) throw new AppError(400, 'INVALID_ARGUMENT', result.error);
-  return c.json({ values: result.values });
+  if (result.panel !== undefined) return c.json({ panel: result.panel });
+  return c.json({ values: result.values ?? {} });
 });
 
 adminPluginRoutes.post('/:id/actions/:actionKey', async (c) => {

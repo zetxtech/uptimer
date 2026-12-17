@@ -571,6 +571,78 @@ describe('cloudflare-dns-failover plugin', () => {
     expect(invalid.ok).toBe(false);
   });
 
+  it('records switches, restores and failures in the switch log panel', async () => {
+    const db = createDb();
+    const env = makeEnv(db);
+    mockCloudflare({
+      probeResponses: {
+        '203.0.113.10:8323': { delayMs: 30, status: 200 },
+        'backup.example.net:5344': { status: 200, delayMs: 5 },
+      },
+    });
+    db.exec(`
+      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
+      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 1000, '{"entry_id":"rule-1","locale":"zh-CN"}', 'pending', 0, 900, 900)
+    `);
+    await runPluginPass(env, 1_000, [cloudflareDnsFailover]);
+
+    const load = () =>
+      loadPluginMonitorActionValues(
+        env,
+        cloudflareDnsFailover,
+        'log',
+        MONITOR,
+        null,
+        { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
+        2_000,
+        'zh-CN',
+      );
+    const loaded = await load();
+    expect(loaded).toMatchObject({ ok: true });
+    const panel = (loaded as { panel: { columns: string[]; rows: Array<Record<string, string>> } })
+      .panel;
+    expect(panel.columns).toEqual(['at', 'kind', 'record', 'detail']);
+    expect(panel.rows).toHaveLength(1);
+    expect(panel.rows[0]).toMatchObject({
+      kind: '切换',
+      record: 'app.example.com',
+    });
+    expect(panel.rows[0]?.detail).toContain('198.51.100.1 → backup.example.net');
+
+    // A failing run adds an error row above the earlier switch (newest first).
+    mockCloudflare({
+      probeResponses: {
+        '203.0.113.10:8323': { status: 500 },
+        'backup.example.net:5344': { fail: true },
+      },
+    });
+    db.exec(`
+      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
+      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 2000, '{"entry_id":"rule-1","locale":"zh-CN"}', 'pending', 0, 900, 900)
+    `);
+    await runPluginPass(env, 2_000, [cloudflareDnsFailover]);
+    const afterFailure = (await load()) as {
+      panel: { rows: Array<Record<string, string>> };
+    };
+    expect(afterFailure.panel.rows).toHaveLength(2);
+    expect(afterFailure.panel.rows[0]?.kind).toBe('失败');
+    expect(afterFailure.panel.rows[0]?.detail).toContain('没有健康的候选地址');
+
+    // A panel action takes no values.
+    const withValues = await runPluginMonitorAction(
+      env,
+      cloudflareDnsFailover,
+      'log',
+      MONITOR,
+      null,
+      { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
+      2_000,
+      'zh-CN',
+      { anything: 1 },
+    );
+    expect(withValues.ok).toBe(false);
+  });
+
   it('reports the record and live probe results from the monitor menu action', async () => {
     const db = createDb();
     const env = makeEnv(db);
