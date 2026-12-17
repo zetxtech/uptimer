@@ -1564,14 +1564,18 @@ button,
 
 .ui-monitor-page-actions {
   display: flex;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 16px;
 }
 
 .ui-monitor-page-search {
   width: 265px;
-  flex: 0 0 265px;
+  min-width: 170px;
+  flex: 0 1 265px;
 }
 
 .ui-monitor-page-search .ui-search {
@@ -1868,6 +1872,7 @@ button,
   .ui-monitor-page-actions {
     width: 100%;
     flex-wrap: wrap;
+    justify-content: flex-start;
     gap: 8px;
   }
 
@@ -2495,6 +2500,17 @@ button,
   color: var(--color-text-muted);
 }
 
+/* The sidebar eats 17rem up to 1023px; keep the row link but drop the label so the name survives. */
+@media (max-width: 1023px) {
+  .ui-monitor-incident-pill {
+    padding: 0 9px;
+  }
+
+  .ui-monitor-incident-pill-label {
+    display: none;
+  }
+}
+
 /* Paused rows carry the reference amber indicator beside the frequency. */
 .ui-monitor-paused-badge {
   display: inline-flex;
@@ -3056,7 +3072,7 @@ button,
   display: none;
 }
 
-@media (max-width: 639px) {
+@media (max-width: 1023px) {
   .ui-incident-grid {
     grid-template-columns: 1.25rem minmax(0, 1fr) minmax(4rem, 23%) 68px;
     gap: 8px;
@@ -3416,12 +3432,7 @@ button,
   min-height: var(--admin-control-height);
 }
 
-@media (max-width: 639px) {
-  .ui-event-row {
-    gap: 8px;
-    padding-inline: 10px;
-  }
-
+@media (max-width: 1023px) {
   .ui-event-row-content {
     grid-template-columns: minmax(0, 1fr) minmax(4.5rem, 30%);
     gap: 4px 8px;
@@ -3433,11 +3444,21 @@ button,
 
   .ui-event-state {
     grid-column: 2;
-    font-size: calc(12px + var(--admin-font-step, 0px));
   }
 
   .ui-event-head .ui-event-state {
     display: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .ui-event-row {
+    gap: 8px;
+    padding-inline: 10px;
+  }
+
+  .ui-event-state {
+    font-size: calc(12px + var(--admin-font-step, 0px));
   }
 }
 /* Monitor detail: reference-style stat cards and uptime table. */

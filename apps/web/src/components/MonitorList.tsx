@@ -653,6 +653,8 @@ export function MonitorList({
               <Link
                 to={adminIncidentDetailPath(incident.id)}
                 className="ui-monitor-incident-pill"
+                aria-label={t('admin_dashboard.monitor_incident_open')}
+                title={t('admin_dashboard.monitor_incident_open')}
                 onClick={(event) => event.stopPropagation()}
               >
                 <span className="ui-monitor-incident-icon">
@@ -672,7 +674,9 @@ export function MonitorList({
                     <path strokeLinecap="round" d="M8 10.4h.01" />
                   </svg>
                 </span>
-                <span>{t('admin_dashboard.monitor_incident_open')}</span>
+                <span className="ui-monitor-incident-pill-label">
+                  {t('admin_dashboard.monitor_incident_open')}
+                </span>
                 <span className="ui-monitor-incident-caret" aria-hidden>
                   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8}>
                     <path

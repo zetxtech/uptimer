@@ -163,12 +163,12 @@ export function AdminHeartbeats() {
   return (
     <AdminShell active="heartbeats" layout="sidebar">
       <main className="mx-auto w-full max-w-[1120px] ui-admin-page px-5 pb-12">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
           <div className="min-w-0">
             <h1 className="ui-page-title">{t('heartbeats.title')}</h1>
             <p className="mt-2 max-w-[46rem] ui-admin-description">{t('heartbeats.subtitle')}</p>
           </div>
-          <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:flex-nowrap sm:items-center">
+          <div className="flex w-full min-w-0 flex-col gap-2 sm:ml-auto sm:w-auto sm:shrink-0 sm:flex-row sm:flex-nowrap sm:items-center">
             <AdminSearchField value={search} onChange={setSearch} label={t('heartbeats.search')} />
             <Button
               className="min-w-[104px] shrink-0 whitespace-nowrap"
