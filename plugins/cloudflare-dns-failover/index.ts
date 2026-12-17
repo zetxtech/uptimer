@@ -1,17 +1,32 @@
 /**
- * Cloudflare DNS failover.
+ * Cloudflare DNS failover with active candidate probing.
  *
- * Settings hold named Cloudflare accounts (one API token each — several accounts are fine).
- * Each rule pairs monitors with a record on one account: while a covered monitor stays down for
- * `after_minutes`, the record is switched to the standby value; on recovery it is switched back
- * (the previous value is kept in the plugin's key store, and a paused monitor is left alone).
+ * Settings hold named Cloudflare accounts (one API token each — several accounts are fine). Each
+ * rule points at one record of one account: `record_name` is the domain that gets switched, and a
+ * list of candidate addresses (IP or hostname, plus port and path) says where it may point instead.
  *
- * The monitor row menu gets a "check" action that reports what every rule covering that monitor
- * currently sees, without changing anything.
+ * When the covered monitor has been down for `after_minutes`, every candidate is probed for real —
+ * one HTTP request each, checked against the expected status and an optional body regex — and the
+ * fastest healthy candidate becomes the record's target: a bare IP candidate becomes an A/AAAA
+ * record, a hostname candidate becomes CNAME. The zone is resolved from the record name and the
+ * record type from the record itself, so operators never pick either by hand.
+ *
+ * On recovery the previous value (and type) is restored, unless the monitor was paused or someone
+ * changed the record manually while the failover was active.
+ *
+ * The monitor row menu gets "configure" (create or edit this monitor's rule in a dialog) and
+ * "check" (report the current record plus a live probe of every candidate).
  */
 import { definePlugin, type PluginLocale } from '../../apps/worker/src/plugins/api';
 
 const CLOUDFLARE_API_BASE = 'https://api.cloudflare.com/client/v4';
+
+/** How long a single candidate probe may take before it counts as failed. */
+const PROBE_TIMEOUT_MS = 5000;
+/** Only this much of a probe response is searched for the regex. */
+const PROBE_BODY_LIMIT = 64 * 1024;
+/** Zone lookups are cached in the plugin's key store for this long. */
+const ZONE_CACHE_SECONDS = 3600;
 
 type CloudflareRecord = {
   id: string;
@@ -33,23 +48,39 @@ type CloudflareEnvelope<T> = {
 
 type Account = { id: string; name: string; token_secret: string };
 
+type Candidate = {
+  id: string;
+  /** An IP address (then the record becomes A/AAAA) or a hostname (then it becomes CNAME). */
+  host: string;
+  port: number;
+  path: string;
+};
+
 type FailoverEntry = {
   id: string;
   monitors: number[];
   account_id: string;
   after_minutes: number;
-  zone_id: string;
   record_name: string;
-  record_type: 'A' | 'AAAA' | 'CNAME';
-  failover_value: string;
+  scheme: 'https' | 'http';
+  candidates: Candidate[];
+  expect_status: string;
+  expect_regex: string;
+  regex_mode: 'contains' | 'excludes';
   restore_on_recovery: boolean;
 };
 
 type PluginCtx = {
   env: unknown;
+  now: number;
   settings: { accounts: Account[] };
   entries: FailoverEntry[];
   setEntries: (entries: FailoverEntry[]) => Promise<void>;
+  kv: {
+    get: (key: string) => Promise<unknown>;
+    set: (key: string, value: unknown) => Promise<void>;
+  };
+  log: (message: string, data?: unknown) => void;
 };
 
 /** The rule fields, shared by the plugin settings page and the per-monitor configure dialog. */
@@ -72,40 +103,83 @@ const RULE_FIELDS = [
     default: 5,
   },
   {
-    key: 'zone_id',
-    type: 'select' as const,
-    label: 'Zone',
-    description: 'Zones of the account picked above.',
-    optionsFrom: 'zones',
-    optionsContext: ['account_id'],
-    section: 'monitorDown' as const,
-  },
-  {
     key: 'record_name',
     type: 'text' as const,
     label: 'Record name',
-    description: 'Full record name, for example app.example.com.',
-    section: 'monitorDown' as const,
+    description:
+      'The domain whose record is switched, for example app.example.com. The zone is found automatically.',
     placeholder: 'app.example.com',
   },
   {
-    key: 'record_type',
-    type: 'select' as const,
-    label: 'Record type',
+    key: 'candidates',
+    type: 'rows' as const,
+    label: 'Candidate addresses',
+    description:
+      'Where the domain may point instead. IP entries become A/AAAA records, hostnames become CNAME.',
     section: 'monitorDown' as const,
-    options: [
-      { value: 'A', label: 'A' },
-      { value: 'AAAA', label: 'AAAA' },
-      { value: 'CNAME', label: 'CNAME' },
+    rowFields: [
+      {
+        key: 'host',
+        type: 'text' as const,
+        label: 'Host',
+        placeholder: '203.0.113.5 or backup.example.net',
+      },
+      {
+        key: 'port',
+        type: 'number' as const,
+        label: 'Port',
+        min: 1,
+        max: 65535,
+        integer: true,
+        default: 443,
+      },
+      {
+        key: 'path',
+        type: 'text' as const,
+        label: 'Path',
+        description: 'Requested on the probe, for example /health.',
+        default: '/',
+      },
     ],
-    default: 'A',
   },
   {
-    key: 'failover_value',
-    type: 'text' as const,
-    label: 'Failover value',
-    description: 'What the record should point at after the switch, for example the standby IP.',
+    key: 'scheme',
+    type: 'select' as const,
+    label: 'Probe scheme',
     section: 'monitorDown' as const,
+    options: [
+      { value: 'https', label: 'https' },
+      { value: 'http', label: 'http' },
+    ],
+    default: 'https',
+  },
+  {
+    key: 'expect_status',
+    type: 'text' as const,
+    label: 'Expected status',
+    description: 'A status code, or several separated by commas, for example 200,301.',
+    section: 'monitorDown' as const,
+    default: '200',
+  },
+  {
+    key: 'expect_regex',
+    type: 'text' as const,
+    label: 'Body match',
+    description:
+      'Regular expression the response body must (or must not) match; empty skips the check.',
+    section: 'monitorDown' as const,
+    required: false,
+  },
+  {
+    key: 'regex_mode',
+    type: 'select' as const,
+    label: 'Body match mode',
+    section: 'monitorDown' as const,
+    options: [
+      { value: 'contains', label: 'Contains' },
+      { value: 'excludes', label: 'Does not contain' },
+    ],
+    default: 'contains',
   },
   {
     key: 'restore_on_recovery',
@@ -117,6 +191,19 @@ const RULE_FIELDS = [
     default: true,
   },
 ] as const;
+
+/** A rule created from a dialog may not have been through the settings form: fill the defaults. */
+function normalizeEntry(entry: FailoverEntry): FailoverEntry {
+  return {
+    ...entry,
+    scheme: entry.scheme === 'http' ? 'http' : 'https',
+    candidates: Array.isArray(entry.candidates) ? entry.candidates : [],
+    expect_status: entry.expect_status ?? '200',
+    expect_regex: entry.expect_regex ?? '',
+    regex_mode: entry.regex_mode === 'excludes' ? 'excludes' : 'contains',
+    restore_on_recovery: entry.restore_on_recovery !== false,
+  };
+}
 
 function isChinese(locale: PluginLocale | undefined): boolean {
   return locale === 'zh-CN' || locale === 'zh-TW';
@@ -162,26 +249,151 @@ async function cloudflareRequest<T>(token: string, path: string, init?: RequestI
   return body.result;
 }
 
-async function loadRecord(token: string, entry: FailoverEntry): Promise<CloudflareRecord | null> {
-  const query = new URLSearchParams({ type: entry.record_type, name: entry.record_name });
+/** Every DNS record with this exact name, whatever its type — the type is never asked for. */
+async function loadRecordByName(
+  token: string,
+  zoneId: string,
+  name: string,
+): Promise<CloudflareRecord | null> {
+  const query = new URLSearchParams({ name });
   const records = await cloudflareRequest<CloudflareRecord[]>(
     token,
-    `/zones/${encodeURIComponent(entry.zone_id)}/dns_records?${query.toString()}`,
+    `/zones/${encodeURIComponent(zoneId)}/dns_records?${query.toString()}`,
   );
   return records[0] ?? null;
 }
 
-async function updateRecordContent(
+async function updateRecord(
   token: string,
-  entry: FailoverEntry,
+  zoneId: string,
   recordId: string,
-  content: string,
+  patch: { type: string; content: string },
 ): Promise<void> {
   await cloudflareRequest<CloudflareRecord>(
     token,
-    `/zones/${encodeURIComponent(entry.zone_id)}/dns_records/${encodeURIComponent(recordId)}`,
-    { method: 'PATCH', body: JSON.stringify({ content }) },
+    `/zones/${encodeURIComponent(zoneId)}/dns_records/${encodeURIComponent(recordId)}`,
+    { method: 'PATCH', body: JSON.stringify(patch) },
   );
+}
+
+type ZoneCache = { fetched_at: number; zones: Array<{ id: string; name: string }> };
+
+/** Resolves the zone of a record name by matching it against the account's zones. */
+async function resolveZoneId(
+  ctx: PluginCtx,
+  token: string,
+  accountId: string,
+  recordName: string,
+): Promise<string> {
+  const cacheKey = `zones:${accountId}`;
+  let zones: Array<{ id: string; name: string }> = [];
+  const cached = (await ctx.kv.get(cacheKey)) as ZoneCache | null;
+  const fresh = cached !== null && ctx.now - cached.fetched_at < ZONE_CACHE_SECONDS;
+  if (fresh) {
+    zones = cached.zones;
+  } else {
+    const listed = await cloudflareRequest<CloudflareZone[]>(token, '/zones?per_page=50');
+    zones = listed.map((zone) => ({ id: zone.id, name: zone.name.toLowerCase() }));
+    await ctx.kv.set(cacheKey, { fetched_at: ctx.now, zones } satisfies ZoneCache);
+  }
+
+  const name = recordName.toLowerCase();
+  const match = zones
+    .filter((zone) => name === zone.name || name.endsWith(`.${zone.name}`))
+    .sort((a, b) => b.name.length - a.name.length)[0];
+  if (!match) {
+    throw new Error(`no zone in this account covers ${recordName} (checked ${zones.length} zones)`);
+  }
+  return match.id;
+}
+
+type ProbeResult = {
+  candidate: Candidate;
+  ok: boolean;
+  duration_ms: number;
+  status: number | null;
+  error: string | null;
+};
+
+function formatHostForUrl(host: string): string {
+  return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+}
+
+function parseExpectedStatuses(raw: string): number[] {
+  const codes = raw
+    .split(',')
+    .map((part) => Number.parseInt(part.trim(), 10))
+    .filter((code) => Number.isFinite(code));
+  return codes.length > 0 ? codes : [200];
+}
+
+/** Probes one candidate for real: one request, measured, checked against the rule's expectations. */
+async function probeCandidate(
+  scheme: 'https' | 'http',
+  candidate: Candidate,
+  entry: FailoverEntry,
+): Promise<ProbeResult> {
+  const path = candidate.path.trim() === '' ? '/' : candidate.path.trim();
+  const url = `${scheme}://${formatHostForUrl(candidate.host)}:${candidate.port}${path.startsWith('/') ? path : `/${path}`}`;
+  const started = Date.now();
+  try {
+    const response = await fetch(url, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      // Probes must never be answered from a cache — they decide which target goes live.
+      cf: { cacheTtl: 0 } as RequestInitCfProperties,
+    });
+    const durationMs = Date.now() - started;
+    const body = (await response.text().catch(() => '')).slice(0, PROBE_BODY_LIMIT);
+    const statusOk = parseExpectedStatuses(entry.expect_status).includes(response.status);
+    let regexOk = true;
+    const pattern = entry.expect_regex ?? '';
+    if (pattern !== '') {
+      try {
+        const regex = new RegExp(pattern);
+        const matches = regex.test(body);
+        regexOk = entry.regex_mode === 'excludes' ? !matches : matches;
+      } catch {
+        regexOk = false;
+      }
+    }
+    return {
+      candidate,
+      ok: statusOk && regexOk,
+      duration_ms: durationMs,
+      status: response.status,
+      error: statusOk ? (regexOk ? null : 'body did not match') : `status ${response.status}`,
+    };
+  } catch (err) {
+    return {
+      candidate,
+      ok: false,
+      duration_ms: Date.now() - started,
+      status: null,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function isIpAddress(host: string): boolean {
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
+  return host.includes(':') && /^[0-9a-fA-F:.]+$/.test(host);
+}
+
+/** Where the record should point when this candidate wins. */
+function targetForCandidate(candidate: Candidate): { type: string; content: string } {
+  if (!isIpAddress(candidate.host)) return { type: 'CNAME', content: candidate.host };
+  return { type: candidate.host.includes(':') ? 'AAAA' : 'A', content: candidate.host };
+}
+
+function describeProbes(results: ProbeResult[]): string {
+  return results
+    .map((result) =>
+      result.ok
+        ? `${result.candidate.host}:${result.candidate.port} ok ${result.duration_ms}ms`
+        : `${result.candidate.host}:${result.candidate.port} failed (${result.error})`,
+    )
+    .join('; ');
 }
 
 function jobKey(entry: FailoverEntry): string {
@@ -194,21 +406,24 @@ function switchStateKey(entry: FailoverEntry): string {
 
 type SwitchState = {
   previous_value: string;
+  previous_type: string;
   record_id: string;
+  zone_id: string;
   switched_at: number;
   monitor_id: number;
+  candidate: string;
 };
 
 export default definePlugin({
   id: 'cloudflare-dns-failover',
   name: 'Cloudflare DNS failover',
   description:
-    'Switches Cloudflare DNS records to a standby value when their monitors stay down, and back on recovery.',
+    'Probes a list of candidate targets while a monitor is down and points the record at the fastest healthy one.',
   locales: {
     'zh-CN': {
       name: 'Cloudflare DNS 故障切换',
       description:
-        '监控项持续故障超过设定时间后，把 Cloudflare DNS 记录切到备用值；恢复后可选切回。',
+        '监控项持续故障后，自动探测一组候选地址，把域名指向其中最快且健康的一个；恢复后可选切回。',
       fields: {
         accounts: {
           label: 'Cloudflare 账号',
@@ -222,13 +437,33 @@ export default definePlugin({
           label: '持续故障多久后切换（分钟）',
           description: '从故障开始计算；设 0 表示确认故障后立即切换。',
         },
-        zone_id: { label: '区域', description: '先在设置里配置账号，之后这里列出该账号的区域。' },
-        record_name: { label: '记录名', description: '要切换的完整记录名，例如 app.example.com。' },
-        record_type: { label: '记录类型' },
-        failover_value: { label: '备用值', description: '切换后记录的指向，例如备用 IP。' },
+        record_name: {
+          label: '记录名',
+          description: '要被切换的域名，例如 app.example.com；区域会自动识别。',
+        },
+        candidates: {
+          label: '候选地址',
+          description: '域名可能指向的目标。填 IP 会变成 A/AAAA 记录，填主机名会变成 CNAME。',
+        },
+        host: { label: '主机', description: 'IP 或主机名。' },
+        port: { label: '端口' },
+        path: { label: '路径', description: '探测时请求的路径，例如 /health。' },
+        expect_status: {
+          label: '期望状态码',
+          description: '可以填一个，或用英文逗号分隔多个，例如 200,301。',
+        },
+        expect_regex: {
+          label: '响应内容匹配',
+          description: '响应正文需要匹配（或不匹配）的正则；留空表示不校验。',
+        },
+        regex_mode: {
+          label: '内容匹配方式',
+          options: { contains: '包含', excludes: '不包含' },
+        },
+        scheme: { label: '探测协议', description: '探测候选地址时使用的协议。' },
         restore_on_recovery: {
           label: '恢复后切回原值',
-          description: '监控项恢复时把记录切回切换前的值；暂停监控项不会触发切回。',
+          description: '监控项恢复时把记录切回切换前的值；暂停的监控项不会触发切回。',
         },
       },
       actions: {
@@ -239,7 +474,7 @@ export default definePlugin({
     'zh-TW': {
       name: 'Cloudflare DNS 故障切換',
       description:
-        '監測器持續故障超過設定時間後，把 Cloudflare DNS 記錄切到備用值；恢復後可選切回。',
+        '監控項持續故障後，自動探測一組候選位址，把網域指向其中最快且健康的一個；恢復後可選切回。',
       fields: {
         accounts: {
           label: 'Cloudflare 帳號',
@@ -250,10 +485,21 @@ export default definePlugin({
         monitors: { label: '監控項' },
         account_id: { label: 'Cloudflare 帳號' },
         after_minutes: { label: '持續故障多久後切換（分鐘）' },
-        zone_id: { label: '區域' },
-        record_name: { label: '記錄名稱' },
-        record_type: { label: '記錄類型' },
-        failover_value: { label: '備用值' },
+        record_name: { label: '記錄名稱', description: '要被切換的網域；區域會自動識別。' },
+        candidates: {
+          label: '候選位址',
+          description: '填 IP 會變成 A/AAAA，填主機名會變成 CNAME。',
+        },
+        host: { label: '主機' },
+        port: { label: '連接埠' },
+        path: { label: '路徑' },
+        scheme: { label: '探測協定', description: '探測候選位址時使用的協定。' },
+        expect_status: { label: '期望狀態碼' },
+        expect_regex: { label: '回應內容比對' },
+        regex_mode: {
+          label: '內容比對方式',
+          options: { contains: '包含', excludes: '不包含' },
+        },
         restore_on_recovery: { label: '恢復後切回原值' },
       },
       actions: {
@@ -262,8 +508,9 @@ export default definePlugin({
       },
     },
   },
-  version: '3.0.0',
+  version: '4.0.0',
   defaultEnabled: false,
+  timeoutMs: 15_000,
 
   settingsFields: [
     {
@@ -308,73 +555,73 @@ export default definePlugin({
         label: account.name === '' ? account.token_secret : account.name,
       }));
     }
-    if (input.key === 'zones') {
-      const accountId =
-        typeof input.context?.account_id === 'string' ? input.context.account_id : '';
-      const token = accountToken(ctx as unknown as PluginCtx, accountId);
-      // No account or no token yet: the form falls back to free text instead of showing an error.
-      if (!token) return [];
-      const zones = await cloudflareRequest<CloudflareZone[]>(token, '/zones?per_page=50');
-      return zones.map((zone) => ({ value: zone.id, label: `${zone.name} (${zone.id})` }));
-    }
     return [];
   },
 
   async loadsMonitorAction(ctx, input) {
     if (input.key !== 'configure') return;
-    const entry = ctx.entries.find((item) => item.monitors.includes(input.monitor.id));
-    // Nothing configured for this monitor yet: the empty object lets the form start from the
-    // field defaults.
-    if (!entry) return { values: {} };
+    const found = (ctx.entries as FailoverEntry[]).find((item) =>
+      item.monitors.includes(input.monitor.id),
+    );
+    // Nothing configured for this monitor yet: {} lets the form start from the field defaults.
+    if (!found) return { values: {} };
+    const entry = normalizeEntry(found);
     return {
       values: {
         account_id: entry.account_id,
         after_minutes: entry.after_minutes,
-        zone_id: entry.zone_id,
         record_name: entry.record_name,
-        record_type: entry.record_type,
-        failover_value: entry.failover_value,
+        candidates: entry.candidates,
+        scheme: entry.scheme,
+        expect_status: entry.expect_status,
+        expect_regex: entry.expect_regex,
+        regex_mode: entry.regex_mode,
         restore_on_recovery: entry.restore_on_recovery,
       },
     };
   },
 
-  async runsMonitorAction(ctx, input) {
+  async runsMonitorAction(rawCtx, input) {
+    const ctx = rawCtx as unknown as PluginCtx;
+    const entries = ctx.entries.map((entry) => normalizeEntry(entry));
+
     if (input.key === 'configure') {
       const values = input.values as Partial<FailoverEntry> | undefined;
       if (!values) throw new Error('configure requires submitted values');
-      const rule = {
+      const rule: Omit<FailoverEntry, 'id' | 'monitors'> = {
         account_id: String(values.account_id ?? ''),
         after_minutes: Number(values.after_minutes ?? 5),
-        zone_id: String(values.zone_id ?? ''),
         record_name: String(values.record_name ?? ''),
-        record_type: (values.record_type ?? 'A') as FailoverEntry['record_type'],
-        failover_value: String(values.failover_value ?? ''),
+        scheme: values.scheme === 'http' ? 'http' : 'https',
+        candidates: Array.isArray(values.candidates) ? values.candidates : [],
+        expect_status: String(values.expect_status ?? '200'),
+        expect_regex: String(values.expect_regex ?? ''),
+        regex_mode: values.regex_mode === 'excludes' ? 'excludes' : 'contains',
         restore_on_recovery: values.restore_on_recovery !== false,
       };
-      const existing = ctx.entries.find((item) => item.monitors.includes(input.monitor.id));
+      const existing = entries.find((item) => item.monitors.includes(input.monitor.id));
       const next = existing
-        ? ctx.entries.map((item) => (item.id === existing.id ? { ...item, ...rule } : item))
-        : [...ctx.entries, { id: crypto.randomUUID(), monitors: [input.monitor.id], ...rule }];
-      // The runtime type of ctx.entries/ctx.setEntries is derived from the field declarations;
-      // this plugin narrows it to its own rule shape.
+        ? entries.map((item) => (item.id === existing.id ? { ...item, ...rule } : item))
+        : [...entries, { id: crypto.randomUUID(), monitors: [input.monitor.id], ...rule }];
       await ctx.setEntries(next as typeof ctx.entries);
       const chinese = isChinese(input.locale);
       return {
         message: chinese
-          ? `已保存：持续故障 ${rule.after_minutes} 分钟后切到 ${rule.failover_value}`
-          : `Saved: switches to ${rule.failover_value} after ${rule.after_minutes} minutes down`,
+          ? `已保存：持续故障 ${rule.after_minutes} 分钟后探测 ${rule.candidates.length} 个候选地址`
+          : `Saved: probes ${rule.candidates.length} candidates after ${rule.after_minutes} minutes down`,
       };
     }
+
     if (input.key !== 'check') return;
     const chinese = isChinese(input.locale);
-    const entries = ctx.entries.filter((entry) => entry.monitors.includes(input.monitor.id));
-    if (entries.length === 0) {
+    const covered = entries.filter((item) => item.monitors.includes(input.monitor.id));
+    if (covered.length === 0) {
       return { message: chinese ? '没有覆盖该监控项的规则' : 'No rule covers this monitor' };
     }
+
     const lines: string[] = [];
-    for (const entry of entries) {
-      const token = accountToken(ctx as unknown as PluginCtx, entry.account_id);
+    for (const entry of covered) {
+      const token = accountToken(ctx, entry.account_id);
       if (!token) {
         lines.push(
           chinese
@@ -383,47 +630,59 @@ export default definePlugin({
         );
         continue;
       }
-      const record = await loadRecord(token, entry);
-      if (!record) {
+      let record: CloudflareRecord | null = null;
+      try {
+        const zoneId = await resolveZoneId(ctx, token, entry.account_id, entry.record_name);
+        record = await loadRecordByName(token, zoneId, entry.record_name);
+      } catch (err) {
         lines.push(
-          chinese ? `${entry.record_name}：记录不存在` : `${entry.record_name}: record not found`,
+          chinese
+            ? `${entry.record_name}：${err instanceof Error ? err.message : String(err)}`
+            : `${entry.record_name}: ${err instanceof Error ? err.message : String(err)}`,
         );
         continue;
       }
-      const atFailover = record.content === entry.failover_value;
+      const probes = await Promise.all(
+        entry.candidates.map((candidate) => probeCandidate(entry.scheme, candidate, entry)),
+      );
+      const healthy = probes
+        .filter((probe) => probe.ok)
+        .sort((a, b) => a.duration_ms - b.duration_ms);
+      const fastest = healthy[0] ?? null;
       lines.push(
         chinese
-          ? `${entry.record_name} → ${record.content}${atFailover ? '（备用值）' : ''}`
-          : `${entry.record_name} → ${record.content}${atFailover ? ' (failover value)' : ''}`,
+          ? `${entry.record_name} → ${record?.content ?? '记录不存在'}；${describeProbes(probes)}${fastest ? `；最快可用 ${fastest.candidate.host}` : '；没有可用候选'}`
+          : `${entry.record_name} → ${record?.content ?? 'record missing'}; ${describeProbes(probes)}${fastest ? `; fastest healthy ${fastest.candidate.host}` : '; no healthy candidate'}`,
       );
     }
-    return { message: lines.join(chinese ? '；' : '; ') };
+    return { message: lines.join(chinese ? '\n' : '\n') };
   },
 
   hooks: {
     async monitorDown(ctx, event) {
-      for (const entry of ctx.entries) {
+      for (const entry of ctx.entries as FailoverEntry[]) {
         if (!entry.monitors.includes(event.monitor.id)) continue;
         // A flap inside one scheduler window reports down and up together; a monitor that is
         // already back up must not queue a switch.
         if (event.state.status !== null && event.state.status !== 'down') continue;
         await ctx.schedule({
           key: jobKey(entry),
-          afterSec: entry.after_minutes * 60,
+          afterSec: (entry.after_minutes ?? 0) * 60,
           monitorId: event.monitor.id,
           payload: { entry_id: entry.id },
         });
         ctx.log(
-          `queued DNS failover for ${entry.record_name} in ${entry.after_minutes}m (monitor ${event.monitor.id})`,
+          `queued DNS failover for ${entry.record_name} in ${entry.after_minutes ?? 0}m (monitor ${event.monitor.id})`,
         );
       }
     },
 
     async monitorUp(ctx, event) {
-      for (const entry of ctx.entries) {
+      const typed = ctx as unknown as PluginCtx;
+      for (const entry of ctx.entries as FailoverEntry[]) {
         if (!entry.monitors.includes(event.monitor.id)) continue;
         await ctx.cancel(jobKey(entry));
-        if (!entry.restore_on_recovery) continue;
+        if (entry.restore_on_recovery === false) continue;
         // A paused monitor means the operator took over; leave the record as it is.
         if (event.state.status === 'paused') {
           ctx.log('monitor paused during recovery; leaving DNS record unchanged');
@@ -433,60 +692,87 @@ export default definePlugin({
         const state = (await ctx.kv.get(switchStateKey(entry))) as SwitchState | null;
         if (!state || state.monitor_id !== event.monitor.id) continue;
 
-        const token = accountToken(ctx as unknown as PluginCtx, entry.account_id);
+        const token = accountToken(typed, entry.account_id);
         if (!token) throw new Error(`missing token secret for account ${entry.account_id}`);
 
-        const record = await loadRecord(token, entry);
+        const record = await loadRecordByName(token, state.zone_id, entry.record_name);
         if (!record) throw new Error(`DNS record ${entry.record_name} not found`);
-        if (record.content !== entry.failover_value) {
+        const stillFailedOver = entry.candidates.some(
+          (candidate) => candidate.host === state.candidate && record.content === candidate.host,
+        );
+        if (!stillFailedOver) {
           // Someone changed the record manually while the failover was active; do not overwrite.
-          ctx.log(
-            `record ${entry.record_name} is ${record.content}, not the failover value; skipping restore`,
-          );
+          ctx.log(`record ${entry.record_name} is ${record.content}; skipping restore`);
           await ctx.kv.del(switchStateKey(entry));
           continue;
         }
-        await updateRecordContent(token, entry, record.id, state.previous_value);
+        await updateRecord(token, state.zone_id, record.id, {
+          type: state.previous_type,
+          content: state.previous_value,
+        });
         await ctx.kv.del(switchStateKey(entry));
         ctx.log(`restored ${entry.record_name} to ${state.previous_value}`);
       }
     },
   },
 
-  async runScheduled(ctx, run) {
+  async runScheduled(rawCtx, run) {
+    const ctx = rawCtx as unknown as PluginCtx;
     const payload = run.job.payload as { entry_id?: unknown } | null;
     const entryId = typeof payload?.entry_id === 'string' ? payload.entry_id : null;
-    const entry = entryId === null ? undefined : ctx.entries.find((item) => item.id === entryId);
-    if (!entry) {
+    const found = entryId === null ? undefined : ctx.entries.find((item) => item.id === entryId);
+    if (!found) {
       ctx.log(`rule ${entryId ?? '(unknown)'} is no longer configured; skipping`);
       return;
     }
+    const entry = normalizeEntry(found as FailoverEntry);
     if (!run.monitor || !entry.monitors.includes(run.monitor.id)) return;
     if (run.state?.status !== 'down') {
       ctx.log(`monitor ${run.monitor.id} is ${run.state?.status ?? 'unknown'}; skipping failover`);
       return;
     }
+    if (entry.candidates.length === 0)
+      throw new Error(`rule ${entry.id} has no candidate addresses`);
 
-    const token = accountToken(ctx as unknown as PluginCtx, entry.account_id);
+    // Probe first: the API is only touched once a healthy, fastest target is known.
+    const probes = await Promise.all(
+      entry.candidates.map((candidate) => probeCandidate(entry.scheme, candidate, entry)),
+    );
+    const healthy = probes
+      .filter((probe) => probe.ok)
+      .sort((a, b) => a.duration_ms - b.duration_ms);
+    const winner = healthy[0];
+    if (!winner) {
+      throw new Error(`no healthy candidate: ${describeProbes(probes)}`);
+    }
+    ctx.log(`probes: ${describeProbes(probes)}`);
+
+    const token = accountToken(ctx, entry.account_id);
     if (!token) throw new Error(`missing token secret for account ${entry.account_id}`);
 
-    const record = await loadRecord(token, entry);
+    const zoneId = await resolveZoneId(ctx, token, entry.account_id, entry.record_name);
+    const record = await loadRecordByName(token, zoneId, entry.record_name);
     if (!record) throw new Error(`DNS record ${entry.record_name} not found`);
 
-    if (record.content === entry.failover_value) {
-      ctx.log(`${entry.record_name} already points at ${entry.failover_value}`);
+    const target = targetForCandidate(winner.candidate);
+    if (record.content === target.content && record.type === target.type) {
+      ctx.log(`${entry.record_name} already points at ${target.content}`);
       return;
     }
 
     await ctx.kv.set(switchStateKey(entry), {
       previous_value: record.content,
+      previous_type: record.type,
       record_id: record.id,
+      zone_id: zoneId,
       switched_at: run.now,
       monitor_id: run.monitor.id,
+      candidate: winner.candidate.host,
     } satisfies SwitchState);
-    await updateRecordContent(token, entry, record.id, entry.failover_value);
+    await updateRecord(token, zoneId, record.id, target);
     ctx.log(
-      `switched ${entry.record_name} from ${record.content} to ${entry.failover_value} (monitor ${run.monitor.id} down)`,
+      `switched ${entry.record_name} from ${record.type} ${record.content} to ${target.type} ${target.content} ` +
+        `(fastest healthy candidate, ${winner.duration_ms}ms)`,
     );
   },
 });

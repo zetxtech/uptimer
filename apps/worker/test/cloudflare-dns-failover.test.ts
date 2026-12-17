@@ -1,20 +1,15 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
-
-import cloudflareDnsFailover from '../../../plugins/cloudflare-dns-failover';
+import type { Env } from '../src/env';
+import { listPluginDefinitions } from '../src/plugins/registry';
 import {
   listPluginFieldOptions,
+  loadPluginMonitorActionValues,
   runPluginMonitorAction,
   runPluginPass,
 } from '../src/plugins/runner';
-import type { Env } from '../src/env';
 import { DatabaseSync, sqliteD1 } from './helpers/sqlite-d1';
-
-const migrationsDir = new URL('../migrations/', import.meta.url);
-const files = readdirSync(migrationsDir)
-  .filter((name) => name.endsWith('.sql'))
-  .sort();
 
 const ACCOUNT = { id: 'acc-1', name: 'Production', token_secret: 'CLOUDFLARE_API_TOKEN' };
 
@@ -23,315 +18,410 @@ const ENTRY = {
   monitors: [1],
   account_id: 'acc-1',
   after_minutes: 5,
-  zone_id: 'zone123',
   record_name: 'app.example.com',
-  record_type: 'A',
-  failover_value: '192.0.2.10',
+  scheme: 'https' as const,
+  candidates: [
+    { id: 'cand-1', host: '203.0.113.10', port: 8323, path: '/health' },
+    { id: 'cand-2', host: 'backup.example.net', port: 5344, path: '/health' },
+  ],
+  expect_status: '200',
+  expect_regex: '',
+  regex_mode: 'contains' as const,
   restore_on_recovery: true,
 };
 
-type RecordedRequest = { url: string; method: string; auth: string | null; body: string | null };
+const MONITOR = {
+  id: 1,
+  name: 'App',
+  type: 'http',
+  target: 'https://app.example.com',
+  intervalSec: 60,
+};
+
+const migrationsDir = new URL('../migrations/', import.meta.url);
+const migrationFiles = readdirSync(migrationsDir)
+  .filter((name) => name.endsWith('.sql'))
+  .sort();
 
 function createDb(
   config: { settings?: Record<string, unknown>; entries?: unknown[] } = {
     settings: { accounts: [ACCOUNT] },
     entries: [ENTRY],
   },
-  enabled = true,
-): DatabaseSync {
+) {
   const database = new DatabaseSync(':memory:');
-  for (const name of files) database.exec(readFileSync(new URL(name, migrationsDir), 'utf8'));
+  for (const name of migrationFiles) {
+    database.exec(readFileSync(new URL(name, migrationsDir), 'utf8'));
+  }
   database.exec(`
     INSERT INTO monitors (id, name, type, target, interval_sec, created_at, updated_at)
     VALUES (1, 'App', 'http', 'https://app.example.com', 60, 1, 1)
   `);
   database.exec(`
     INSERT INTO monitor_state (monitor_id, status, last_checked_at, last_changed_at, last_error)
-    VALUES (1, 'down', 1000, 1000, 'HTTP 500')
+    VALUES (1, 'down', 999, 999, 'HTTP 500')
   `);
-  database.exec(`
-    INSERT INTO plugins (id, enabled, config_json, updated_at)
-    VALUES ('cloudflare-dns-failover', ${enabled ? 1 : 0}, '${JSON.stringify(config)}', 1000)
-  `);
+  // node:sqlite on Node 22 refuses positional arguments for numbered placeholders; bind by name.
+  database
+    .prepare(
+      `INSERT INTO plugins (id, enabled, config_json, updated_at)
+       VALUES ('cloudflare-dns-failover', 1, ?1, 0)`,
+    )
+    .run({ '?1': JSON.stringify(config) });
   return database;
 }
 
-function seedOutage(db: DatabaseSync, startedAt: number, endedAt: number | null): void {
-  db.exec(`
-    INSERT INTO outages (monitor_id, started_at, ended_at, initial_error, last_error)
-    VALUES (1, ${startedAt}, ${endedAt === null ? 'NULL' : endedAt}, 'HTTP 500', 'HTTP 500')
-  `);
-}
-
-function mockCloudflare(record: { id: string; content: string }): RecordedRequest[] {
-  const requests: RecordedRequest[] = [];
-  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    const headers = (init?.headers ?? {}) as Record<string, string>;
-    requests.push({
-      url: String(input),
-      method: init?.method ?? 'GET',
-      auth: headers['Authorization'] ?? null,
-      body: typeof init?.body === 'string' ? init.body : null,
-    });
-    const isList = String(input).includes('/dns_records?');
-    const result = isList
-      ? [{ id: record.id, content: record.content, name: 'app.example.com', type: 'A' }]
-      : { id: record.id, content: 'x', name: 'app.example.com', type: 'A' };
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({ success: true, result, errors: [] }),
-    } as unknown as Response;
-  });
-  return requests;
-}
-
-function makeEnv(db: DatabaseSync, secret: string | null = 'token-abc'): Env {
+function makeEnv(db: DatabaseSync, token: string | null = 'cf-token') {
   return {
     DB: sqliteD1(db),
-    ...(secret === null ? {} : { CLOUDFLARE_API_TOKEN: secret }),
+    ...(token === null ? {} : { CLOUDFLARE_API_TOKEN: token }),
   } as unknown as Env;
 }
 
-afterEach(() => {
+type CfCall = { method: string; path: string; body: unknown; url: string };
+
+/**
+ * Cloudflare API stub: zones, records, and PATCH updates. `probeResponses` drives the probe
+ * requests, keyed by `host:port`.
+ */
+function mockCloudflare(
+  options: {
+    zones?: Array<{ id: string; name: string }>;
+    record?: { id: string; content: string; type: string } | null;
+    probeResponses?: Record<
+      string,
+      { delayMs?: number; status?: number; body?: string; fail?: boolean }
+    >;
+  } = {},
+): CfCall[] {
+  const calls: CfCall[] = [];
+  const zones = options.zones ?? [{ id: 'zone123', name: 'example.com' }];
+  const record =
+    options.record === undefined
+      ? { id: 'rec-1', content: '198.51.100.1', type: 'A' }
+      : options.record;
+
+  vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit) => {
+    const asString = String(url);
+    const method = init?.method ?? 'GET';
+    calls.push({
+      method,
+      url: asString,
+      path: asString.startsWith('https://api.cloudflare.com') ? new URL(asString).pathname : '',
+      body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+    });
+
+    if (asString.startsWith('https://api.cloudflare.com')) {
+      const path = new URL(asString).pathname;
+      if (path === '/client/v4/zones') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, result: zones, errors: [] }),
+        } as unknown as Response;
+      }
+      if (path.endsWith('/dns_records') && method === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, result: record ? [record] : [], errors: [] }),
+        } as unknown as Response;
+      }
+      if (path.includes('/dns_records/') && method === 'PATCH') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, result: { id: 'rec-1' }, errors: [] }),
+        } as unknown as Response;
+      }
+      return {
+        ok: false,
+        status: 404,
+        json: async () => ({
+          success: false,
+          result: null,
+          errors: [{ code: 1, message: 'nope' }],
+        }),
+      } as unknown as Response;
+    }
+
+    // Candidate probes: host:port keyed.
+    const parsed = new URL(asString);
+    const key = `${parsed.hostname}:${parsed.port}`;
+    const canned = options.probeResponses?.[key];
+    if (!canned) throw new TypeError('fetch failed');
+    if (canned.fail) throw new TypeError('connection refused');
+    if (canned.delayMs) await new Promise((resolve) => setTimeout(resolve, canned.delayMs));
+    return {
+      ok: true,
+      status: canned.status ?? 200,
+      text: async () => canned.body ?? 'ok',
+    } as unknown as Response;
+  });
+  return calls;
+}
+
+const cloudflareDnsFailover = listPluginDefinitions().find(
+  (plugin) => plugin.id === 'cloudflare-dns-failover',
+)!;
+
+beforeEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe('cloudflare-dns-failover plugin', () => {
-  it('queues the switch on downtime and moves the record once the delay has passed', async () => {
+  it('queues a switch after the rule delay and cancels it on recovery', async () => {
     const db = createDb();
-    await runPluginPass(makeEnv(db), 1_000, [cloudflareDnsFailover]); // cursor baseline
-    seedOutage(db, 1_010, null);
-    const requests = mockCloudflare({ id: 'rec-1', content: '198.51.100.1' });
+    const env = makeEnv(db);
+    const down = cloudflareDnsFailover.hooks?.monitorDown;
+    const up = cloudflareDnsFailover.hooks?.monitorUp;
+    expect(down).toBeDefined();
+    expect(up).toBeDefined();
 
-    await runPluginPass(makeEnv(db), 1_020, [cloudflareDnsFailover]);
-    const queued = db
-      .prepare(
-        "SELECT key, due_at, status, monitor_id, payload_json FROM plugin_jobs WHERE plugin_id = 'cloudflare-dns-failover'",
-      )
-      .get<{
-        key: string;
-        due_at: number;
-        status: string;
-        monitor_id: number;
-        payload_json: string;
-      }>();
-    expect(queued).toEqual({
+    const ctx = {
+      env,
+      now: 1_000,
+      settings: { accounts: [ACCOUNT] },
+      entries: [ENTRY],
+      log: vi.fn(),
+      kv: { get: vi.fn(), set: vi.fn(), del: vi.fn() },
+      schedule: vi.fn(),
+      cancel: vi.fn(),
+      setEntries: vi.fn(),
+    };
+    await down?.(
+      ctx as never,
+      {
+        monitor: MONITOR,
+        state: { status: 'down', lastCheckedAt: 999, lastChangedAt: 999, lastError: 'HTTP 500' },
+      } as never,
+    );
+    expect(ctx.schedule).toHaveBeenCalledWith({
       key: 'dns:rule-1',
-      due_at: 1_320,
-      status: 'pending',
-      monitor_id: 1,
-      payload_json: '{"entry_id":"rule-1"}',
+      afterSec: 300,
+      monitorId: 1,
+      payload: { entry_id: 'rule-1' },
     });
-    expect(requests).toEqual([]);
 
-    // Not due yet: nothing happens.
-    await runPluginPass(makeEnv(db), 1_310, [cloudflareDnsFailover]);
-    expect(requests).toEqual([]);
+    await up?.(
+      ctx as never,
+      {
+        monitor: MONITOR,
+        state: { status: 'up', lastCheckedAt: 1_000, lastChangedAt: 1_000, lastError: null },
+      } as never,
+    );
+    expect(ctx.cancel).toHaveBeenCalledWith('dns:rule-1');
+  });
 
-    await runPluginPass(makeEnv(db), 1_320, [cloudflareDnsFailover]);
-    expect(requests).toEqual([
-      {
-        url: 'https://api.cloudflare.com/client/v4/zones/zone123/dns_records?type=A&name=app.example.com',
-        method: 'GET',
-        auth: 'Bearer token-abc',
-        body: null,
+  it('probes every candidate and points the record at the fastest healthy one', async () => {
+    const db = createDb();
+    const calls = mockCloudflare({
+      probeResponses: {
+        '203.0.113.10:8323': { delayMs: 40, status: 200, body: 'healthy' },
+        'backup.example.net:5344': { delayMs: 5, status: 200, body: 'healthy' },
       },
-      {
-        url: 'https://api.cloudflare.com/client/v4/zones/zone123/dns_records/rec-1',
-        method: 'PATCH',
-        auth: 'Bearer token-abc',
-        body: '{"content":"192.0.2.10"}',
-      },
-    ]);
+    });
+    db.exec(`
+      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
+      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 1000, '{"entry_id":"rule-1"}', 'pending', 0, 900, 900)
+    `);
+
+    await runPluginPass(makeEnv(db), 1_000, [cloudflareDnsFailover]);
 
     const job = db
-      .prepare("SELECT status FROM plugin_jobs WHERE plugin_id = 'cloudflare-dns-failover'")
-      .get<{ status: string }>();
-    expect(job?.status).toBe('done');
-    const kv = db
+      .prepare("SELECT status, last_error FROM plugin_jobs WHERE key = 'dns:rule-1'")
+      .get<{ status: string; last_error: string | null }>();
+    expect(job).toMatchObject({ status: 'done', last_error: null });
+
+    // Both candidates were probed, the slower one still made a request, and the record switched
+    // to the faster hostname (a CNAME).
+    const probes = calls.filter((call) => call.path === '');
+    expect(probes.map((call) => new URL(call.url).host).sort()).toEqual([
+      '203.0.113.10:8323',
+      'backup.example.net:5344',
+    ]);
+    const patch = calls.find((call) => call.method === 'PATCH');
+    expect(patch?.body).toEqual({ type: 'CNAME', content: 'backup.example.net' });
+
+    const state = db
       .prepare(
         "SELECT value_json FROM plugin_kv WHERE plugin_id = 'cloudflare-dns-failover' AND key = 'switch:rule-1'",
       )
       .get<{ value_json: string }>();
-    expect(JSON.parse(kv?.value_json ?? 'null')).toMatchObject({
+    expect(JSON.parse(state?.value_json ?? '{}')).toMatchObject({
       previous_value: '198.51.100.1',
-      record_id: 'rec-1',
-      monitor_id: 1,
+      previous_type: 'A',
+      candidate: 'backup.example.net',
     });
   });
 
-  it('restores the previous record when the monitor recovers, and cancels an armed switch', async () => {
-    const db = createDb();
-    await runPluginPass(makeEnv(db), 1_000, [cloudflareDnsFailover]);
-    seedOutage(db, 1_010, 1_100);
-    db.exec("UPDATE monitor_state SET status = 'up' WHERE monitor_id = 1");
-    const requests = mockCloudflare({ id: 'rec-1', content: '192.0.2.10' });
-    db.exec(`
-      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, status, attempts, created_at, updated_at)
-      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 1400, 'pending', 0, 1010, 1010)
-    `);
-    db.exec(`
-      INSERT INTO plugin_kv (plugin_id, key, value_json, updated_at)
-      VALUES ('cloudflare-dns-failover', 'switch:rule-1',
-              '{"previous_value":"198.51.100.1","record_id":"rec-1","switched_at":1100,"monitor_id":1}', 1100)
-    `);
-
-    await runPluginPass(makeEnv(db), 1_110, [cloudflareDnsFailover]);
-
-    const job = db
-      .prepare("SELECT status FROM plugin_jobs WHERE plugin_id = 'cloudflare-dns-failover'")
-      .get<{ status: string }>();
-    expect(job?.status).toBe('cancelled');
-    expect(requests).toEqual([
-      {
-        url: 'https://api.cloudflare.com/client/v4/zones/zone123/dns_records?type=A&name=app.example.com',
-        method: 'GET',
-        auth: 'Bearer token-abc',
-        body: null,
-      },
-      {
-        url: 'https://api.cloudflare.com/client/v4/zones/zone123/dns_records/rec-1',
-        method: 'PATCH',
-        auth: 'Bearer token-abc',
-        body: '{"content":"198.51.100.1"}',
-      },
-    ]);
-    const kv = db
-      .prepare(
-        "SELECT COUNT(*) AS count FROM plugin_kv WHERE plugin_id = 'cloudflare-dns-failover'",
-      )
-      .get<{ count: number }>();
-    expect(kv?.count).toBe(0);
-  });
-
-  it('leaves the record alone when the monitor recovered because it was paused', async () => {
-    const db = createDb();
-    await runPluginPass(makeEnv(db), 1_000, [cloudflareDnsFailover]);
-    seedOutage(db, 1_010, 1_100);
-    db.exec("UPDATE monitor_state SET status = 'paused' WHERE monitor_id = 1");
-    const requests = mockCloudflare({ id: 'rec-1', content: '192.0.2.10' });
-    db.exec(`
-      INSERT INTO plugin_kv (plugin_id, key, value_json, updated_at)
-      VALUES ('cloudflare-dns-failover', 'switch:rule-1',
-              '{"previous_value":"198.51.100.1","record_id":"rec-1","switched_at":1100,"monitor_id":1}', 1100)
-    `);
-
-    await runPluginPass(makeEnv(db), 1_110, [cloudflareDnsFailover]);
-    expect(requests).toEqual([]);
-    const kv = db
-      .prepare(
-        "SELECT COUNT(*) AS count FROM plugin_kv WHERE plugin_id = 'cloudflare-dns-failover'",
-      )
-      .get<{ count: number }>();
-    expect(kv?.count).toBe(1);
-  });
-
-  it('skips the switch when the monitor is back up by the time the job runs', async () => {
-    const db = createDb();
-    db.exec("UPDATE monitor_state SET status = 'up' WHERE monitor_id = 1");
-    const requests = mockCloudflare({ id: 'rec-1', content: '198.51.100.1' });
-    db.exec(`
-      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
-      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 1000, '{"entry_id":"rule-1"}', 'pending', 0, 900, 900)
-    `);
-    await runPluginPass(makeEnv(db), 1_000, [cloudflareDnsFailover]);
-    expect(requests).toEqual([]);
-    const job = db
-      .prepare("SELECT status FROM plugin_jobs WHERE plugin_id = 'cloudflare-dns-failover'")
-      .get<{ status: string }>();
-    expect(job?.status).toBe('done');
-  });
-
-  it('skips a job whose rule was removed from the configuration', async () => {
-    const db = createDb({ settings: { accounts: [ACCOUNT] }, entries: [] });
-    const requests = mockCloudflare({ id: 'rec-1', content: '198.51.100.1' });
-    db.exec(`
-      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
-      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 1000, '{"entry_id":"rule-1"}', 'pending', 0, 900, 900)
-    `);
-    await runPluginPass(makeEnv(db), 1_000, [cloudflareDnsFailover]);
-    expect(requests).toEqual([]);
-    const job = db
-      .prepare("SELECT status FROM plugin_jobs WHERE plugin_id = 'cloudflare-dns-failover'")
-      .get<{ status: string }>();
-    expect(job?.status).toBe('done');
-  });
-
-  it('does not switch again when the record already points at the failover value', async () => {
-    const db = createDb();
-    const requests = mockCloudflare({ id: 'rec-1', content: '192.0.2.10' });
-    db.exec(`
-      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
-      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 1000, '{"entry_id":"rule-1"}', 'pending', 0, 900, 900)
-    `);
-    await runPluginPass(makeEnv(db), 1_000, [cloudflareDnsFailover]);
-    expect(requests.map((request) => request.method)).toEqual(['GET']);
-    const kv = db
-      .prepare(
-        "SELECT COUNT(*) AS count FROM plugin_kv WHERE plugin_id = 'cloudflare-dns-failover'",
-      )
-      .get<{ count: number }>();
-    expect(kv?.count).toBe(0);
-  });
-
-  it('fails the job with a readable error when the API token secret is missing', async () => {
-    const db = createDb();
-    const requests = mockCloudflare({ id: 'rec-1', content: '198.51.100.1' });
-    db.exec(`
-      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
-      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 1000, '{"entry_id":"rule-1"}', 'pending', 0, 900, 900)
-    `);
-    await runPluginPass(makeEnv(db, null), 1_000, [cloudflareDnsFailover]);
-    expect(requests).toEqual([]);
-    const job = db
-      .prepare(
-        "SELECT status, attempts, last_error FROM plugin_jobs WHERE plugin_id = 'cloudflare-dns-failover'",
-      )
-      .get<{ status: string; attempts: number; last_error: string }>();
-    expect(job).toEqual({
-      status: 'pending',
-      attempts: 1,
-      last_error: 'missing token secret for account acc-1',
+  it('uses an A record for an IP candidate and skips a record that already matches', async () => {
+    const db = createDb({
+      settings: { accounts: [ACCOUNT] },
+      entries: [{ ...ENTRY, candidates: [ENTRY.candidates[0]] }],
     });
-  });
+    const calls = mockCloudflare({
+      probeResponses: { '203.0.113.10:8323': { status: 200 } },
+    });
+    db.exec(`
+      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
+      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 1000, '{"entry_id":"rule-1"}', 'pending', 0, 900, 900)
+    `);
 
-  it('never runs when the plugin is disabled', async () => {
-    const db = createDb(undefined, false);
     await runPluginPass(makeEnv(db), 1_000, [cloudflareDnsFailover]);
-    seedOutage(db, 1_010, null);
-    const requests = mockCloudflare({ id: 'rec-1', content: '198.51.100.1' });
+    const patch = calls.find((call) => call.method === 'PATCH');
+    expect(patch?.body).toEqual({ type: 'A', content: '203.0.113.10' });
 
-    await runPluginPass(makeEnv(db), 1_020, [cloudflareDnsFailover]);
-    await runPluginPass(makeEnv(db), 1_400, [cloudflareDnsFailover]);
-    expect(requests).toEqual([]);
-    const jobs = db.prepare('SELECT COUNT(*) AS count FROM plugin_jobs').get<{ count: number }>();
-    expect(jobs?.count).toBe(0);
+    // A second run with the record already at the winning target does not touch the API again.
+    const secondCalls = mockCloudflare({
+      record: { id: 'rec-1', content: '203.0.113.10', type: 'A' },
+      probeResponses: { '203.0.113.10:8323': { status: 200 } },
+    });
+    db.exec(`
+      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
+      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 1001, '{"entry_id":"rule-1"}', 'pending', 0, 900, 900)
+    `);
+    await runPluginPass(makeEnv(db), 1_001, [cloudflareDnsFailover]);
+    expect(secondCalls.filter((call) => call.method === 'PATCH')).toEqual([]);
   });
 
-  it('lists the saved accounts and their zones for the form', async () => {
+  it('reports when no candidate is healthy instead of switching', async () => {
     const db = createDb();
-    vi.stubGlobal('fetch', async () => {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({
-          success: true,
-          result: [
-            { id: 'zone123', name: 'example.com' },
-            { id: 'zone456', name: 'example.net' },
+    const calls = mockCloudflare({
+      probeResponses: {
+        '203.0.113.10:8323': { status: 500 },
+        'backup.example.net:5344': { fail: true },
+      },
+    });
+    db.exec(`
+      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
+      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 1000, '{"entry_id":"rule-1"}', 'pending', 0, 900, 900)
+    `);
+
+    await runPluginPass(makeEnv(db), 1_000, [cloudflareDnsFailover]);
+    const job = db
+      .prepare("SELECT status, last_error FROM plugin_jobs WHERE key = 'dns:rule-1'")
+      .get<{ status: string; last_error: string }>();
+    expect(job.status).toBe('pending'); // retried
+    expect(job.last_error).toContain('no healthy candidate');
+    expect(job.last_error).toContain('203.0.113.10:8323 failed (status 500)');
+    expect(calls.filter((call) => call.method === 'PATCH')).toEqual([]);
+  });
+
+  it('honours the status list and the body regex', async () => {
+    const db = createDb({
+      settings: { accounts: [ACCOUNT] },
+      entries: [
+        {
+          ...ENTRY,
+          expect_status: '200,204',
+          expect_regex: 'maintenance',
+          regex_mode: 'excludes',
+          candidates: [
+            { id: 'cand-1', host: '203.0.113.10', port: 8323, path: '/health' },
+            { id: 'cand-2', host: '203.0.113.11', port: 8323, path: '/health' },
           ],
-          errors: [],
-        }),
-      } as unknown as Response;
+        },
+      ],
     });
+    const calls = mockCloudflare({
+      probeResponses: {
+        // Right status but the body says it is in maintenance: rejected by the excludes rule.
+        '203.0.113.10:8323': { status: 200, body: 'maintenance window' },
+        // Wrong status but a clean body: also rejected.
+        '203.0.113.11:8323': { status: 500, body: 'fine' },
+      },
+    });
+    db.exec(`
+      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
+      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 1000, '{"entry_id":"rule-1"}', 'pending', 0, 900, 900)
+    `);
+
+    await runPluginPass(makeEnv(db), 1_000, [cloudflareDnsFailover]);
+    const job = db
+      .prepare("SELECT last_error FROM plugin_jobs WHERE key = 'dns:rule-1'")
+      .get<{ last_error: string }>();
+    expect(job.last_error).toContain('body did not match');
+    expect(job.last_error).toContain('status 500');
+    expect(calls.filter((call) => call.method === 'PATCH')).toEqual([]);
+  });
+
+  it('resolves the zone from the record name automatically', async () => {
+    const db = createDb();
+    const calls = mockCloudflare({
+      zones: [
+        { id: 'zone-root', name: 'example.com' },
+        { id: 'zone-deep', name: 'app.example.com' },
+      ],
+      probeResponses: { '203.0.113.10:8323': { status: 200, delayMs: 1 } },
+    });
+    db.exec(`
+      INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
+      VALUES ('cloudflare-dns-failover', 'dns:rule-1', 1, 1000, '{"entry_id":"rule-1"}', 'pending', 0, 900, 900)
+    `);
+
+    await runPluginPass(makeEnv(db), 1_000, [cloudflareDnsFailover]);
+    // Longest matching zone wins.
+    const patch = calls.find((call) => call.method === 'PATCH');
+    expect(patch?.url).toContain('/zones/zone-deep/dns_records/');
+  });
+
+  it('restores the previous value and type on recovery', async () => {
+    const db = createDb();
+    const calls = mockCloudflare({
+      record: { id: 'rec-1', content: 'backup.example.net', type: 'CNAME' },
+    });
+    const state = {
+      previous_value: '198.51.100.1',
+      previous_type: 'A',
+      record_id: 'rec-1',
+      zone_id: 'zone123',
+      switched_at: 900,
+      monitor_id: 1,
+      candidate: 'backup.example.net',
+    };
+    let stateDeleted = false;
+
+    const up = cloudflareDnsFailover.hooks?.monitorUp;
+    const ctx = {
+      env: makeEnv(db),
+      now: 1_000,
+      settings: { accounts: [ACCOUNT] },
+      entries: [ENTRY],
+      log: vi.fn(),
+      kv: {
+        get: async (key: string) => (key === 'switch:rule-1' ? state : null),
+        set: async () => {},
+        del: async () => {
+          stateDeleted = true;
+        },
+      },
+      schedule: vi.fn(),
+      cancel: vi.fn(),
+      setEntries: vi.fn(),
+    };
+    await up?.(
+      ctx as never,
+      {
+        monitor: MONITOR,
+        state: { status: 'up', lastCheckedAt: 1_000, lastChangedAt: 1_000, lastError: null },
+      } as never,
+    );
+
+    const patch = calls.find((call) => call.method === 'PATCH');
+    expect(patch?.body).toEqual({ type: 'A', content: '198.51.100.1' });
+    expect(stateDeleted).toBe(true);
+  });
+
+  it('lists the saved accounts for the form', async () => {
+    const db = createDb();
     const config = {
       settings: {
         accounts: [ACCOUNT, { id: 'acc-2', name: 'Backup', token_secret: 'CF_TOKEN_2' }],
       },
       entries: [],
     };
-
     const accounts = await listPluginFieldOptions(
       makeEnv(db),
       cloudflareDnsFailover,
@@ -346,92 +436,178 @@ describe('cloudflare-dns-failover plugin', () => {
         { value: 'acc-2', label: 'Backup' },
       ],
     });
-
-    const zones = await listPluginFieldOptions(
-      makeEnv(db),
-      cloudflareDnsFailover,
-      'zones',
-      config,
-      1_000,
-      { account_id: 'acc-1' },
-    );
-    expect(zones).toEqual({
-      ok: true,
-      options: [
-        { value: 'zone123', label: 'example.com (zone123)' },
-        { value: 'zone456', label: 'example.net (zone456)' },
-      ],
-    });
-
-    // Without the secret, or without a picked account, the form falls back to free text.
-    const noSecret = await listPluginFieldOptions(
-      makeEnv(db, null),
-      cloudflareDnsFailover,
-      'zones',
-      config,
-      1_000,
-      { account_id: 'acc-1' },
-    );
-    expect(noSecret).toEqual({ ok: true, options: [] });
-    const noAccount = await listPluginFieldOptions(
-      makeEnv(db),
-      cloudflareDnsFailover,
-      'zones',
-      config,
-      1_000,
-      {},
-    );
-    expect(noAccount).toEqual({ ok: true, options: [] });
-
     const unknownKey = await listPluginFieldOptions(
       makeEnv(db),
       cloudflareDnsFailover,
-      'nope',
+      'zones',
       config,
       1_000,
     );
     expect(unknownKey.ok).toBe(false);
   });
 
-  it('reports the current records from the monitor menu action', async () => {
+  it('reads and writes the rule from the per-monitor dialog', async () => {
     const db = createDb();
-    const requests = mockCloudflare({ id: 'rec-1', content: '192.0.2.10' });
+    const env = makeEnv(db);
+
+    const loaded = await loadPluginMonitorActionValues(
+      env,
+      cloudflareDnsFailover,
+      'configure',
+      MONITOR,
+      null,
+      { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
+      1_000,
+    );
+    expect(loaded).toMatchObject({
+      ok: true,
+      values: {
+        account_id: 'acc-1',
+        after_minutes: 5,
+        record_name: 'app.example.com',
+        scheme: 'https',
+        expect_status: '200',
+        regex_mode: 'contains',
+        restore_on_recovery: true,
+      },
+    });
+    expect((loaded as { values: { candidates: unknown[] } }).values.candidates).toHaveLength(2);
+
+    // A monitor without a rule starts from the defaults.
+    const empty = await loadPluginMonitorActionValues(
+      env,
+      cloudflareDnsFailover,
+      'configure',
+      { ...MONITOR, id: 2, name: 'Other' },
+      null,
+      { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
+      1_000,
+    );
+    expect(empty).toEqual({ ok: true, values: {} });
+
+    // Saving for that monitor creates a rule through ctx.setEntries.
+    const created = await runPluginMonitorAction(
+      env,
+      cloudflareDnsFailover,
+      'configure',
+      { ...MONITOR, id: 2, name: 'Other' },
+      null,
+      { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
+      1_000,
+      'zh-CN',
+      {
+        account_id: 'acc-1',
+        after_minutes: 0,
+        record_name: 'other.example.com',
+        scheme: 'http',
+        candidates: [{ id: 'c1', host: '198.51.100.9', port: 8080, path: '/health' }],
+        expect_status: '204',
+        expect_regex: 'ok',
+        regex_mode: 'contains',
+        restore_on_recovery: false,
+      },
+    );
+    expect(created).toEqual({ ok: true, message: '已保存：持续故障 0 分钟后探测 1 个候选地址' });
+
+    const stored = JSON.parse(
+      db
+        .prepare("SELECT config_json FROM plugins WHERE id = 'cloudflare-dns-failover'")
+        .get<{ config_json: string }>()?.config_json ?? '{}',
+    ) as { entries: Array<Record<string, unknown>> };
+    expect(stored.entries).toHaveLength(2);
+    const created2 = stored.entries.find((entry) => JSON.stringify(entry.monitors) === '[2]');
+    expect(created2).toMatchObject({
+      record_name: 'other.example.com',
+      scheme: 'http',
+      expect_status: '204',
+      restore_on_recovery: false,
+    });
+    expect((created2?.candidates as Array<{ host: string }>)[0]?.host).toBe('198.51.100.9');
+
+    const updated = await runPluginMonitorAction(
+      env,
+      cloudflareDnsFailover,
+      'configure',
+      MONITOR,
+      null,
+      { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
+      1_000,
+      'en',
+      {
+        account_id: 'acc-1',
+        after_minutes: 15,
+        record_name: 'app.example.com',
+        scheme: 'https',
+        candidates: [{ id: 'c1', host: '203.0.113.10', port: 8323, path: '/health' }],
+        expect_status: '200',
+        expect_regex: '',
+        regex_mode: 'contains',
+        restore_on_recovery: true,
+      },
+    );
+    expect(updated).toEqual({
+      ok: true,
+      message: 'Saved: probes 1 candidates after 15 minutes down',
+    });
+    const afterUpdate = JSON.parse(
+      db
+        .prepare("SELECT config_json FROM plugins WHERE id = 'cloudflare-dns-failover'")
+        .get<{ config_json: string }>()?.config_json ?? '{}',
+    ) as { entries: Array<{ id: string; after_minutes: number }> };
+    expect(afterUpdate.entries.find((entry) => entry.id === 'rule-1')?.after_minutes).toBe(15);
+
+    // The dialog still validates through the shared field schema.
+    const invalid = await runPluginMonitorAction(
+      env,
+      cloudflareDnsFailover,
+      'configure',
+      MONITOR,
+      null,
+      { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
+      1_000,
+      'en',
+      { account_id: 'acc-1' },
+    );
+    expect(invalid.ok).toBe(false);
+  });
+
+  it('reports the record and live probe results from the monitor menu action', async () => {
+    const db = createDb();
+    const env = makeEnv(db);
+    mockCloudflare({
+      record: { id: 'rec-1', content: '198.51.100.1', type: 'A' },
+      probeResponses: {
+        '203.0.113.10:8323': { delayMs: 30, status: 200, body: 'healthy' },
+        'backup.example.net:5344': { status: 503 },
+      },
+    });
 
     const outcome = await runPluginMonitorAction(
-      makeEnv(db),
+      env,
       cloudflareDnsFailover,
       'check',
-      { id: 1, name: 'App', type: 'http', target: 'https://app.example.com', intervalSec: 60 },
+      MONITOR,
       { status: 'down', lastCheckedAt: 1000, lastChangedAt: 1000, lastError: 'HTTP 500' },
       { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
       1_000,
       'zh-CN',
     );
-    expect(outcome).toEqual({ ok: true, message: 'app.example.com → 192.0.2.10（备用值）' });
-    expect(requests.map((request) => request.method)).toEqual(['GET']);
+    expect(outcome).toMatchObject({ ok: true });
+    const message = (outcome as { message: string }).message;
+    expect(message).toContain('app.example.com → 198.51.100.1');
+    expect(message).toContain('203.0.113.10:8323 ok');
+    expect(message).toContain('backup.example.net:5344 failed (status 503)');
+    expect(message).toContain('最快可用 203.0.113.10');
 
-    // Unknown action keys and monitors without rules produce readable outcomes.
     const unknown = await runPluginMonitorAction(
-      makeEnv(db),
+      env,
       cloudflareDnsFailover,
       'nope',
-      { id: 1, name: 'App', type: 'http', target: 'https://app.example.com', intervalSec: 60 },
+      MONITOR,
       null,
       { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
       1_000,
     );
     expect(unknown.ok).toBe(false);
-
-    const noRule = await runPluginMonitorAction(
-      makeEnv(db),
-      cloudflareDnsFailover,
-      'check',
-      { id: 2, name: 'Other', type: 'http', target: 'https://other.example.com', intervalSec: 60 },
-      null,
-      { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
-      1_000,
-      'en',
-    );
-    expect(noRule).toEqual({ ok: true, message: 'No rule covers this monitor' });
   });
 });

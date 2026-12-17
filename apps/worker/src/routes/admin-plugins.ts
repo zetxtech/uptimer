@@ -236,6 +236,7 @@ adminPluginRoutes.get('/monitor-actions', async (c) => {
                   locale,
                   {
                     name: text.name,
+                    ...(text.fields === undefined ? {} : { fields: text.fields }),
                     ...(text.actions === undefined ? {} : { actions: text.actions }),
                   },
                 ]),

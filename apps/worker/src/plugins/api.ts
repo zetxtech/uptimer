@@ -15,7 +15,10 @@ export type PluginLocaleText = {
   name: string;
   description: string;
   /** Per-field label/description overrides, keyed by config field key. */
-  fields?: Record<string, { label?: string; description?: string }>;
+  fields?: Record<
+    string,
+    { label?: string; description?: string; options?: Record<string, string> }
+  >;
   /** Per-action label overrides, keyed by monitor action key. */
   actions?: Record<string, { label?: string; submitLabel?: string }>;
 };

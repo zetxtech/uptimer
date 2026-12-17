@@ -6,7 +6,7 @@ import {
   loadPluginMonitorAction,
   runPluginMonitorAction,
 } from '../api/client';
-import type { AdminMonitor, AdminPluginMonitorAction } from '../api/types';
+import type { AdminMonitor, AdminPluginConfigField, AdminPluginMonitorAction } from '../api/types';
 import { useI18n } from '../app/I18nContext';
 import { PublicDialog } from './PublicDialog';
 import {
@@ -19,6 +19,31 @@ import {
 import { Button, Skeleton } from './ui';
 
 type MonitorLike = Pick<AdminMonitor, 'id' | 'name'>;
+
+/** Applies the plugin's per-locale label/description overrides to one declared field. */
+function resolveLocalizedField(
+  field: AdminPluginConfigField,
+  overrides:
+    | Record<string, { label?: string; description?: string; options?: Record<string, string> }>
+    | undefined,
+): AdminPluginConfigField {
+  const override = overrides?.[field.key];
+  const description = override?.description ?? field.description;
+  const optionLabels = override?.options;
+  return {
+    ...field,
+    label: override?.label ?? field.label,
+    ...(description === undefined ? {} : { description }),
+    ...(optionLabels === undefined || field.options === undefined
+      ? {}
+      : {
+          options: field.options.map((option) => ({
+            ...option,
+            label: optionLabels[option.value] ?? option.label,
+          })),
+        }),
+  };
+}
 
 /**
  * The dialog a plugin action opens on a monitor (for example "configure DNS failover"): the
@@ -81,9 +106,11 @@ export function PluginActionDialog({
     save.mutate(draftToConfig(fields, draft));
   };
 
-  const localizedAction = action.plugin_locales?.[locale]?.actions?.[action.key];
+  const localizedPlugin = action.plugin_locales?.[locale];
+  const localizedAction = localizedPlugin?.actions?.[action.key];
   const title = localizedAction?.label ?? action.label;
   const submitLabel = localizedAction?.submitLabel ?? action.form?.submit_label ?? t('common.save');
+  const localizedFields = localizedPlugin?.fields;
 
   return (
     <PublicDialog
@@ -115,14 +142,16 @@ export function PluginActionDialog({
               <ConfigFieldControl
                 key={field.key}
                 pluginId={action.plugin_id}
-                field={field}
+                field={resolveLocalizedField(field, localizedFields)}
                 value={draft[field.key]}
                 error={fieldErrors[field.key]}
+                errors={fieldErrors}
                 contextValues={Object.fromEntries(
                   (field.optionsContext ?? []).map((key) => [key, draft[key]]),
                 )}
                 monitors={monitors}
                 secretNames={[]}
+                localizeField={(target) => resolveLocalizedField(target, localizedFields)}
                 onChange={(value) => setDraft((current) => ({ ...current, [field.key]: value }))}
                 t={t}
               />

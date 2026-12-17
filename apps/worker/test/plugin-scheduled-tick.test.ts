@@ -40,7 +40,7 @@ describe('plugin pass inside the scheduled tick', () => {
         VALUES (
           'cloudflare-dns-failover',
           1,
-          '{"settings":{"accounts":[{"id":"acc-1","name":"Production","token_secret":"CLOUDFLARE_API_TOKEN"}]},"entries":[{"id":"rule-1","monitors":[1],"account_id":"acc-1","after_minutes":5,"zone_id":"zone123","record_name":"app.example.com","record_type":"A","failover_value":"192.0.2.10","restore_on_recovery":true}]}',
+          '{"settings":{"accounts":[{"id":"acc-1","name":"Production","token_secret":"CLOUDFLARE_API_TOKEN"}]},"entries":[{"id":"rule-1","monitors":[1],"account_id":"acc-1","after_minutes":5,"record_name":"app.example.com","candidates":[{"id":"cand-1","host":"192.0.2.10","port":443,"path":"/health"}],"scheme":"https","expect_status":"200","expect_regex":"","regex_mode":"contains","restore_on_recovery":true}]}',
           ${now - 3600}
         )
       `);

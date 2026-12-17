@@ -276,6 +276,9 @@ export function ConfigFieldControl({
   secretNames,
   onChange,
   t,
+  errors,
+  rowErrorPrefix = '',
+  localizeField,
 }: {
   pluginId: string;
   field: AdminPluginConfigField;
@@ -287,8 +290,15 @@ export function ConfigFieldControl({
   secretNames: string[];
   onChange: (value: FieldValue) => void;
   t: MaybeTranslate;
+  /** All field errors, keyed with the same prefixes `rowErrorPrefix` uses. */
+  errors?: Record<string, string>;
+  /** Prefix for row-field error keys, so a form can namespace them (settings./<entry id>.). */
+  rowErrorPrefix?: string;
+  /** Applies the plugin's per-locale label overrides; row sub-fields use it too. */
+  localizeField: ((field: AdminPluginConfigField) => AdminPluginConfigField) | undefined;
 }) {
   const hasDynamic = (field.optionsFrom ?? '') !== '';
+
   const optionsQuery = useQuery({
     queryKey: [
       'admin-plugin-options',
@@ -305,6 +315,92 @@ export function ConfigFieldControl({
     loading: hasDynamic && optionsQuery.isLoading,
     error: optionsQuery.error instanceof Error ? optionsQuery.error.message : null,
   };
+
+  if (field.type === 'rows') {
+    const rows = Array.isArray(value) ? (value as RowValue[]) : [];
+    const rowFields = field.rowFields ?? [];
+    return (
+      <div className="md:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="block text-[13px] font-medium text-ink">
+              {field.label}
+              {isFieldRequired(field) ? <span className="ml-1 text-status-down">*</span> : null}
+            </span>
+            {field.description ? (
+              <span className="mt-0.5 block text-[12px] leading-5 text-ink-3">
+                {field.description}
+              </span>
+            ) : null}
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() =>
+              onChange([...rows, { id: crypto.randomUUID(), values: defaultsDraft(rowFields) }])
+            }
+          >
+            {t('plugins.rows_add')}
+          </Button>
+        </div>
+        {rows.length === 0 ? (
+          <p className="mt-2 text-[12px] text-ink-3">{t('plugins.rows_empty')}</p>
+        ) : (
+          <div className="mt-2 space-y-3">
+            {rows.map((row, index) => (
+              <div key={row.id} className="rounded-lg border border-line px-4 py-3">
+                <div className="flex items-center justify-end">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
+                  >
+                    {t('plugins.rows_remove')}
+                  </Button>
+                </div>
+                <div className="mt-1 grid gap-4 md:grid-cols-2">
+                  {rowFields.map((rawRowField) => {
+                    const rowField = localizeField?.(rawRowField) ?? rawRowField;
+                    const rowContext =
+                      rowField.optionsContext === undefined || rowField.optionsContext.length === 0
+                        ? undefined
+                        : Object.fromEntries(
+                            rowField.optionsContext.map((key) => [key, row.values[key]]),
+                          );
+                    return (
+                      <ConfigFieldControl
+                        key={rowField.key}
+                        pluginId={pluginId}
+                        field={rowField}
+                        value={row.values[rowField.key]}
+                        error={errors?.[`${rowErrorPrefix}${field.key}.${index}.${rowField.key}`]}
+                        contextValues={rowContext}
+                        monitors={monitors}
+                        secretNames={secretNames}
+                        localizeField={localizeField}
+                        onChange={(next) =>
+                          onChange(
+                            rows.map((item) =>
+                              item.id === row.id
+                                ? { ...item, values: { ...item.values, [rowField.key]: next } }
+                                : item,
+                            ),
+                          )
+                        }
+                        t={t}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        {error ? <p className="mt-1 text-[12px] text-status-down">{error}</p> : null}
+      </div>
+    );
+  }
+
   const dynamicOptions = optionsState.options;
   const label = field.label;
   const describedBy = field.description ? `${field.key}-description` : undefined;
@@ -637,6 +733,25 @@ export function PluginConfigForm({ plugin }: { plugin: AdminPlugin }) {
     return Object.fromEntries(field.optionsContext.map((key) => [key, scope[key]]));
   };
 
+  const resolveField = (target: AdminPluginConfigField): AdminPluginConfigField => {
+    const override = localizedFields?.[target.key];
+    const description = override?.description ?? target.description;
+    const optionLabels = override?.options;
+    return {
+      ...target,
+      label: override?.label ?? target.label,
+      ...(description === undefined ? {} : { description }),
+      ...(optionLabels === undefined || target.options === undefined
+        ? {}
+        : {
+            options: target.options.map((option) => ({
+              ...option,
+              label: optionLabels[option.value] ?? option.label,
+            })),
+          }),
+    };
+  };
+
   const renderField = (
     field: AdminPluginConfigField,
     value: FieldValue,
@@ -645,85 +760,7 @@ export function PluginConfigForm({ plugin }: { plugin: AdminPlugin }) {
     scope: Record<string, FieldValue>,
     errorPrefix: string,
   ) => {
-    const localized = localizedFields?.[field.key];
-    const description = localized?.description ?? field.description;
-    const resolved: AdminPluginConfigField = {
-      ...field,
-      label: localized?.label ?? field.label,
-      ...(description === undefined ? {} : { description }),
-    };
-
-    if (resolved.type === 'rows') {
-      const rows = Array.isArray(value) ? (value as RowValue[]) : [];
-      const rowFields = resolved.rowFields ?? [];
-      return (
-        <div key={resolved.key} className="md:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <span className="block text-[13px] font-medium text-ink">
-                {resolved.label}
-                {isFieldRequired(resolved) ? (
-                  <span className="ml-1 text-status-down">*</span>
-                ) : null}
-              </span>
-              {resolved.description ? (
-                <span className="mt-0.5 block text-[12px] leading-5 text-ink-3">
-                  {resolved.description}
-                </span>
-              ) : null}
-            </div>
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() =>
-                onChange([...rows, { id: crypto.randomUUID(), values: defaultsDraft(rowFields) }])
-              }
-            >
-              {t('plugins.rows_add')}
-            </Button>
-          </div>
-          {rows.length === 0 ? (
-            <p className="mt-2 text-[12px] text-ink-3">{t('plugins.rows_empty')}</p>
-          ) : (
-            <div className="mt-2 space-y-3">
-              {rows.map((row, index) => (
-                <div key={row.id} className="rounded-lg border border-line px-4 py-3">
-                  <div className="flex items-center justify-end">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
-                    >
-                      {t('plugins.rows_remove')}
-                    </Button>
-                  </div>
-                  <div className="mt-1 grid gap-4 md:grid-cols-2">
-                    {rowFields.map((rowField) =>
-                      renderField(
-                        rowField,
-                        row.values[rowField.key],
-                        fieldErrors[`${errorPrefix}${resolved.key}.${index}.${rowField.key}`],
-                        (next) =>
-                          onChange(
-                            rows.map((item) =>
-                              item.id === row.id
-                                ? { ...item, values: { ...item.values, [rowField.key]: next } }
-                                : item,
-                            ),
-                          ),
-                        row.values,
-                        `${errorPrefix}${resolved.key}.${index}.`,
-                      ),
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {error ? <p className="mt-1 text-[12px] text-status-down">{error}</p> : null}
-        </div>
-      );
-    }
+    const resolved = resolveField(field);
 
     const wide = resolved.type === 'monitors' || resolved.type === 'textarea';
     return (
@@ -733,9 +770,12 @@ export function PluginConfigForm({ plugin }: { plugin: AdminPlugin }) {
           field={resolved}
           value={value}
           error={error}
+          errors={fieldErrors}
+          rowErrorPrefix={errorPrefix}
           contextValues={contextValuesFor(resolved, scope)}
           monitors={monitors}
           secretNames={plugin.secret_names}
+          localizeField={resolveField}
           onChange={onChange}
           t={t}
         />

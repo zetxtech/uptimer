@@ -62,10 +62,12 @@ const validConfig = {
       monitors: [1],
       account_id: 'acc-1',
       after_minutes: 5,
-      zone_id: 'zone123',
       record_name: 'app.example.com',
-      record_type: 'A',
-      failover_value: '192.0.2.10',
+      candidates: [{ id: 'cand-1', host: '192.0.2.10', port: 443, path: '/health' }],
+      scheme: 'https',
+      expect_status: '200',
+      expect_regex: '',
+      regex_mode: 'contains',
       restore_on_recovery: true,
     },
   ],
@@ -120,26 +122,31 @@ describe('admin plugin routes', () => {
         'monitors',
         'account_id',
         'after_minutes',
-        'zone_id',
         'record_name',
-        'record_type',
-        'failover_value',
+        'candidates',
+        'scheme',
+        'expect_status',
+        'expect_regex',
+        'regex_mode',
         'restore_on_recovery',
       ]);
       expect(plugin.entry_fields.find((field) => field.key === 'account_id')).toMatchObject({
         type: 'select',
         optionsFrom: 'accounts',
       });
+      expect(plugin.entry_fields.find((field) => field.key === 'candidates')).toMatchObject({
+        type: 'rows',
+      });
       expect(plugin.monitor_actions.map((action) => action.key)).toEqual(['configure', 'check']);
       expect(plugin.monitor_actions[0]).toMatchObject({ label: 'Configure DNS failover' });
-      expect(plugin.monitor_actions[0]?.form?.fields).toHaveLength(7);
+      expect(plugin.monitor_actions[0]?.form?.fields).toHaveLength(9);
       expect(plugin.monitor_actions[1]).toEqual({ key: 'check', label: 'Check DNS records' });
       expect(plugin.entry_fields.find((field) => field.key === 'monitors')).toMatchObject({
         type: 'monitors',
       });
-      expect(plugin.entry_fields.find((field) => field.key === 'zone_id')).toMatchObject({
+      expect(plugin.entry_fields.find((field) => field.key === 'scheme')).toMatchObject({
         type: 'select',
-        optionsFrom: 'zones',
+        default: 'https',
       });
       expect(
         plugin.entry_fields.find((field) => field.key === 'restore_on_recovery'),
@@ -166,9 +173,8 @@ describe('admin plugin routes', () => {
               id: 'rule-1',
               monitors: [],
               account_id: 'acc-1',
-              zone_id: '',
               record_name: '',
-              failover_value: '',
+              candidates: [],
             },
           ],
         },
@@ -202,9 +208,13 @@ describe('admin plugin routes', () => {
         id: 'rule-1',
         monitors: [1],
         account_id: 'acc-1',
-        zone_id: 'zone123',
-        failover_value: '192.0.2.10',
+        record_name: 'app.example.com',
+        scheme: 'https',
       });
+      expect(
+        (body.plugin.config.entries[0] as { candidates: Array<{ host: string }> }).candidates[0]
+          ?.host,
+      ).toBe('192.0.2.10');
 
       const row = database
         .prepare("SELECT enabled, config_json FROM plugins WHERE id = 'cloudflare-dns-failover'")
@@ -311,14 +321,6 @@ describe('admin plugin routes', () => {
         config: validConfig,
       });
 
-      // No token in this environment: the hook returns an empty list, not an error.
-      const zones = await request('/api/v1/admin/plugins/cloudflare-dns-failover/options', 'POST', {
-        key: 'zones',
-        context: { account_id: 'acc-1' },
-      });
-      expect(zones.status).toBe(200);
-      expect(await zones.json()).toEqual({ options: [] });
-
       const accounts = await request(
         '/api/v1/admin/plugins/cloudflare-dns-failover/options',
         'POST',
@@ -419,10 +421,12 @@ describe('admin plugin routes', () => {
         values: {
           account_id: 'acc-1',
           after_minutes: 5,
-          zone_id: 'zone123',
           record_name: 'app.example.com',
-          record_type: 'A',
-          failover_value: '192.0.2.10',
+          candidates: [{ id: 'cand-1', host: '192.0.2.10', port: 443, path: '/health' }],
+          scheme: 'https',
+          expect_status: '200',
+          expect_regex: '',
+          regex_mode: 'contains',
           restore_on_recovery: true,
         },
       });
@@ -445,10 +449,15 @@ describe('admin plugin routes', () => {
           values: {
             account_id: 'acc-1',
             after_minutes: 0,
-            zone_id: 'zone456',
             record_name: 'second.example.com',
-            record_type: 'CNAME',
-            failover_value: 'standby.example.net',
+            candidates: [
+              { id: 'cand-a', host: 'standby.example.net', port: 8443, path: '/health' },
+              { id: 'cand-b', host: '198.51.100.7', port: 443, path: '/health' },
+            ],
+            scheme: 'http',
+            expect_status: '200,204',
+            expect_regex: 'ok',
+            regex_mode: 'contains',
             restore_on_recovery: false,
           },
         },
@@ -456,7 +465,7 @@ describe('admin plugin routes', () => {
       expect(created.status).toBe(200);
       expect(await created.json()).toEqual({
         ok: true,
-        message: '已保存：持续故障 0 分钟后切到 standby.example.net',
+        message: '已保存：持续故障 0 分钟后探测 2 个候选地址',
       });
       const afterCreate = JSON.parse(
         (database
@@ -467,12 +476,15 @@ describe('admin plugin routes', () => {
       expect(afterCreate.entries).toHaveLength(2);
       const newRule = afterCreate.entries.find((entry) => JSON.stringify(entry.monitors) === '[2]');
       expect(newRule).toMatchObject({
-        zone_id: 'zone456',
         record_name: 'second.example.com',
-        record_type: 'CNAME',
-        failover_value: 'standby.example.net',
+        scheme: 'http',
+        expect_status: '200,204',
         restore_on_recovery: false,
       });
+      expect((newRule?.candidates as Array<{ host: string }>).map((item) => item.host)).toEqual([
+        'standby.example.net',
+        '198.51.100.7',
+      ]);
       expect(typeof newRule?.id).toBe('string');
 
       // Saving for a monitor that already has a rule keeps that rule's id and updates it.
@@ -486,10 +498,12 @@ describe('admin plugin routes', () => {
           values: {
             account_id: 'acc-1',
             after_minutes: 15,
-            zone_id: 'zone123',
             record_name: 'app.example.com',
-            record_type: 'A',
-            failover_value: '192.0.2.99',
+            candidates: [{ id: 'cand-1', host: '192.0.2.99', port: 443, path: '/health' }],
+            scheme: 'https',
+            expect_status: '200',
+            expect_regex: '',
+            regex_mode: 'contains',
             restore_on_recovery: true,
           },
         },
@@ -497,7 +511,7 @@ describe('admin plugin routes', () => {
       expect(updated.status).toBe(200);
       expect(await updated.json()).toEqual({
         ok: true,
-        message: 'Saved: switches to 192.0.2.99 after 15 minutes down',
+        message: 'Saved: probes 1 candidates after 15 minutes down',
       });
       const afterUpdate = JSON.parse(
         (database
@@ -509,15 +523,21 @@ describe('admin plugin routes', () => {
       );
       expect(afterUpdate.entries.find((entry) => entry.id === originalId)).toMatchObject({
         after_minutes: 15,
-        failover_value: '192.0.2.99',
       });
+      expect(
+        (
+          afterUpdate.entries.find((entry) => entry.id === originalId)?.candidates as Array<{
+            host: string;
+          }>
+        )[0]?.host,
+      ).toBe('192.0.2.99');
 
       // The dialog is still validated: required fields must arrive, and actions without a form
       // reject values.
       const invalid = await request(
         '/api/v1/admin/plugins/cloudflare-dns-failover/actions/configure',
         'POST',
-        { monitor_id: 1, values: { account_id: 'acc-1', failover_value: '192.0.2.1' } },
+        { monitor_id: 1, values: { account_id: 'acc-1', record_name: 'app.example.com' } },
       );
       expect(invalid.status).toBe(400);
       const valuesForCheck = await request(

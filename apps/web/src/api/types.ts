@@ -685,7 +685,10 @@ export interface AdminPlugin {
       {
         name: string;
         description: string;
-        fields?: Record<string, { label?: string; description?: string }>;
+        fields?: Record<
+          string,
+          { label?: string; description?: string; options?: Record<string, string> }
+        >;
       }
     >
   >;
@@ -716,7 +719,15 @@ export interface AdminPluginMonitorAction {
   plugin_locales?: Partial<
     Record<
       SupportedLocale,
-      { name: string; actions?: Record<string, { label?: string; submitLabel?: string }> }
+      {
+        name: string;
+        /** Per-field label/description overrides, keyed by config field key. */
+        fields?: Record<
+          string,
+          { label?: string; description?: string; options?: Record<string, string> }
+        >;
+        actions?: Record<string, { label?: string; submitLabel?: string }>;
+      }
     >
   >;
   key: string;

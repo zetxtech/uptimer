@@ -163,7 +163,7 @@ Common options: `label`, `description`, `default`, `required` (default true, unl
 given), `placeholder` and `section`. `section` decides where a field appears inside its form:
 `general` (the default), or under the hook it belongs to — `monitorDown`, `monitorUp`,
 `runScheduled` — so settings sit next to the trigger or action they configure.
-`locales[locale].fields` overrides `label` and `description` per field key.
+`locales[locale].fields` overrides `label` and `description` per field key, and `options: { value: 'label' }` inside a field translates its own dropdown choices.
 
 A required field without a value keeps the plugin from running and reports the reason on the plugin
 row; a stored value that no longer matches the fields is reported the same way. Optional fields
@@ -239,17 +239,22 @@ Hooks:
 
 ## Bundled plugin: Cloudflare DNS failover
 
-`cloudflare-dns-failover` keeps Cloudflare DNS records in step with their monitors:
+`cloudflare-dns-failover` keeps a DNS record in step with a monitor, by probing where the traffic
+could go instead of trusting a fixed standby value:
 
 - **Settings** — named Cloudflare accounts, one row each: a name plus the Worker secret holding that
   account's API token. Several accounts are fine; a rule picks one of them.
-- **Rules** — each rule pairs monitors with a record on one account: after `after_minutes` down the
-  record is switched to the standby value; on recovery it is switched back (the previous value is
-  kept in the plugin's key store, and a paused monitor is left alone). The account dropdown lists
-  the saved accounts, and the zone field lists that account's zones once its token is configured.
+- **Rules** — each rule covers monitors and names the record to switch (`record_name`, for example
+  `app.example.com`), plus a list of **candidate addresses**: each candidate is an IP or hostname
+  with a port and a path. After `after_minutes` down, every candidate is probed for real (one
+  request, checked against the expected status list and an optional body regex), and the **fastest
+  healthy** candidate wins: a bare IP becomes an A/AAAA record, a hostname becomes CNAME. No zone
+  or record type has to be picked — the zone is resolved from the record name and the type follows
+  the winning candidate. On recovery the previous value and type are restored (unless the monitor
+  was paused or the record was edited by hand while the failover was active).
 - **Monitor menu** — every monitor row gets **Configure DNS failover** (a dialog that creates the
-  rule for that monitor, or edits the existing one) and **Check DNS records** (a read-only report of
-  what each rule covering that monitor currently sees).
+  rule for that monitor, or edits the existing one) and **Check DNS records** (the current record
+  plus a live probe of every candidate).
 
 Setup:
 
@@ -261,7 +266,7 @@ Setup:
    ```
 
 2. Enable the plugin and add one settings row per account (name + secret name).
-3. Add one rule per record, picking the account, zone, record and standby value.
+3. Add one rule per record, listing the candidate addresses and what a healthy probe looks like.
 
 ## Testing a plugin
 

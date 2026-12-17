@@ -161,7 +161,7 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 通用选项：`label`、`description`、`default`、`required`（默认必填，除非给了 `default`）、
 `placeholder`、`section`。`section` 决定字段在表单里的位置：`general`（默认），或挂在对应钩子下面
 —— `monitorDown`、`monitorUp`、`runScheduled`，让设置与它影响的触发/动作放在一起。
-`locales[语言].fields` 可以按字段 key 覆盖 `label` 与 `description`。
+`locales[语言].fields` 可以按字段 key 覆盖 `label` 与 `description`，也可以用 `options: { 值: '显示文案' }` 翻译下拉选项。
 
 必填字段没有值时插件不会运行，原因显示在插件行上；已保存的值与字段定义不再匹配时同样会报错。
 可选字段没有值时不会出现在配置里。
@@ -225,14 +225,16 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 
 ## 内置插件：Cloudflare DNS 故障切换
 
-`cloudflare-dns-failover` 让 Cloudflare DNS 记录跟随监控项：
+`cloudflare-dns-failover` 让 DNS 记录跟随监控项，方式是**主动探测**流量可以切到哪里，而不是相信一个固定的备用值：
 
 - **设置**：多个命名 Cloudflare 账号，每个账号一行——名称 + 存放该账号 API 令牌的 Worker 密钥名。
-- **条目**：每条规则把若干监控项与某个账号上的一条记录绑在一起——持续故障 `after_minutes` 分钟后切到
-  备用值；恢复后切回（切换前的值存在插件的 key 存储里；监控项被暂停时不会切回）。账号下拉来自已保存的
-  账号列表，配置好该账号令牌后区域字段会列出它的区域。
-- **监控项菜单**：每个监控项行的「⋯」菜单里有两项——「配置 DNS 切换」（对话框，给这个监控项新建规则或
-  修改已有的那条）和「检查 DNS 记录」（只读，汇报覆盖该监控项的每条规则当前看到的值）。
+- **条目**：每条规则覆盖若干监控项，并指定要切换的记录名（`record_name`，例如 `app.example.com`），以及一组
+  **候选地址**——每个候选是一个 IP 或主机名，加上端口和路径。持续故障 `after_minutes` 分钟后，会真的逐个探测
+  候选（各发一次请求，按期望状态码列表和可选的正则校验响应），**最快且健康**的那个胜出：候选是 IP 时写成
+  A/AAAA 记录，是主机名时写成 CNAME。不需要选区域或记录类型——区域由记录名自动识别，类型随获胜候选决定。
+  恢复后切回原来的值和类型（监控项被暂停、或切换期间有人手动改过记录，则不动）。
+- **监控项菜单**：每个监控项行的「⋯」菜单里有「配置 DNS 切换」（对话框，给这个监控项新建规则或修改已有的
+  那条）和「检查 DNS 记录」（显示当前记录值，并实时探测每个候选）。
 
 使用步骤：
 
@@ -244,7 +246,7 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
    ```
 
 2. 启用插件，在设置里为每个账号添加一行（名称 + 密钥名）。
-3. 为每条记录添加一个条目，选择账号、区域、记录与备用值。
+3. 为每条记录添加一个条目，列出候选地址以及怎样算探测成功。
 
 ## 测试插件
 
