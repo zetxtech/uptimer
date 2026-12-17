@@ -79,9 +79,10 @@ Every change must:
 
 ## 7. Plugins
 
-- Plugin code lives in the repository under `plugins/<plugin-id>/` (one folder per plugin, API module re-exports `z`) and is registered in `apps/worker/src/plugins/registry.ts`.
+- Plugin code lives in the repository under `plugins/<plugin-id>/` (one folder per plugin) and is registered in `apps/worker/src/plugins/registry.ts`.
 - Runtime state (enabled flag, configuration, queued actions) lives in D1 (`plugins`, `plugin_jobs`, `plugin_kv`, migration 0054) and is managed from the admin **插件 / Plugins** page; no redeploy is needed to toggle or configure a plugin.
-- Read `plugins/README.md` before writing or modifying a plugin: it documents the hook contract, job semantics (retries, idempotency, disable cancels pending actions) and the bundled Cloudflare DNS failover plugin.
+- Configuration is declared as typed fields (`text`, `textarea`, `number`, `boolean`, `select`, `monitor`, `monitors`, `secret`) grouped by hook section. The admin UI renders the controls and the runner derives validation and defaults from the same declaration — operators never edit JSON, keep it that way when extending a plugin.
+- Read `plugins/README.md` before writing or modifying a plugin: it documents the field types, the hook contract, job semantics (retries, idempotency, disable cancels pending actions) and the bundled Cloudflare DNS failover plugin.
 - The runner executes inside the minute scheduled tick (`apps/worker/src/plugins/runner.ts`): keep hooks idempotent and bounded, never let a plugin failure break the scheduler, and keep plugin code free of secrets.
 
 ---

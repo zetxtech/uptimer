@@ -51,7 +51,8 @@ type PluginPayload = {
     enabled: boolean;
     default_enabled: boolean;
     hooks: string[];
-    has_config_schema: boolean;
+    config_fields: Array<{ key: string; type: string; section?: string }>;
+    secret_names: string[];
     config: Record<string, unknown>;
     last_error: string | null;
     jobs: Record<string, number>;
@@ -59,7 +60,7 @@ type PluginPayload = {
 };
 
 describe('admin plugin routes', () => {
-  it('lists registered plugins with their defaults and job counters', async () => {
+  it('lists registered plugins with their fields, secrets and job counters', async () => {
     const { database, request } = createApp();
     try {
       const response = await request('/api/v1/admin/plugins', 'GET');
@@ -72,12 +73,37 @@ describe('admin plugin routes', () => {
         enabled: false,
         default_enabled: false,
         hooks: ['monitorDown', 'monitorUp', 'runScheduled'],
-        has_config_schema: true,
+        secret_names: ['ADMIN_TOKEN'],
         last_error: null,
         jobs: { pending: 0, running: 0, done: 0, failed: 0, cancelled: 0, total: 0 },
       });
+      expect(plugin.config_fields.map((field) => field.key)).toEqual([
+        'monitor_ids',
+        'after_minutes',
+        'api_token_secret_ref',
+        'zone_id',
+        'record_name',
+        'record_type',
+        'failover_value',
+        'restore_on_recovery',
+      ]);
+      expect(plugin.config_fields.find((field) => field.key === 'monitor_ids')).toMatchObject({
+        type: 'monitors',
+      });
+      expect(plugin.config_fields.find((field) => field.key === 'record_type')).toMatchObject({
+        type: 'select',
+        section: 'monitorDown',
+      });
+      expect(
+        plugin.config_fields.find((field) => field.key === 'restore_on_recovery'),
+      ).toMatchObject({
+        type: 'boolean',
+        section: 'monitorUp',
+      });
       expect(plugin.config).toMatchObject({
         after_minutes: 5,
+        record_type: 'A',
+        restore_on_recovery: true,
         api_token_secret_ref: 'CLOUDFLARE_API_TOKEN',
       });
     } finally {

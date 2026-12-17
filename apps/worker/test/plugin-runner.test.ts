@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { definePlugin, z } from '../src/plugins/api';
+import { definePlugin } from '../src/plugins/api';
 import { PLUGIN_CURSOR_SETTING_KEY, runPluginPass } from '../src/plugins/runner';
 import type { Env } from '../src/env';
 import { DatabaseSync, sqliteD1 } from './helpers/sqlite-d1';
@@ -317,7 +317,7 @@ describe('plugin runner', () => {
     expect(row?.last_error).toContain('timed out after 20ms');
   });
 
-  it('skips plugins whose stored config does not match the schema', async () => {
+  it('skips plugins whose stored config does not match the declared fields', async () => {
     const db = createDb();
     const calls: string[] = [];
     const plugin = definePlugin({
@@ -325,8 +325,7 @@ describe('plugin runner', () => {
       name: 'Alpha',
       description: '',
       defaultEnabled: true,
-      configSchema: z.object({ threshold: z.number() }),
-      defaultConfig: { threshold: 1 },
+      configFields: [{ key: 'threshold', type: 'number', label: 'Threshold', default: 1 }],
       hooks: { monitorDown: (_ctx, event) => calls.push(`alpha:${event.monitor.id}`) },
     });
     seedMonitor(db, 1, 'down');
@@ -340,6 +339,48 @@ describe('plugin runner', () => {
       .prepare("SELECT last_error FROM plugins WHERE id = 'alpha'")
       .get<{ last_error: string }>();
     expect(row?.last_error).toContain('invalid config: threshold:');
+  });
+
+  it('hands plugins their declared fields with defaults filled in', async () => {
+    const db = createDb();
+    const seen: unknown[] = [];
+    const plugin = definePlugin({
+      id: 'alpha',
+      name: 'Alpha',
+      description: '',
+      defaultEnabled: true,
+      configFields: [
+        {
+          key: 'kind',
+          type: 'select',
+          label: 'Kind',
+          options: [{ value: 'a', label: 'A' }],
+          default: 'a',
+        },
+        { key: 'attempts', type: 'number', label: 'Attempts', default: 2 },
+        { key: 'label', type: 'text', label: 'Label', required: false },
+        { key: 'flag', type: 'boolean', label: 'Flag' },
+      ],
+      hooks: {
+        monitorDown: (ctx) => {
+          seen.push({ ...ctx.pluginConfig });
+        },
+      },
+    });
+    seedMonitor(db, 1, 'down');
+    await runPluginPass(makeEnv(db), 1_000, [plugin]); // inserts the row with field defaults
+    seedOutage(db, { monitorId: 1, startedAt: 1_010, withIncident: true });
+    await runPluginPass(makeEnv(db), 1_020, [plugin]);
+
+    expect(seen).toEqual([{ kind: 'a', attempts: 2, flag: false }]);
+    const stored = db
+      .prepare("SELECT config_json FROM plugins WHERE id = 'alpha'")
+      .get<{ config_json: string }>();
+    expect(JSON.parse(stored?.config_json ?? 'null')).toEqual({
+      kind: 'a',
+      attempts: 2,
+      flag: false,
+    });
   });
 
   it('gives plugins an isolated key-value store', async () => {

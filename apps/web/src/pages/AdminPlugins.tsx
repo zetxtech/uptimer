@@ -5,15 +5,22 @@ import {
   cancelAdminPluginJob,
   fetchAdminPluginJobs,
   fetchAdminPlugins,
+  fetchAllAdminMonitors,
   patchAdminPlugin,
 } from '../api/client';
-import type { AdminPlugin, AdminPluginJob, AdminPluginJobStatus } from '../api/types';
+import type {
+  AdminPlugin,
+  AdminPluginConfigField,
+  AdminPluginJob,
+  AdminPluginJobStatus,
+  AdminPluginSection,
+} from '../api/types';
 import { useI18n } from '../app/I18nContext';
-import type { MessageKey } from '../i18n/messages';
 import { AdminShell } from '../components/AdminShell';
 import { EmptyState } from '../components/AdminSection';
-import { Badge, Button, Skeleton, TEXTAREA_CLASS, cn } from '../components/ui';
+import { Badge, Button, INPUT_CLASS, Skeleton, cn } from '../components/ui';
 import { formatDateTime, formatRelativeTime } from '../utils/datetime';
+import type { MessageKey } from '../i18n/messages';
 
 const PLUGINS_QUERY_KEY = ['admin-plugins'] as const;
 
@@ -36,13 +43,462 @@ const JOB_STATUS_LABEL_KEY: Record<AdminPluginJobStatus, MessageKey> = {
   cancelled: 'plugins.job_cancelled',
 };
 
-function formatConfig(config: unknown): string {
-  if (config === null || config === undefined) return '{}';
-  try {
-    return JSON.stringify(config, null, 2);
-  } catch {
-    return '{}';
+const SECTION_LABEL_KEY: Record<AdminPluginSection, MessageKey> = {
+  general: 'plugins.section_general',
+  monitorDown: 'plugins.hook_monitor_down',
+  monitorUp: 'plugins.hook_monitor_up',
+  runScheduled: 'plugins.hook_run_scheduled',
+};
+
+const SECTION_ORDER: AdminPluginSection[] = ['general', 'monitorDown', 'monitorUp', 'runScheduled'];
+
+type FieldValue = string | number | boolean | number[] | undefined;
+
+function isFieldRequired(field: AdminPluginConfigField): boolean {
+  return field.type !== 'boolean' && field.default === undefined && field.required !== false;
+}
+
+function fieldDefaultValue(field: AdminPluginConfigField): FieldValue {
+  switch (field.type) {
+    case 'boolean':
+      return field.default === true;
+    case 'number':
+    case 'monitor':
+      // Kept as a string in the draft so an untouched control compares equal to the stored value.
+      return typeof field.default === 'number' ? String(field.default) : '';
+    case 'monitors':
+      return Array.isArray(field.default)
+        ? field.default.filter((value): value is number => typeof value === 'number')
+        : [];
+    default:
+      return typeof field.default === 'string' ? field.default : '';
   }
+}
+
+function fieldValueFromConfig(field: AdminPluginConfigField, config: unknown): FieldValue {
+  const stored =
+    config !== null && typeof config === 'object'
+      ? (config as Record<string, unknown>)[field.key]
+      : undefined;
+  switch (field.type) {
+    case 'boolean':
+      return stored === true;
+    case 'number':
+    case 'monitor':
+      return typeof stored === 'number' ? String(stored) : fieldDefaultValue(field);
+    case 'monitors':
+      return Array.isArray(stored)
+        ? stored.filter((value): value is number => typeof value === 'number')
+        : fieldDefaultValue(field);
+    default:
+      return typeof stored === 'string' ? stored : fieldDefaultValue(field);
+  }
+}
+
+function draftFromConfig(
+  fields: AdminPluginConfigField[],
+  config: unknown,
+): Record<string, FieldValue> {
+  return Object.fromEntries(
+    fields.map((field) => [field.key, fieldValueFromConfig(field, config)]),
+  );
+}
+
+function validateDraft(
+  fields: AdminPluginConfigField[],
+  draft: Record<string, FieldValue>,
+  t: (key: MessageKey, values?: Record<string, string | number>) => string,
+): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const field of fields) {
+    const value = draft[field.key];
+    const required = isFieldRequired(field);
+    switch (field.type) {
+      case 'boolean':
+        break;
+      case 'number':
+      case 'monitor': {
+        if (
+          value === undefined ||
+          value === '' ||
+          (typeof value === 'number' && Number.isNaN(value))
+        ) {
+          if (required) errors[field.key] = t('plugins.field_required');
+          break;
+        }
+        const numeric = typeof value === 'number' ? value : Number(value);
+        if (!Number.isFinite(numeric) || (field.integer === true && !Number.isInteger(numeric))) {
+          errors[field.key] = t('plugins.field_invalid_number');
+          break;
+        }
+        if (
+          (field.min !== undefined && numeric < field.min) ||
+          (field.max !== undefined && numeric > field.max)
+        ) {
+          errors[field.key] = t('plugins.field_out_of_range', {
+            min: field.min ?? '',
+            max: field.max ?? '',
+          });
+        }
+        break;
+      }
+      case 'monitors': {
+        const list = Array.isArray(value) ? value : [];
+        const minItems = field.minItems ?? (field.required === false ? 0 : 1);
+        if (list.length < minItems) {
+          errors[field.key] = t('plugins.field_min_items', { count: minItems });
+        }
+        break;
+      }
+      default: {
+        const text = typeof value === 'string' ? value.trim() : '';
+        if (text === '' && required) errors[field.key] = t('plugins.field_required');
+        break;
+      }
+    }
+  }
+  return errors;
+}
+
+function draftToConfig(
+  fields: AdminPluginConfigField[],
+  draft: Record<string, FieldValue>,
+): Record<string, unknown> {
+  const config: Record<string, unknown> = {};
+  for (const field of fields) {
+    const value = draft[field.key];
+    const required = isFieldRequired(field);
+    switch (field.type) {
+      case 'boolean':
+        config[field.key] = value === true;
+        break;
+      case 'number':
+      case 'monitor': {
+        if (value === undefined || value === '' || value === null) {
+          if (required) config[field.key] = Number(value);
+          break;
+        }
+        config[field.key] = Number(value);
+        break;
+      }
+      case 'monitors': {
+        const list = Array.isArray(value) ? value : [];
+        if (list.length === 0 && !required) break;
+        config[field.key] = list;
+        break;
+      }
+      default: {
+        const text = typeof value === 'string' ? value.trim() : '';
+        if (text === '' && !required) break;
+        config[field.key] = text;
+        break;
+      }
+    }
+  }
+  return config;
+}
+
+type Translate = (key: MessageKey, values?: Record<string, string | number>) => string;
+
+function ConfigFieldControl({
+  field,
+  value,
+  error,
+  monitors,
+  secretNames,
+  onChange,
+  t,
+}: {
+  field: AdminPluginConfigField;
+  value: FieldValue;
+  error: string | undefined;
+  monitors: Array<{ id: number; name: string }>;
+  secretNames: string[];
+  onChange: (value: FieldValue) => void;
+  t: Translate;
+}) {
+  const label = field.label;
+  const describedBy = field.description ? `${field.key}-description` : undefined;
+
+  if (field.type === 'boolean') {
+    return (
+      <div className="py-1">
+        <label className="flex cursor-pointer items-start gap-2.5">
+          <input
+            type="checkbox"
+            className="ui-checkbox mt-0.5"
+            checked={value === true}
+            onChange={(event) => onChange(event.target.checked)}
+          />
+          <span className="min-w-0">
+            <span className="block text-[13px] font-medium text-ink">{label}</span>
+            {field.description ? (
+              <span id={describedBy} className="mt-0.5 block text-[12px] leading-5 text-ink-3">
+                {field.description}
+              </span>
+            ) : null}
+          </span>
+        </label>
+        {error ? <p className="mt-1 text-[12px] text-status-down">{error}</p> : null}
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <label className="block text-[13px] font-medium text-ink" htmlFor={`field-${field.key}`}>
+        {label}
+        {isFieldRequired(field) ? <span className="ml-1 text-status-down">*</span> : null}
+      </label>
+      {field.description ? (
+        <p id={describedBy} className="mt-0.5 text-[12px] leading-5 text-ink-3">
+          {field.description}
+        </p>
+      ) : null}
+      <div className="mt-1.5">
+        {field.type === 'textarea' ? (
+          <textarea
+            id={`field-${field.key}`}
+            aria-describedby={describedBy}
+            className={cn(INPUT_CLASS, 'min-h-[84px] resize-y')}
+            placeholder={field.placeholder}
+            value={typeof value === 'string' ? value : ''}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        ) : field.type === 'number' ? (
+          <input
+            id={`field-${field.key}`}
+            aria-describedby={describedBy}
+            type="number"
+            inputMode="numeric"
+            className={INPUT_CLASS}
+            placeholder={field.placeholder}
+            min={field.min}
+            max={field.max}
+            step={field.step ?? (field.integer === true ? 1 : 'any')}
+            value={typeof value === 'number' || typeof value === 'string' ? value : ''}
+            onChange={(event) =>
+              onChange(event.target.value === '' ? undefined : event.target.value)
+            }
+          />
+        ) : field.type === 'select' ? (
+          <select
+            id={`field-${field.key}`}
+            aria-describedby={describedBy}
+            className={cn(INPUT_CLASS, 'pr-8')}
+            value={typeof value === 'string' ? value : ''}
+            onChange={(event) => onChange(event.target.value)}
+          >
+            {(field.options ?? []).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        ) : field.type === 'monitor' ? (
+          <select
+            id={`field-${field.key}`}
+            aria-describedby={describedBy}
+            className={cn(INPUT_CLASS, 'pr-8')}
+            value={typeof value === 'string' ? value : ''}
+            onChange={(event) => onChange(event.target.value)}
+          >
+            <option value="">{t('plugins.select_monitor')}</option>
+            {monitors.map((monitor) => (
+              <option key={monitor.id} value={monitor.id}>
+                {monitor.name} #{monitor.id}
+              </option>
+            ))}
+          </select>
+        ) : field.type === 'monitors' ? (
+          monitors.length === 0 ? (
+            <p className="text-[12px] text-ink-3">{t('plugins.no_monitors')}</p>
+          ) : (
+            <div className="max-h-56 overflow-y-auto rounded-lg border border-line p-1.5">
+              {monitors.map((monitor) => {
+                const list = Array.isArray(value) ? value : [];
+                const checked = list.includes(monitor.id);
+                return (
+                  <label
+                    key={monitor.id}
+                    className="flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 transition-colors hover:bg-surface-2"
+                  >
+                    <input
+                      type="checkbox"
+                      className="ui-checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        onChange(
+                          checked ? list.filter((id) => id !== monitor.id) : [...list, monitor.id],
+                        )
+                      }
+                    />
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+                      {monitor.name}
+                    </span>
+                    <span className="shrink-0 text-[12px] tabular-nums text-ink-3">
+                      #{monitor.id}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          )
+        ) : field.type === 'secret' ? (
+          <>
+            <input
+              id={`field-${field.key}`}
+              aria-describedby={describedBy}
+              list={`${field.key}-secrets`}
+              className={INPUT_CLASS}
+              placeholder={field.placeholder}
+              value={typeof value === 'string' ? value : ''}
+              onChange={(event) => onChange(event.target.value)}
+            />
+            <datalist id={`${field.key}-secrets`}>
+              {secretNames.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          </>
+        ) : (
+          <input
+            id={`field-${field.key}`}
+            aria-describedby={describedBy}
+            className={INPUT_CLASS}
+            placeholder={field.placeholder}
+            value={typeof value === 'string' ? value : ''}
+            onChange={(event) => onChange(event.target.value)}
+          />
+        )}
+      </div>
+      {field.type === 'monitors' && Array.isArray(value) && value.length > 0 ? (
+        <p className="mt-1.5 text-[12px] text-ink-3">
+          {t('plugins.selected_count', { count: value.length })}
+        </p>
+      ) : null}
+      {error ? <p className="mt-1 text-[12px] text-status-down">{error}</p> : null}
+    </div>
+  );
+}
+
+function PluginConfigForm({ plugin }: { plugin: AdminPlugin }) {
+  const { t, locale } = useI18n();
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState<Record<string, FieldValue>>(() =>
+    draftFromConfig(plugin.config_fields, plugin.config),
+  );
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  const monitorsQuery = useQuery({
+    queryKey: ['admin-monitors', 'all'],
+    queryFn: () => fetchAllAdminMonitors(),
+    enabled: plugin.config_fields.some(
+      (field) => field.type === 'monitor' || field.type === 'monitors',
+    ),
+  });
+  const monitors = (monitorsQuery.data?.monitors ?? []).map((monitor) => ({
+    id: monitor.id,
+    name: monitor.name,
+  }));
+
+  const savedDraft = useMemo(
+    () => JSON.stringify(draftFromConfig(plugin.config_fields, plugin.config)),
+    [plugin.config_fields, plugin.config],
+  );
+  const dirty = JSON.stringify(draft) !== savedDraft;
+
+  const save = useMutation({
+    mutationFn: (config: Record<string, unknown>) => patchAdminPlugin(plugin.id, { config }),
+    onSuccess: (response) => {
+      setFieldErrors({});
+      setSaveError(null);
+      setDraft(draftFromConfig(plugin.config_fields, response.plugin.config));
+      void queryClient.invalidateQueries({ queryKey: PLUGINS_QUERY_KEY });
+    },
+    onError: (error) => setSaveError(error instanceof Error ? error.message : String(error)),
+  });
+
+  if (plugin.config_fields.length === 0) return null;
+
+  const sections = SECTION_ORDER.map((section) => ({
+    section,
+    fields: plugin.config_fields.filter((field) => (field.section ?? 'general') === section),
+  })).filter((entry) => entry.fields.length > 0);
+
+  const submit = () => {
+    const errors = validateDraft(plugin.config_fields, draft, t);
+    setFieldErrors(errors);
+    setSaveError(null);
+    if (Object.keys(errors).length > 0) return;
+    save.mutate(draftToConfig(plugin.config_fields, draft));
+  };
+
+  const reset = () => {
+    setDraft(
+      Object.fromEntries(
+        plugin.config_fields.map((field) => [field.key, fieldDefaultValue(field)]),
+      ),
+    );
+    setFieldErrors({});
+    setSaveError(null);
+  };
+
+  const localizedFields = plugin.locales?.[locale]?.fields;
+
+  return (
+    <div className="space-y-5">
+      {sections.map(({ section, fields }) => (
+        <div key={section}>
+          <h4 className="flex items-center gap-2 text-[12px] font-semibold uppercase tracking-[0.08em] text-ink-3">
+            {t(SECTION_LABEL_KEY[section])}
+            {section !== 'general' && !plugin.hooks.includes(section) ? (
+              <span className="rounded-full bg-status-maintenance/10 px-2 py-0.5 text-[11px] font-medium normal-case tracking-normal text-status-maintenance">
+                {t('plugins.hook_missing')}
+              </span>
+            ) : null}
+          </h4>
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            {fields.map((field) => {
+              const localized = localizedFields?.[field.key];
+              const description = localized?.description ?? field.description;
+              const resolved: AdminPluginConfigField = {
+                ...field,
+                label: localized?.label ?? field.label,
+                ...(description === undefined ? {} : { description }),
+              };
+              const wide = resolved.type === 'monitors' || resolved.type === 'textarea';
+              return (
+                <div key={resolved.key} className={wide ? 'md:col-span-2' : undefined}>
+                  <ConfigFieldControl
+                    field={resolved}
+                    value={draft[resolved.key]}
+                    error={fieldErrors[resolved.key]}
+                    monitors={monitors}
+                    secretNames={plugin.secret_names}
+                    onChange={(value) =>
+                      setDraft((current) => ({ ...current, [resolved.key]: value }))
+                    }
+                    t={t}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      {saveError ? <p className="text-[12px] text-status-down">{saveError}</p> : null}
+      <div className="flex items-center justify-end gap-2">
+        <Button size="sm" variant="ghost" disabled={!dirty} onClick={reset}>
+          {t('plugins.config_reset')}
+        </Button>
+        <Button size="sm" disabled={!dirty || save.isPending} onClick={submit}>
+          {save.isPending ? t('plugins.config_saving') : t('plugins.config_save')}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 function PluginJobRow({ plugin, job }: { plugin: AdminPlugin; job: AdminPluginJob }) {
@@ -101,28 +557,15 @@ function PluginJobRow({ plugin, job }: { plugin: AdminPlugin; job: AdminPluginJo
 function PluginCard({ plugin }: { plugin: AdminPlugin }) {
   const { t, locale } = useI18n();
   const queryClient = useQueryClient();
-  const [configText, setConfigText] = useState(() => formatConfig(plugin.config));
-  const [configError, setConfigError] = useState<string | null>(null);
   const [jobsOpen, setJobsOpen] = useState(false);
 
   const localized = plugin.locales?.[locale];
   const name = localized?.name ?? plugin.name;
   const description = localized?.description ?? plugin.description;
-  const savedConfig = useMemo(() => formatConfig(plugin.config), [plugin.config]);
-  const configDirty = configText !== savedConfig;
 
   const toggle = useMutation({
     mutationFn: (enabled: boolean) => patchAdminPlugin(plugin.id, { enabled }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: PLUGINS_QUERY_KEY }),
-  });
-
-  const saveConfig = useMutation({
-    mutationFn: (config: unknown) => patchAdminPlugin(plugin.id, { config }),
-    onSuccess: () => {
-      setConfigError(null);
-      void queryClient.invalidateQueries({ queryKey: PLUGINS_QUERY_KEY });
-    },
-    onError: (error) => setConfigError(error instanceof Error ? error.message : String(error)),
   });
 
   const jobsQuery = useQuery({
@@ -130,17 +573,6 @@ function PluginCard({ plugin }: { plugin: AdminPlugin }) {
     queryFn: () => fetchAdminPluginJobs(plugin.id),
     enabled: jobsOpen,
   });
-
-  const submitConfig = () => {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(configText);
-    } catch {
-      setConfigError(t('plugins.config_invalid_json'));
-      return;
-    }
-    saveConfig.mutate(parsed);
-  };
 
   return (
     <section className="ui-panel rounded-xl border border-line">
@@ -193,47 +625,11 @@ function PluginCard({ plugin }: { plugin: AdminPlugin }) {
         </label>
       </div>
 
-      <div className="border-t border-line px-4 py-4 sm:px-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[13px] font-semibold text-ink">{t('plugins.config')}</h3>
-          <div className="flex items-center gap-2">
-            {plugin.default_config !== undefined ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setConfigText(formatConfig(plugin.default_config));
-                  setConfigError(null);
-                }}
-              >
-                {t('plugins.config_reset')}
-              </Button>
-            ) : null}
-            <Button
-              size="sm"
-              disabled={!configDirty || saveConfig.isPending}
-              onClick={submitConfig}
-            >
-              {saveConfig.isPending ? t('plugins.config_saving') : t('plugins.config_save')}
-            </Button>
-          </div>
+      {plugin.config_fields.length > 0 ? (
+        <div className="border-t border-line px-4 py-4 sm:px-5">
+          <PluginConfigForm plugin={plugin} />
         </div>
-        {plugin.config_hint ? (
-          <p className="mt-2 whitespace-pre-wrap text-[12px] leading-5 text-ink-3">
-            {plugin.config_hint}
-          </p>
-        ) : null}
-        <textarea
-          className={cn(TEXTAREA_CLASS, 'mt-2 min-h-[132px] font-mono text-[12.5px]')}
-          value={configText}
-          spellCheck={false}
-          onChange={(event) => {
-            setConfigText(event.target.value);
-            setConfigError(null);
-          }}
-        />
-        {configError ? <p className="mt-2 text-[12px] text-status-down">{configError}</p> : null}
-      </div>
+      ) : null}
 
       <div className="border-t border-line px-4 py-3 sm:px-5">
         <div className="flex items-center justify-between gap-2">

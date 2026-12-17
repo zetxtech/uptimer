@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Env } from '../env';
 import { AppError } from '../middleware/errors';
 import { pluginHookNames, type PluginDefinition } from '../plugins/api';
+import { buildConfigSchema, defaultConfigFromFields } from '../plugins/config';
 import { findPluginDefinition, listPluginDefinitions } from '../plugins/registry';
 
 export const adminPluginRoutes = new Hono<{ Bindings: Env }>();
@@ -51,13 +52,22 @@ function parseStoredConfig(plugin: PluginDefinition, row: PluginRow | undefined)
       return null;
     }
   }
-  return plugin.defaultConfig ?? null;
+  return defaultConfigFromFields(plugin.configFields);
+}
+
+/** Worker secret names (string-valued bindings) an operator can reference from a `secret` field. */
+function listSecretNames(env: Env): string[] {
+  const bindings = env as unknown as Record<string, unknown>;
+  return Object.keys(bindings)
+    .filter((key) => typeof bindings[key] === 'string')
+    .sort();
 }
 
 function pluginPayload(
   plugin: PluginDefinition,
   row: PluginRow | undefined,
   counts: JobCounts | undefined,
+  secretNames: string[],
 ): Record<string, unknown> {
   return {
     id: plugin.id,
@@ -68,9 +78,8 @@ function pluginPayload(
     default_enabled: plugin.defaultEnabled === true,
     enabled: (row?.enabled ?? 0) === 1,
     hooks: pluginHookNames(plugin),
-    has_config_schema: plugin.configSchema !== undefined,
-    ...(plugin.configHint === undefined ? {} : { config_hint: plugin.configHint }),
-    ...(plugin.defaultConfig === undefined ? {} : { default_config: plugin.defaultConfig }),
+    config_fields: plugin.configFields ?? [],
+    secret_names: secretNames,
     config: parseStoredConfig(plugin, row),
     last_run_at: row?.last_run_at ?? null,
     last_error: row?.last_error ?? null,
@@ -126,13 +135,14 @@ function requirePlugin(id: string): PluginDefinition {
 adminPluginRoutes.get('/', async (c) => {
   const registry = listPluginDefinitions();
   const ids = registry.map((plugin) => plugin.id);
+  const secretNames = listSecretNames(c.env);
   const [rows, counts] = await Promise.all([
     loadPluginRows(c.env.DB, ids),
     loadJobCounts(c.env.DB, ids),
   ]);
   return c.json({
     plugins: registry.map((plugin) =>
-      pluginPayload(plugin, rows.get(plugin.id), counts.get(plugin.id)),
+      pluginPayload(plugin, rows.get(plugin.id), counts.get(plugin.id), secretNames),
     ),
   });
 });
@@ -140,8 +150,8 @@ adminPluginRoutes.get('/', async (c) => {
 adminPluginRoutes.patch('/:id', async (c) => {
   const plugin = requirePlugin(c.req.param('id'));
   const body = patchPluginSchema.parse(await c.req.json().catch(() => ({})));
-  if (body.config !== undefined && plugin.configSchema !== undefined) {
-    const parsed = plugin.configSchema.safeParse(body.config);
+  if (body.config !== undefined) {
+    const parsed = buildConfigSchema(plugin.configFields).safeParse(body.config);
     if (!parsed.success) {
       const detail = parsed.error.issues
         .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
@@ -154,11 +164,11 @@ adminPluginRoutes.patch('/:id', async (c) => {
   const existing = (await loadPluginRows(c.env.DB, [plugin.id])).get(plugin.id);
   const nextEnabled =
     body.enabled ?? (existing ? existing.enabled === 1 : plugin.defaultEnabled === true);
+  const defaults = defaultConfigFromFields(plugin.configFields);
   const nextConfigJson =
     body.config !== undefined
       ? JSON.stringify(body.config)
-      : (existing?.config_json ??
-        (plugin.defaultConfig === undefined ? null : JSON.stringify(plugin.defaultConfig)));
+      : (existing?.config_json ?? (defaults === null ? null : JSON.stringify(defaults)));
 
   await c.env.DB.prepare(
     `INSERT INTO plugins (id, enabled, config_json, updated_at)
@@ -186,7 +196,14 @@ adminPluginRoutes.patch('/:id', async (c) => {
     loadPluginRows(c.env.DB, [plugin.id]),
     loadJobCounts(c.env.DB, [plugin.id]),
   ]);
-  return c.json({ plugin: pluginPayload(plugin, rows.get(plugin.id), counts.get(plugin.id)) });
+  return c.json({
+    plugin: pluginPayload(
+      plugin,
+      rows.get(plugin.id),
+      counts.get(plugin.id),
+      listSecretNames(c.env),
+    ),
+  });
 });
 
 adminPluginRoutes.get('/:id/jobs', async (c) => {

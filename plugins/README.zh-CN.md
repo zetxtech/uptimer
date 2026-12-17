@@ -10,40 +10,77 @@
 - **状态**（开关、配置、待执行动作）存在 D1，因此开关和改配置都不需要重新部署；管理界面在
   「插件」页面里操作。
 
-插件属于项目自身代码，拥有 Worker 的绑定与密钥。密钥必须放在 Worker 密钥里，配置中只写密钥
-**名称**，绝不能把密钥值存进数据库。
+插件属于项目自身代码，拥有 Worker 的绑定与密钥。密钥必须放在 Worker 密钥里，配置里通过
+`secret` 字段只写密钥**名称**，绝不能把密钥值存进数据库。
 
 ## 编写插件
 
 1. 新建 `plugins/<your-plugin>/index.ts`：
 
 ```ts
-import { definePlugin, z } from '../../apps/worker/src/plugins/api';
-
-const configSchema = z.object({
-  monitor_ids: z.array(z.number().int().positive()).min(1),
-  after_minutes: z.number().min(0).max(1440).default(5),
-  webhook_url: z.string().url(),
-});
+import { definePlugin } from '../../apps/worker/src/plugins/api';
 
 export default definePlugin({
   id: 'my-plugin', // 保持稳定；改动等于重置该插件的状态
   name: 'My plugin',
   description: '一句话说明它做什么。',
-  locales: { 'zh-CN': { name: '我的插件', description: '一句话说明。' } },
+  locales: {
+    'zh-CN': {
+      name: '我的插件',
+      description: '一句话说明。',
+      fields: { monitors: { label: '监控项', description: '哪些监控项触发它。' } },
+    },
+  },
   defaultEnabled: false,
-  configSchema,
-  configHint: 'monitor_ids：…\nafter_minutes：…',
-  defaultConfig: { monitor_ids: [], after_minutes: 5, webhook_url: '' },
+  configFields: [
+    {
+      key: 'monitors',
+      type: 'monitors',
+      label: 'Monitors',
+      description: 'Monitors whose downtime triggers this plugin.',
+    },
+    {
+      key: 'after_minutes',
+      type: 'number',
+      label: 'Wait (minutes)',
+      min: 0,
+      max: 1440,
+      integer: true,
+      default: 5,
+    },
+    {
+      key: 'channel',
+      type: 'select',
+      label: 'Channel',
+      options: [
+        { value: 'ops', label: 'Ops' },
+        { value: 'oncall', label: 'On-call' },
+      ],
+      default: 'ops',
+    },
+    {
+      key: 'webhook_url',
+      type: 'text',
+      label: 'Webhook URL',
+      section: 'monitorDown', // 显示在「监控项故障时」分组下
+    },
+    {
+      key: 'token_secret',
+      type: 'secret',
+      label: 'Webhook token',
+      default: 'MY_PLUGIN_TOKEN',
+    },
+  ],
 
   hooks: {
     async monitorDown(ctx, event) {
-      if (!ctx.pluginConfig.monitor_ids.includes(event.monitor.id)) return;
+      const config = ctx.pluginConfig;
+      if (!config.monitors.includes(event.monitor.id)) return;
       // 同一次 tick 内已经恢复的故障不要安排动作
       if (event.state.status !== null && event.state.status !== 'down') return;
       await ctx.schedule({
         key: `notify:${event.monitor.id}`,
-        afterSec: ctx.pluginConfig.after_minutes * 60,
+        afterSec: config.after_minutes * 60,
         monitorId: event.monitor.id,
       });
     },
@@ -72,16 +109,38 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 
 `definePlugin` 字段：
 
-| 字段             | 含义                                                                   |
-| ---------------- | ---------------------------------------------------------------------- |
-| `id`             | 稳定标识，用于数据库与界面。                                           |
-| `name`           | 显示名；`locales` 可按语言覆盖（`en`、`zh-CN`、`zh-TW`、`ja`、`es`）。 |
-| `description`    | 列表里显示的一两句话。                                                 |
-| `defaultEnabled` | 新注册的插件是否默认启用，默认 `false`。                               |
-| `timeoutMs`      | 单次钩子/动作的时间预算，默认 10 秒；超时记为插件错误。                |
-| `configSchema`   | Zod 校验规则（`z` 从 API 模块再导出）。保存时和每次运行前都会校验。    |
-| `configHint`     | 配置编辑器上方的字段说明（纯文本）。                                   |
-| `defaultConfig`  | 尚未保存过时使用的配置，也是「恢复默认」的值。                         |
+| 字段             | 含义                                                                    |
+| ---------------- | ----------------------------------------------------------------------- |
+| `id`             | 稳定标识，用于数据库与界面。                                            |
+| `name`           | 显示名；`locales` 可按语言覆盖（`en`、`zh-CN`、`zh-TW`、`ja`、`es`）。  |
+| `description`    | 列表里显示的一两句话。                                                  |
+| `defaultEnabled` | 新注册的插件是否默认启用，默认 `false`。                                |
+| `timeoutMs`      | 单次钩子/动作的时间预算，默认 10 秒；超时记为插件错误。                 |
+| `configFields`   | 配置表单（见下）。界面按它渲染控件，`ctx.pluginConfig` 也由它推导类型。 |
+
+### 配置项（configFields）
+
+用户不需要接触 JSON：每个配置项在界面上渲染成带标签的控件，同一份声明也在运行时负责校验和默认值。
+可用的类型：
+
+| 类型       | 界面控件                                      | `ctx.pluginConfig` 中的值        |
+| ---------- | --------------------------------------------- | -------------------------------- |
+| `text`     | 单行输入框                                    | `string`                         |
+| `textarea` | 多行输入框                                    | `string`                         |
+| `number`   | 数字输入框（`min`、`max`、`step`、`integer`） | `number`                         |
+| `boolean`  | 复选框                                        | `boolean`（未设置时为 false）    |
+| `select`   | 由 `options` 生成的下拉框                     | 所选选项值                       |
+| `monitor`  | 单个监控项选择器                              | 监控项 id（`number`）            |
+| `monitors` | 监控项勾选列表                                | `number[]`（`minItems`，默认 1） |
+| `secret`   | 输入框，提示已知的 Worker 密钥名              | `string`，密钥名称               |
+
+通用选项：`label`、`description`、`default`、`required`（默认必填，除非给了 `default`）、
+`placeholder`、`section`。`section` 决定配置项出现在插件卡片的哪个分组：`general`（默认），
+或者挂在对应钩子下面 —— `monitorDown`、`monitorUp`、`runScheduled`，让设置与它影响的触发/动作放在一起。
+`locales[语言].fields` 可以按字段 key 覆盖 `label` 和 `description`。
+
+必填字段没有值时插件不会运行，原因会显示在插件行上；已经保存的值与字段定义不再匹配（例如改过定义）时
+同样会报错。可选字段没有值时不会出现在 `ctx.pluginConfig` 中。
 
 钩子：
 
@@ -95,7 +154,7 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 | -------------- | -------------------------------------------------------------------- |
 | `env`          | Worker 绑定与密钥。按名称读取密钥，绝不要把密钥写进配置。            |
 | `now`          | 当前时间（epoch 秒）。                                               |
-| `pluginConfig` | 已校验的配置（未保存过时是默认配置）。                               |
+| `pluginConfig` | 已校验的配置（未填写的字段由默认值补齐）。                           |
 | `log(message)` | 写日志，自动带上插件 id 前缀。                                       |
 | `kv`           | `get/set/del`，每个插件独立的 JSON 暂存区（上次的 DNS 值、指纹等）。 |
 | `schedule()`   | 排队一个延时动作；同 key 会替换未执行的动作而不是叠加。              |
@@ -123,15 +182,16 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 使用步骤：
 
 1. 创建对该区域有 **DNS 编辑**权限的 Cloudflare API Token，存为 Worker 密钥（默认名称
-   `CLOUDFLARE_API_TOKEN`，可通过 `api_token_secret_ref` 指定其他名称）：
+   `CLOUDFLARE_API_TOKEN`，可在表单里改名）：
 
    ```sh
    pnpm --filter @uptimer/worker exec wrangler secret put CLOUDFLARE_API_TOKEN
    ```
 
-2. 启用插件并填写配置（监控项 id、`after_minutes`、zone id、完整记录名、备用值、是否自动切回）。
+2. 启用插件并在表单里填写：监控项、持续故障时长、zone id、完整记录名、备用值、恢复后是否切回。
 
 ## 测试插件
 
 Worker 测试使用内存 D1。可以参考 `apps/worker/test/cloudflare-dns-failover.test.ts`（用 mock 的
-`fetch` 驱动 `runPluginPass`）与 `apps/worker/test/plugin-runner.test.ts`（执行器本身的契约）。
+`fetch` 驱动 `runPluginPass`）与 `apps/worker/test/plugin-runner.test.ts`（执行器本身的契约，
+包含字段声明如何变成 `ctx.pluginConfig`）。

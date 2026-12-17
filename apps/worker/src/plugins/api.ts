@@ -7,16 +7,79 @@
  * inside the worker, so it is trusted: it can read `env` (serving secrets by name) and talk to
  * external APIs. Keep it idempotent — a hook may run twice for the same event if a tick is retried.
  */
-import { z, type ZodType, type ZodTypeDef } from 'zod';
-
 import type { Env } from '../env';
 
-// Plugins import `z` and `ZodType` from this module so the schema library always resolves to the
-// worker's own dependency, no matter where the plugin folder lives.
-export { z };
-export type { ZodType };
-
 export type PluginLocale = 'en' | 'zh-CN' | 'zh-TW' | 'ja' | 'es';
+
+export type PluginLocaleText = {
+  name: string;
+  description: string;
+  /** Per-field label/description overrides, keyed by config field key. */
+  fields?: Record<string, { label?: string; description?: string }>;
+};
+
+/**
+ * Field types the admin UI knows how to render. Plugins declare their configuration as a list of
+ * these fields and never touch JSON: the UI builds the form, the runner builds the validator and
+ * fills in defaults, and the values reach the plugin as `ctx.pluginConfig`.
+ */
+export type PluginConfigFieldType =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'boolean'
+  | 'select'
+  | 'monitor'
+  | 'monitors'
+  | 'secret';
+
+export type PluginConfigFieldOption = { value: string; label: string };
+
+/** Where a field appears in the plugin card. Hook sections make the trigger/effect explicit. */
+export type PluginConfigSection = 'general' | 'monitorDown' | 'monitorUp' | 'runScheduled';
+
+export type PluginConfigField = {
+  key: string;
+  type: PluginConfigFieldType;
+  label: string;
+  description?: string;
+  /** Defaults to `general`. */
+  section?: PluginConfigSection;
+  /** Required fields must carry a value; default true unless a `default` is given. */
+  required?: boolean;
+  default?: unknown;
+  placeholder?: string;
+  /** `number` only: bounds and granularity. */
+  min?: number;
+  max?: number;
+  step?: number;
+  integer?: boolean;
+  /** `select` only. */
+  options?: readonly PluginConfigFieldOption[];
+  /** `monitors` only: minimum number of selected monitors (default 1 while required). */
+  minItems?: number;
+};
+
+type FieldValueOf<F extends PluginConfigField> = F['type'] extends 'number' | 'monitor'
+  ? number
+  : F['type'] extends 'boolean'
+    ? boolean
+    : F['type'] extends 'monitors'
+      ? number[]
+      : F['type'] extends 'select'
+        ? F['options'] extends readonly { value: infer V }[]
+          ? V
+          : string
+        : string;
+
+/** The configuration shape a plugin sees in `ctx.pluginConfig`, inferred from its fields. */
+export type PluginConfigOf<Fields extends readonly PluginConfigField[]> = {
+  [Field in Fields[number] as Field['key']]: Field extends { default: unknown }
+    ? FieldValueOf<Field>
+    : Field extends { required: false }
+      ? FieldValueOf<Field> | undefined
+      : FieldValueOf<Field>;
+};
 
 export type PluginMonitorSummary = {
   id: number;
@@ -107,23 +170,26 @@ export type PluginContext<Config = unknown> = {
   cancel: (key: string) => Promise<void>;
 };
 
-export type PluginDefinition<Config = unknown> = {
+export type PluginDefinition<
+  Config = Record<string, unknown>,
+  Fields extends readonly PluginConfigField[] = readonly PluginConfigField[],
+> = {
   /** Stable identifier; used in the database and the admin UI. Changing it resets the plugin state. */
   id: string;
   name: string;
   description: string;
-  /** Optional translations for the admin UI. */
-  locales?: Partial<Record<PluginLocale, { name: string; description: string }>>;
+  /** Optional translations (name, description and per-field labels) for the admin UI. */
+  locales?: Partial<Record<PluginLocale, PluginLocaleText>>;
   version?: string;
   /** Whether a freshly registered plugin starts enabled (default false: opt in explicitly). */
   defaultEnabled?: boolean;
   /** Wall-clock budget for a single hook or job run (default 10s). */
   timeoutMs?: number;
-  /** Validated configuration. The admin UI stores it as JSON and the runner validates it back. */
-  configSchema?: ZodType<Config, ZodTypeDef, unknown>;
-  /** Human-readable field guide shown in the admin UI (short, plain text). */
-  configHint?: string;
-  defaultConfig?: Config;
+  /**
+   * The configuration form: each entry becomes a labeled control in the admin UI and a validated
+   * value in `ctx.pluginConfig`. Leave it out for plugins without configuration.
+   */
+  configFields?: Fields;
   hooks?: {
     /** Runs after an outage opens: the monitor is confirmed down. */
     monitorDown?(ctx: PluginContext<Config>, event: PluginEvent): Promise<void> | void;
@@ -134,9 +200,9 @@ export type PluginDefinition<Config = unknown> = {
   runScheduled?(ctx: PluginContext<Config>, run: PluginJobRun): Promise<void> | void;
 };
 
-export function definePlugin<Config = unknown>(
-  definition: PluginDefinition<Config>,
-): PluginDefinition<Config> {
+export function definePlugin<const Fields extends readonly PluginConfigField[]>(
+  definition: PluginDefinition<PluginConfigOf<Fields>, Fields>,
+): PluginDefinition<PluginConfigOf<Fields>, Fields> {
   return definition;
 }
 

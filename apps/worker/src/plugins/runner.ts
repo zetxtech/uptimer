@@ -14,6 +14,7 @@ import {
   type PluginJobRun,
   type PluginMonitorState,
 } from './api';
+import { buildConfigSchema, defaultConfigFromFields } from './config';
 import { listPluginDefinitions } from './registry';
 
 export const PLUGIN_CURSOR_SETTING_KEY = 'plugins.cursor';
@@ -114,6 +115,7 @@ async function ensurePluginRows(
   const missing = registry.filter((plugin) => !existing.has(plugin.id));
   if (missing.length === 0) return existingRows;
   for (const plugin of missing) {
+    const defaults = defaultConfigFromFields(plugin.configFields);
     await db
       .prepare(
         `INSERT OR IGNORE INTO plugins (id, enabled, config_json, updated_at)
@@ -122,7 +124,7 @@ async function ensurePluginRows(
       .bind(
         plugin.id,
         plugin.defaultEnabled === true ? 1 : 0,
-        plugin.defaultConfig === undefined ? null : JSON.stringify(plugin.defaultConfig),
+        defaults === null ? null : JSON.stringify(defaults),
         now,
       )
       .run();
@@ -247,20 +249,17 @@ function parseConfig<Config>(
     } catch {
       return { ok: false, error: 'config_json is not valid JSON' };
     }
-  } else if (plugin.defaultConfig !== undefined) {
-    raw = plugin.defaultConfig;
+  } else {
+    raw = defaultConfigFromFields(plugin.configFields) ?? undefined;
   }
-  if (plugin.configSchema === undefined) {
-    return { ok: true, config: raw as Config | undefined };
-  }
-  const parsed = plugin.configSchema.safeParse(raw);
+  const parsed = buildConfigSchema(plugin.configFields).safeParse(raw);
   if (!parsed.success) {
     return {
       ok: false,
       error: `invalid config: ${parsed.error.issues.map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`).join('; ')}`,
     };
   }
-  return { ok: true, config: parsed.data };
+  return { ok: true, config: parsed.data as Config | undefined };
 }
 
 function buildContext<Config>(

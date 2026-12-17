@@ -611,6 +611,35 @@ export interface AdminProbesResponse {
 
 export type AdminPluginJobStatus = 'pending' | 'running' | 'done' | 'failed' | 'cancelled';
 
+export type AdminPluginConfigFieldType =
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'boolean'
+  | 'select'
+  | 'monitor'
+  | 'monitors'
+  | 'secret';
+
+export type AdminPluginSection = 'general' | 'monitorDown' | 'monitorUp' | 'runScheduled';
+
+export interface AdminPluginConfigField {
+  key: string;
+  type: AdminPluginConfigFieldType;
+  label: string;
+  description?: string;
+  section?: AdminPluginSection;
+  required?: boolean;
+  default?: unknown;
+  placeholder?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  integer?: boolean;
+  options?: Array<{ value: string; label: string }>;
+  minItems?: number;
+}
+
 export interface AdminPluginJob {
   id: number;
   key: string;
@@ -628,14 +657,22 @@ export interface AdminPlugin {
   id: string;
   name: string;
   description: string;
-  locales?: Partial<Record<SupportedLocale, { name: string; description: string }>>;
+  locales?: Partial<
+    Record<
+      SupportedLocale,
+      {
+        name: string;
+        description: string;
+        fields?: Record<string, { label?: string; description?: string }>;
+      }
+    >
+  >;
   version?: string;
   default_enabled: boolean;
   enabled: boolean;
   hooks: string[];
-  has_config_schema: boolean;
-  config_hint?: string;
-  default_config?: unknown;
+  config_fields: AdminPluginConfigField[];
+  secret_names: string[];
   config: unknown;
   last_run_at: number | null;
   last_error: string | null;
