@@ -5,7 +5,12 @@ import type { Env } from '../env';
 import { AppError } from '../middleware/errors';
 import { pluginHookNames, type PluginDefinition } from '../plugins/api';
 import { buildPluginConfigSchema, emptyPluginConfig, parsePluginConfig } from '../plugins/config';
-import { listPluginFieldOptions, runPluginMonitorAction } from '../plugins/runner';
+import type { PluginMonitorState, PluginMonitorSummary } from '../plugins/api';
+import {
+  listPluginFieldOptions,
+  loadPluginMonitorActionValues,
+  runPluginMonitorAction,
+} from '../plugins/runner';
 import { findPluginDefinition, listPluginDefinitions } from '../plugins/registry';
 
 export const adminPluginRoutes = new Hono<{ Bindings: Env }>();
@@ -239,6 +244,16 @@ adminPluginRoutes.get('/monitor-actions', async (c) => {
         key: action.key,
         label: action.label,
         ...(action.confirm === undefined ? {} : { confirm: action.confirm }),
+        ...(action.form === undefined
+          ? {}
+          : {
+              form: {
+                fields: action.form.fields,
+                ...(action.form.submitLabel === undefined
+                  ? {}
+                  : { submit_label: action.form.submitLabel }),
+              },
+            }),
       })),
     );
   return c.json({ actions });
@@ -270,28 +285,90 @@ adminPluginRoutes.post('/:id/options', async (c) => {
 const pluginActionSchema = z.object({
   monitor_id: z.coerce.number().int().positive(),
   locale: z.enum(['en', 'zh-CN', 'zh-TW', 'ja', 'es']).optional(),
+  values: z.record(z.string(), z.unknown()).optional(),
+});
+
+type MonitorActionRow = {
+  id: number;
+  name: string;
+  type: string;
+  target: string;
+  interval_sec: number;
+};
+
+type MonitorStateRow = {
+  status: string | null;
+  last_checked_at: number | null;
+  last_changed_at: number | null;
+  last_error: string | null;
+};
+
+async function loadActionTarget(
+  db: D1Database,
+  monitorId: number,
+): Promise<{
+  monitor: PluginMonitorSummary;
+  state: PluginMonitorState | null;
+}> {
+  const row = await db
+    .prepare('SELECT id, name, type, target, interval_sec FROM monitors WHERE id = ?1')
+    .bind(monitorId)
+    .first<MonitorActionRow>();
+  if (!row) throw new AppError(404, 'NOT_FOUND', 'Monitor not found');
+  const stateRow = await db
+    .prepare(
+      `SELECT status, last_checked_at, last_changed_at, last_error
+       FROM monitor_state WHERE monitor_id = ?1`,
+    )
+    .bind(monitorId)
+    .first<MonitorStateRow>();
+  return {
+    monitor: {
+      id: row.id,
+      name: row.name,
+      type: row.type,
+      target: row.target,
+      intervalSec: row.interval_sec,
+    },
+    state:
+      stateRow === null
+        ? null
+        : {
+            status: stateRow.status,
+            lastCheckedAt: stateRow.last_checked_at,
+            lastChangedAt: stateRow.last_changed_at,
+            lastError: stateRow.last_error,
+          },
+  };
+}
+
+/** Current values for an action's dialog, so the operator edits what is already configured. */
+adminPluginRoutes.post('/:id/actions/:actionKey/load', async (c) => {
+  const plugin = requirePlugin(c.req.param('id'));
+  const body = pluginActionSchema.parse(await c.req.json().catch(() => ({})));
+  const target = await loadActionTarget(c.env.DB, body.monitor_id);
+
+  const row = (await loadPluginRows(c.env.DB, [plugin.id])).get(plugin.id);
+  const parsed = parsePluginConfig(plugin, row?.config_json ?? null);
+  if (!parsed.ok) throw new AppError(400, 'INVALID_ARGUMENT', parsed.error);
+
+  const result = await loadPluginMonitorActionValues(
+    c.env,
+    plugin,
+    c.req.param('actionKey'),
+    target.monitor,
+    target.state,
+    parsed.config,
+    Math.floor(Date.now() / 1000),
+  );
+  if (!result.ok) throw new AppError(400, 'INVALID_ARGUMENT', result.error);
+  return c.json({ values: result.values });
 });
 
 adminPluginRoutes.post('/:id/actions/:actionKey', async (c) => {
   const plugin = requirePlugin(c.req.param('id'));
   const body = pluginActionSchema.parse(await c.req.json().catch(() => ({})));
-  const monitorRow = await c.env.DB.prepare(
-    'SELECT id, name, type, target, interval_sec FROM monitors WHERE id = ?1',
-  )
-    .bind(body.monitor_id)
-    .first<{ id: number; name: string; type: string; target: string; interval_sec: number }>();
-  if (!monitorRow) throw new AppError(404, 'NOT_FOUND', 'Monitor not found');
-  const stateRow = await c.env.DB.prepare(
-    `SELECT status, last_checked_at, last_changed_at, last_error
-     FROM monitor_state WHERE monitor_id = ?1`,
-  )
-    .bind(body.monitor_id)
-    .first<{
-      status: string | null;
-      last_checked_at: number | null;
-      last_changed_at: number | null;
-      last_error: string | null;
-    }>();
+  const target = await loadActionTarget(c.env.DB, body.monitor_id);
 
   const row = (await loadPluginRows(c.env.DB, [plugin.id])).get(plugin.id);
   const parsed = parsePluginConfig(plugin, row?.config_json ?? null);
@@ -301,24 +378,12 @@ adminPluginRoutes.post('/:id/actions/:actionKey', async (c) => {
     c.env,
     plugin,
     c.req.param('actionKey'),
-    {
-      id: monitorRow.id,
-      name: monitorRow.name,
-      type: monitorRow.type,
-      target: monitorRow.target,
-      intervalSec: monitorRow.interval_sec,
-    },
-    stateRow === null
-      ? null
-      : {
-          status: stateRow.status,
-          lastCheckedAt: stateRow.last_checked_at,
-          lastChangedAt: stateRow.last_changed_at,
-          lastError: stateRow.last_error,
-        },
+    target.monitor,
+    target.state,
     parsed.config,
     Math.floor(Date.now() / 1000),
     body.locale,
+    body.values,
   );
   if (!result.ok) throw new AppError(400, 'ACTION_FAILED', result.error);
   return c.json(

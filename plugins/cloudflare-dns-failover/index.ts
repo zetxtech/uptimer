@@ -49,7 +49,74 @@ type PluginCtx = {
   env: unknown;
   settings: { accounts: Account[] };
   entries: FailoverEntry[];
+  setEntries: (entries: FailoverEntry[]) => Promise<void>;
 };
+
+/** The rule fields, shared by the plugin settings page and the per-monitor configure dialog. */
+const RULE_FIELDS = [
+  {
+    key: 'account_id',
+    type: 'select' as const,
+    label: 'Cloudflare account',
+    optionsFrom: 'accounts',
+  },
+  {
+    key: 'after_minutes',
+    type: 'number' as const,
+    label: 'Switch after (minutes down)',
+    description:
+      'Counted from the start of the outage; 0 switches as soon as the outage is confirmed.',
+    min: 0,
+    max: 1440,
+    integer: true,
+    default: 5,
+  },
+  {
+    key: 'zone_id',
+    type: 'select' as const,
+    label: 'Zone',
+    description: 'Zones of the account picked above.',
+    optionsFrom: 'zones',
+    optionsContext: ['account_id'],
+    section: 'monitorDown' as const,
+  },
+  {
+    key: 'record_name',
+    type: 'text' as const,
+    label: 'Record name',
+    description: 'Full record name, for example app.example.com.',
+    section: 'monitorDown' as const,
+    placeholder: 'app.example.com',
+  },
+  {
+    key: 'record_type',
+    type: 'select' as const,
+    label: 'Record type',
+    section: 'monitorDown' as const,
+    options: [
+      { value: 'A', label: 'A' },
+      { value: 'AAAA', label: 'AAAA' },
+      { value: 'CNAME', label: 'CNAME' },
+    ],
+    default: 'A',
+  },
+  {
+    key: 'failover_value',
+    type: 'text' as const,
+    label: 'Failover value',
+    description: 'What the record should point at after the switch, for example the standby IP.',
+    section: 'monitorDown' as const,
+  },
+  {
+    key: 'restore_on_recovery',
+    type: 'boolean' as const,
+    label: 'Switch back on recovery',
+    description:
+      'Restore the previous value when the monitor recovers; a paused monitor is left alone.',
+    section: 'monitorUp' as const,
+    default: true,
+  },
+] as const;
 
 function isChinese(locale: PluginLocale | undefined): boolean {
   return locale === 'zh-CN' || locale === 'zh-TW';
@@ -165,6 +232,7 @@ export default definePlugin({
         },
       },
       actions: {
+        configure: { label: '配置 DNS 切换', submitLabel: '保存规则' },
         check: { label: '检查 DNS 记录' },
       },
     },
@@ -189,6 +257,7 @@ export default definePlugin({
         restore_on_recovery: { label: '恢復後切回原值' },
       },
       actions: {
+        configure: { label: '設定 DNS 切換', submitLabel: '儲存規則' },
         check: { label: '檢查 DNS 記錄' },
       },
     },
@@ -217,71 +286,20 @@ export default definePlugin({
       label: 'Monitors',
       description: 'Monitors this rule covers.',
     },
-    {
-      key: 'account_id',
-      type: 'select',
-      label: 'Cloudflare account',
-      optionsFrom: 'accounts',
-    },
-    {
-      key: 'after_minutes',
-      type: 'number',
-      label: 'Switch after (minutes down)',
-      description:
-        'Counted from the start of the outage; 0 switches as soon as the outage is confirmed.',
-      min: 0,
-      max: 1440,
-      integer: true,
-      default: 5,
-    },
-    {
-      key: 'zone_id',
-      type: 'select',
-      label: 'Zone',
-      description: 'Zones of the account picked above.',
-      optionsFrom: 'zones',
-      optionsContext: ['account_id'],
-      section: 'monitorDown',
-    },
-    {
-      key: 'record_name',
-      type: 'text',
-      label: 'Record name',
-      description: 'Full record name, for example app.example.com.',
-      section: 'monitorDown',
-      placeholder: 'app.example.com',
-    },
-    {
-      key: 'record_type',
-      type: 'select',
-      label: 'Record type',
-      section: 'monitorDown',
-      options: [
-        { value: 'A', label: 'A' },
-        { value: 'AAAA', label: 'AAAA' },
-        { value: 'CNAME', label: 'CNAME' },
-      ],
-      default: 'A',
-    },
-    {
-      key: 'failover_value',
-      type: 'text',
-      label: 'Failover value',
-      description: 'What the record should point at after the switch, for example the standby IP.',
-      section: 'monitorDown',
-    },
-    {
-      key: 'restore_on_recovery',
-      type: 'boolean',
-      label: 'Switch back on recovery',
-      description:
-        'Restore the previous value when the monitor recovers; a paused monitor is left alone.',
-      section: 'monitorUp',
-      default: true,
-    },
+    ...RULE_FIELDS,
   ],
 
-  monitorActions: [{ key: 'check', label: 'Check DNS records' }],
+  monitorActions: [
+    {
+      key: 'configure',
+      label: 'Configure DNS failover',
+      form: {
+        fields: RULE_FIELDS,
+        submitLabel: 'Save rule',
+      },
+    },
+    { key: 'check', label: 'Check DNS records' },
+  ],
 
   async listOptions(ctx, input) {
     if (input.key === 'accounts') {
@@ -293,7 +311,7 @@ export default definePlugin({
     if (input.key === 'zones') {
       const accountId =
         typeof input.context?.account_id === 'string' ? input.context.account_id : '';
-      const token = accountToken(ctx as PluginCtx, accountId);
+      const token = accountToken(ctx as unknown as PluginCtx, accountId);
       // No account or no token yet: the form falls back to free text instead of showing an error.
       if (!token) return [];
       const zones = await cloudflareRequest<CloudflareZone[]>(token, '/zones?per_page=50');
@@ -302,7 +320,52 @@ export default definePlugin({
     return [];
   },
 
+  async loadsMonitorAction(ctx, input) {
+    if (input.key !== 'configure') return;
+    const entry = ctx.entries.find((item) => item.monitors.includes(input.monitor.id));
+    // Nothing configured for this monitor yet: the empty object lets the form start from the
+    // field defaults.
+    if (!entry) return { values: {} };
+    return {
+      values: {
+        account_id: entry.account_id,
+        after_minutes: entry.after_minutes,
+        zone_id: entry.zone_id,
+        record_name: entry.record_name,
+        record_type: entry.record_type,
+        failover_value: entry.failover_value,
+        restore_on_recovery: entry.restore_on_recovery,
+      },
+    };
+  },
+
   async runsMonitorAction(ctx, input) {
+    if (input.key === 'configure') {
+      const values = input.values as Partial<FailoverEntry> | undefined;
+      if (!values) throw new Error('configure requires submitted values');
+      const rule = {
+        account_id: String(values.account_id ?? ''),
+        after_minutes: Number(values.after_minutes ?? 5),
+        zone_id: String(values.zone_id ?? ''),
+        record_name: String(values.record_name ?? ''),
+        record_type: (values.record_type ?? 'A') as FailoverEntry['record_type'],
+        failover_value: String(values.failover_value ?? ''),
+        restore_on_recovery: values.restore_on_recovery !== false,
+      };
+      const existing = ctx.entries.find((item) => item.monitors.includes(input.monitor.id));
+      const next = existing
+        ? ctx.entries.map((item) => (item.id === existing.id ? { ...item, ...rule } : item))
+        : [...ctx.entries, { id: crypto.randomUUID(), monitors: [input.monitor.id], ...rule }];
+      // The runtime type of ctx.entries/ctx.setEntries is derived from the field declarations;
+      // this plugin narrows it to its own rule shape.
+      await ctx.setEntries(next as typeof ctx.entries);
+      const chinese = isChinese(input.locale);
+      return {
+        message: chinese
+          ? `已保存：持续故障 ${rule.after_minutes} 分钟后切到 ${rule.failover_value}`
+          : `Saved: switches to ${rule.failover_value} after ${rule.after_minutes} minutes down`,
+      };
+    }
     if (input.key !== 'check') return;
     const chinese = isChinese(input.locale);
     const entries = ctx.entries.filter((entry) => entry.monitors.includes(input.monitor.id));
@@ -311,7 +374,7 @@ export default definePlugin({
     }
     const lines: string[] = [];
     for (const entry of entries) {
-      const token = accountToken(ctx as PluginCtx, entry.account_id);
+      const token = accountToken(ctx as unknown as PluginCtx, entry.account_id);
       if (!token) {
         lines.push(
           chinese
@@ -370,7 +433,7 @@ export default definePlugin({
         const state = (await ctx.kv.get(switchStateKey(entry))) as SwitchState | null;
         if (!state || state.monitor_id !== event.monitor.id) continue;
 
-        const token = accountToken(ctx as PluginCtx, entry.account_id);
+        const token = accountToken(ctx as unknown as PluginCtx, entry.account_id);
         if (!token) throw new Error(`missing token secret for account ${entry.account_id}`);
 
         const record = await loadRecord(token, entry);
@@ -404,7 +467,7 @@ export default definePlugin({
       return;
     }
 
-    const token = accountToken(ctx as PluginCtx, entry.account_id);
+    const token = accountToken(ctx as unknown as PluginCtx, entry.account_id);
     if (!token) throw new Error(`missing token secret for account ${entry.account_id}`);
 
     const record = await loadRecord(token, entry);

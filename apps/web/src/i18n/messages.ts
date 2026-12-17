@@ -1248,6 +1248,7 @@ const en = {
   'cloudflare_usage.config_failed': 'Could not save the Cloudflare account.',
   'cloudflare_usage.footnote':
     'Limits shown are the Workers Free plan quotas for the whole account (all Workers, databases and namespaces), not just Uptimer.',
+  'plugins.field_select_empty': 'Select…',
   'plugins.back': 'Back to plugins',
   'plugins.configure': 'Configure',
   'plugins.not_found': 'This plugin is not registered.',
@@ -2689,6 +2690,7 @@ const zhCn: CompleteMessages = {
   'cloudflare_usage.config_failed': '保存 Cloudflare 账号失败。',
   'cloudflare_usage.footnote':
     '上面显示的是整个账号的 Workers 免费额度（所有 Worker、数据库与命名空间），不只是 Uptimer 自身。',
+  'plugins.field_select_empty': '请选择…',
   'plugins.back': '返回插件列表',
   'plugins.configure': '配置',
   'plugins.not_found': '没有找到这个插件。',
@@ -4122,6 +4124,7 @@ const zhTw: CompleteMessages = {
   'cloudflare_usage.config_failed': '儲存 Cloudflare 帳號失敗。',
   'cloudflare_usage.footnote':
     '上面顯示的是整個帳號的 Workers 免費額度（所有 Worker、資料庫與命名空間），不只是 Uptimer 本身。',
+  'plugins.field_select_empty': '請選擇…',
   'plugins.back': '返回外掛清單',
   'plugins.configure': '設定',
   'plugins.not_found': '找不到這個外掛。',
@@ -4757,6 +4760,7 @@ const ja: LocaleMessages = {
   'cloudflare_usage.config_failed': 'Cloudflare アカウントを保存できませんでした。',
   'cloudflare_usage.footnote':
     '表示している上限はアカウント全体の Workers Free 枠（すべての Worker、データベース、ネームスペース）で、Uptimer だけの値ではありません。',
+  'plugins.field_select_empty': '選択してください…',
   'plugins.back': 'プラグイン一覧へ',
   'plugins.configure': '設定',
   'plugins.not_found': 'このプラグインは登録されていません。',
@@ -5305,6 +5309,7 @@ const es: LocaleMessages = {
   'cloudflare_usage.config_failed': 'No se pudo guardar la cuenta de Cloudflare.',
   'cloudflare_usage.footnote':
     'Los límites mostrados son las cuotas del plan Workers Free para toda la cuenta (todos los Workers, bases de datos y espacios de nombres), no solo Uptimer.',
+  'plugins.field_select_empty': 'Selecciona…',
   'plugins.back': 'Volver a los complementos',
   'plugins.configure': 'Configurar',
   'plugins.not_found': 'Este complemento no está registrado.',

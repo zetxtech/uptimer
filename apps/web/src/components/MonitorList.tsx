@@ -72,6 +72,8 @@ type MonitorListProps = {
   /** Plugin-provided entries for the row menu (keyed by plugin); [] hides the section. */
   pluginMonitorActions?: AdminPluginMonitorAction[];
   onRunPluginAction?: (pluginId: string, actionKey: string, monitor: AdminMonitor) => void;
+  /** Actions that declare a form open a dialog instead of running straight away. */
+  onConfigurePluginAction?: (action: AdminPluginMonitorAction, monitor: AdminMonitor) => void;
   /** Row menu actions from the reference: incidents, duplicate, test alert, group. */
   onViewIncidents: (monitor: AdminMonitor) => void;
   onDuplicate: (monitor: AdminMonitor) => void;
@@ -367,6 +369,7 @@ export function MonitorList({
   onTest,
   pluginMonitorActions = [],
   onRunPluginAction,
+  onConfigurePluginAction,
   onTogglePause,
   onEdit,
   onDelete,
@@ -797,11 +800,14 @@ export function MonitorList({
                           key={`${action.plugin_id}:${action.key}`}
                           icon="M9 3v4m6-4v4M6 7h12v4a6 6 0 0 1-12 0V7zm6 10v4"
                           onClick={() => {
-                            if (action.confirm && !window.confirm(action.confirm)) {
-                              close();
+                            close();
+                            if (action.form) {
+                              onConfigurePluginAction?.(action, monitor);
                               return;
                             }
-                            close();
+                            if (action.confirm && !window.confirm(action.confirm)) {
+                              return;
+                            }
                             onRunPluginAction?.(action.plugin_id, action.key, monitor);
                           }}
                         >

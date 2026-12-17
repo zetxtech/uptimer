@@ -714,11 +714,19 @@ export interface AdminPluginMonitorAction {
   plugin_id: string;
   plugin_name: string;
   plugin_locales?: Partial<
-    Record<SupportedLocale, { name: string; actions?: Record<string, { label?: string }> }>
+    Record<
+      SupportedLocale,
+      { name: string; actions?: Record<string, { label?: string; submitLabel?: string }> }
+    >
   >;
   key: string;
   label: string;
   confirm?: string;
+  /** Present when the action opens a dialog instead of running straight away. */
+  form?: {
+    fields: AdminPluginConfigField[];
+    submit_label?: string;
+  };
 }
 
 export interface AdminPluginMonitorActionsResponse {

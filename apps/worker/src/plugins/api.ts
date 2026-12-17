@@ -17,7 +17,7 @@ export type PluginLocaleText = {
   /** Per-field label/description overrides, keyed by config field key. */
   fields?: Record<string, { label?: string; description?: string }>;
   /** Per-action label overrides, keyed by monitor action key. */
-  actions?: Record<string, { label?: string }>;
+  actions?: Record<string, { label?: string; submitLabel?: string }>;
 };
 
 /**
@@ -175,12 +175,22 @@ export type PluginJobRun = {
 /**
  * An entry a plugin adds to a monitor's row menu on the dashboard. Clicking it calls
  * `runsMonitorAction` on the server with the monitor that was clicked.
+ *
+ * With `form`, the click opens a dialog instead: the fields are rendered with the same controls as
+ * the plugin's own settings, `loadsMonitorAction` provides the current values, and the submitted
+ * values arrive in `runsMonitorAction` as `input.values`.
  */
 export type PluginMonitorAction = {
   key: string;
   label: string;
   /** Optional confirm text; the UI asks before running the action when set. */
   confirm?: string;
+  /** Declares the dialog this action opens, per monitor. */
+  form?: {
+    fields: readonly PluginConfigField[];
+    /** Submit button label; the UI uses "Save" when omitted. */
+    submitLabel?: string;
+  };
 };
 
 export type PluginActionInput = {
@@ -189,6 +199,12 @@ export type PluginActionInput = {
   state: PluginMonitorState | null;
   /** The admin UI's current locale, so an action can phrase its message to the operator. */
   locale?: PluginLocale;
+  /** Values submitted from the action's dialog; only present for actions that declare `form`. */
+  values?: Record<string, unknown>;
+};
+
+export type PluginMonitorActionForm = {
+  values: Record<string, unknown>;
 };
 
 export type PluginActionOutcome = { message?: string } | void;
@@ -211,6 +227,11 @@ export type PluginContext<Settings = Record<string, unknown>, Entry = Record<str
   log: (message: string, data?: unknown) => void;
   /** Per-plugin scratch space, isolated by plugin id. */
   kv: PluginKv;
+  /**
+   * Replaces this plugin's rules with `entries` (settings stay untouched) — how an action that
+   * manages configuration, such as a monitor's "configure" dialog, saves its result.
+   */
+  setEntries(entries: ReadonlyArray<Entry & { id: string }>): Promise<void>;
   /**
    * Queue a deferred action. Calling it again with the same key while the previous action is
    * still pending replaces its due time and payload instead of adding a second action.
@@ -259,9 +280,18 @@ export type PluginDefinition<
   ): Promise<PluginConfigFieldOption[]> | PluginConfigFieldOption[];
   /**
    * Entries this plugin adds to every monitor's row menu (the "…" button on the dashboard).
-   * Only enabled plugins contribute; each item calls `runsMonitorAction` with its key.
+   * Only enabled plugins contribute; each item calls `runsMonitorAction` with its key. Earlier
+   * entries appear first in the menu.
    */
   monitorActions?: readonly PluginMonitorAction[];
+  /**
+   * Current values for an action's dialog, for the monitor it was clicked on (`{}` when the
+   * monitor has nothing configured yet, so the field defaults apply).
+   */
+  loadsMonitorAction?(
+    ctx: PluginContext<Settings, Entry>,
+    input: { key: string; monitor: PluginMonitorSummary; state: PluginMonitorState | null },
+  ): Promise<PluginMonitorActionForm | void> | PluginMonitorActionForm | void;
   /** Runs a monitor menu action. Return a message to show the operator as a toast. */
   runsMonitorAction?(
     ctx: PluginContext<Settings, Entry>,
@@ -293,6 +323,7 @@ export function pluginHookNames(plugin: PluginDefinition): string[] {
   if (plugin.hooks?.monitorUp) names.push('monitorUp');
   if (plugin.runScheduled) names.push('runScheduled');
   if (plugin.listOptions) names.push('listOptions');
+  if (plugin.loadsMonitorAction) names.push('loadsMonitorAction');
   if (plugin.runsMonitorAction) names.push('runsMonitorAction');
   return names;
 }

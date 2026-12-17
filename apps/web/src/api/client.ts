@@ -1197,16 +1197,38 @@ export async function runPluginMonitorAction(
   actionKey: string,
   monitorId: number,
   locale: SupportedLocale,
+  values?: Record<string, unknown>,
 ): Promise<{ ok: boolean; message?: string }> {
   const res = await fetch(
     `${API_BASE}/admin/plugins/${encodeURIComponent(pluginId)}/actions/${encodeURIComponent(actionKey)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-      body: JSON.stringify({ monitor_id: monitorId, locale }),
+      body: JSON.stringify({
+        monitor_id: monitorId,
+        locale,
+        ...(values === undefined ? {} : { values }),
+      }),
     },
   );
   return handleResponse<{ ok: boolean; message?: string }>(res);
+}
+
+/** Current dialog values for an action, so the operator edits what is already configured. */
+export async function loadPluginMonitorAction(
+  pluginId: string,
+  actionKey: string,
+  monitorId: number,
+): Promise<{ values: Record<string, unknown> }> {
+  const res = await fetch(
+    `${API_BASE}/admin/plugins/${encodeURIComponent(pluginId)}/actions/${encodeURIComponent(actionKey)}/load`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify({ monitor_id: monitorId }),
+    },
+  );
+  return handleResponse<{ values: Record<string, unknown> }>(res);
 }
 
 export async function fetchAdminPluginJobs(

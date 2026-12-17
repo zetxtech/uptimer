@@ -127,18 +127,19 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 
 `definePlugin` 字段：
 
-| 字段                | 含义                                                                               |
-| ------------------- | ---------------------------------------------------------------------------------- |
-| `id`                | 稳定标识，用于数据库与界面。                                                       |
-| `name`              | 显示名；`locales` 可按语言覆盖（`en`、`zh-CN`、`zh-TW`、`ja`、`es`）。             |
-| `description`       | 列表里显示的一两句话。                                                             |
-| `defaultEnabled`    | 新注册的插件是否默认启用，默认 `false`。                                           |
-| `timeoutMs`         | 单次钩子/动作的时间预算，默认 10 秒；超时记为插件错误。                            |
-| `settingsFields`    | 全局设置表单（令牌、名称、公共参数），保存一次，插件里是 `ctx.settings`。          |
-| `entryFields`       | 每个条目的表单；卡片上出现可增删的条目列表，每条是 `ctx.entries[i]`，带稳定 `id`。 |
-| `listOptions`       | 为声明了 `optionsFrom` 的字段提供可选值，可读取当前设置。                          |
-| `monitorActions`    | 往每个监控项行菜单（仪表盘的「⋯」按钮）里加的动作项。                              |
-| `runsMonitorAction` | 执行上面某个动作；返回 `{ message }` 会以提示形式展示给操作者。                    |
+| 字段                 | 含义                                                                                    |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| `id`                 | 稳定标识，用于数据库与界面。                                                            |
+| `name`               | 显示名；`locales` 可按语言覆盖（`en`、`zh-CN`、`zh-TW`、`ja`、`es`）。                  |
+| `description`        | 列表里显示的一两句话。                                                                  |
+| `defaultEnabled`     | 新注册的插件是否默认启用，默认 `false`。                                                |
+| `timeoutMs`          | 单次钩子/动作的时间预算，默认 10 秒；超时记为插件错误。                                 |
+| `settingsFields`     | 全局设置表单（令牌、名称、公共参数），保存一次，插件里是 `ctx.settings`。               |
+| `entryFields`        | 每个条目的表单；卡片上出现可增删的条目列表，每条是 `ctx.entries[i]`，带稳定 `id`。      |
+| `listOptions`        | 为声明了 `optionsFrom` 的字段提供可选值，可读取当前设置。                               |
+| `monitorActions`     | 往每个监控项行菜单（仪表盘的「⋯」按钮）里加的动作项；带 `form` 的动作会先弹配置对话框。 |
+| `loadsMonitorAction` | 为该对话框提供当前值（按被点击的监控项）。                                              |
+| `runsMonitorAction`  | 执行上面某个动作；返回 `{ message }` 会以提示形式展示给操作者。                         |
 
 ### 配置项（字段类型）
 
@@ -185,9 +186,13 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 - `monitorUp(ctx, event)` — 故障结束：恢复，或管理员暂停了监控项（此时 `event.state.status === 'paused'`）。
 - `runScheduled(ctx, run)` — 执行 `ctx.schedule` 排队的到期动作。
 
+- `loadsMonitorAction(ctx, input)` — 带 `form` 的动作被打开时调用：返回 `{ values }` 作为对话框的初值
+  （该监控项还没有配置时返回 `{}` 或不返回，让字段默认值生效）。可选；不实现则对话框从空开始。
 - `runsMonitorAction(ctx, input)` — 操作者在监控项行菜单里点了你声明的 `monitorActions`。`input` 带上
-  `key`、被点的 `monitor`、它当前的 `state` 以及界面 `locale`；返回 `{ message: '…' }` 会以提示展示。
-  只有启用中的插件才会出现在菜单里。
+  `key`、被点的 `monitor`、它当前的 `state`、界面 `locale`，带 `form` 的动作还会带上对话框校验后的
+  `values`；返回 `{ message: '…' }` 会以提示展示。只有启用中的插件才会出现在菜单里。
+- 需要写配置的动作（例如按监控项配置的对话框）用 `await ctx.setEntries(nextEntries)` 保存——它替换插件的
+  规则列表（`settings` 不动），设置页下次加载即可看到结果。
 
 `ctx`（插件上下文）：
 
@@ -226,8 +231,8 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 - **条目**：每条规则把若干监控项与某个账号上的一条记录绑在一起——持续故障 `after_minutes` 分钟后切到
   备用值；恢复后切回（切换前的值存在插件的 key 存储里；监控项被暂停时不会切回）。账号下拉来自已保存的
   账号列表，配置好该账号令牌后区域字段会列出它的区域。
-- **监控项菜单**：每个监控项行的「⋯」菜单里多一项「检查 DNS 记录」，只读取并汇报覆盖该监控项的每条规则
-  当前看到的值，不做任何修改。
+- **监控项菜单**：每个监控项行的「⋯」菜单里有两项——「配置 DNS 切换」（对话框，给这个监控项新建规则或
+  修改已有的那条）和「检查 DNS 记录」（只读，汇报覆盖该监控项的每条规则当前看到的值）。
 
 使用步骤：
 

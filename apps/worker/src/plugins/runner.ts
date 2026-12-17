@@ -7,6 +7,7 @@
  * on the plugin row and never break the scheduler or other plugins.
  */
 import type { Env } from '../env';
+import { buildActionFormSchema } from './config';
 import {
   type PluginActionInput,
   type PluginActionOutcome,
@@ -264,6 +265,14 @@ function buildContext<Settings, Entry>(
       if (data === undefined) console.log(`plugin ${plugin.id}: ${message}`);
       else console.log(`plugin ${plugin.id}: ${message}`, data);
     },
+    setEntries: async (entries) => {
+      // Keep settings untouched and refresh the in-memory copy so later reads in this run see it.
+      const next = JSON.stringify({ settings: config.settings, entries });
+      await env.DB.prepare('UPDATE plugins SET config_json = ?1, updated_at = ?2 WHERE id = ?3')
+        .bind(next, now, plugin.id)
+        .run();
+      config.entries = entries as PluginConfigState['entries'];
+    },
     kv: {
       get: async (key) => {
         const row = await env.DB.prepare(
@@ -393,6 +402,36 @@ export async function listPluginFieldOptions(
 }
 
 /**
+ * Current values for an action's dialog. Actions without a form never reach this path; a plugin
+ * that declares a form but no loader starts from `{}` (the UI applies the field defaults).
+ */
+export async function loadPluginMonitorActionValues(
+  env: Env,
+  plugin: PluginDefinition,
+  actionKey: string,
+  monitor: PluginMonitorSummary,
+  state: PluginMonitorState | null,
+  config: PluginConfigState,
+  now: number,
+): Promise<{ ok: true; values: Record<string, unknown> } | { ok: false; error: string }> {
+  const action = (plugin.monitorActions ?? []).find((item) => item.key === actionKey);
+  if (!action) return { ok: false, error: `unknown action: ${actionKey}` };
+  if (!action.form) return { ok: false, error: `action has no form: ${actionKey}` };
+  if (!plugin.loadsMonitorAction) return { ok: true, values: {} };
+  const ctx = buildContext(env, plugin, config, now);
+  try {
+    const loaded = await withTimeout(
+      `${plugin.id}.loadsMonitorAction`,
+      plugin.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS,
+      () => plugin.loadsMonitorAction?.(ctx, { key: actionKey, monitor, state }),
+    );
+    return { ok: true, values: loaded?.values ?? {} };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
  * Runs one of a plugin's monitor menu actions (the "…" menu on a dashboard row).
  *
  * Like the other hook entry points this never throws: the route turns a failure into a 400/500 and
@@ -407,13 +446,32 @@ export async function runPluginMonitorAction(
   config: PluginConfigState,
   now: number,
   locale?: PluginActionInput['locale'],
+  values?: unknown,
 ): Promise<{ ok: true; message?: string } | { ok: false; error: string }> {
   if (!plugin.runsMonitorAction) {
     return { ok: false, error: 'plugin does not provide monitor actions' };
   }
-  const declared = (plugin.monitorActions ?? []).some((action) => action.key === actionKey);
-  if (!declared) {
+  const action = (plugin.monitorActions ?? []).find((item) => item.key === actionKey);
+  if (!action) {
     return { ok: false, error: `unknown action: ${actionKey}` };
+  }
+  // Values are only accepted for actions that declare a form, and must match its field schema —
+  // the dialog is still operator input, so it is validated like any other configuration.
+  if (values !== undefined && !action.form) {
+    return { ok: false, error: `action takes no values: ${actionKey}` };
+  }
+  let parsedValues: Record<string, unknown> | undefined;
+  if (values !== undefined && action.form) {
+    const parsed = buildActionFormSchema(action.form.fields).safeParse(values);
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: `${plugin.id}.${actionKey}: ${parsed.error.issues
+          .map((issue) => `${issue.path.join('.') || '(value)'} ${issue.message}`)
+          .join('; ')}`,
+      };
+    }
+    parsedValues = parsed.data as Record<string, unknown>;
   }
   const ctx = buildContext(env, plugin, config, now);
   try {
@@ -426,6 +484,7 @@ export async function runPluginMonitorAction(
           monitor,
           state,
           ...(locale === undefined ? {} : { locale }),
+          ...(parsedValues === undefined ? {} : { values: parsedValues }),
         }),
     );
     const message = outcome && typeof outcome.message === 'string' ? outcome.message : undefined;

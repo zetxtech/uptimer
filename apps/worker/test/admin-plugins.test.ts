@@ -27,7 +27,7 @@ function createApp() {
       last_error TEXT
     );
   `);
-  database.exec("INSERT INTO monitors (id, name) VALUES (1, 'App')");
+  database.exec("INSERT INTO monitors (id, name) VALUES (1, 'App'), (2, 'Second')");
   database.exec(
     "INSERT INTO monitor_state (monitor_id, status, last_checked_at, last_error) VALUES (1, 'down', 1000, 'HTTP 500')",
   );
@@ -79,7 +79,7 @@ type PluginPayload = {
     hooks: string[];
     settings_fields: Array<{ key: string; type: string }>;
     entry_fields: Array<{ key: string; type: string; section?: string }>;
-    monitor_actions: Array<{ key: string; label: string }>;
+    monitor_actions: Array<{ key: string; label: string; form?: { fields: unknown[] } }>;
     secret_names: string[];
     config: Record<string, unknown>;
     last_error: string | null;
@@ -100,7 +100,14 @@ describe('admin plugin routes', () => {
         id: 'cloudflare-dns-failover',
         enabled: false,
         default_enabled: false,
-        hooks: ['monitorDown', 'monitorUp', 'runScheduled', 'listOptions', 'runsMonitorAction'],
+        hooks: [
+          'monitorDown',
+          'monitorUp',
+          'runScheduled',
+          'listOptions',
+          'loadsMonitorAction',
+          'runsMonitorAction',
+        ],
         secret_names: ['ADMIN_TOKEN'],
         last_error: null,
         jobs: { pending: 0, running: 0, done: 0, failed: 0, cancelled: 0, total: 0 },
@@ -123,7 +130,10 @@ describe('admin plugin routes', () => {
         type: 'select',
         optionsFrom: 'accounts',
       });
-      expect(plugin.monitor_actions).toEqual([{ key: 'check', label: 'Check DNS records' }]);
+      expect(plugin.monitor_actions.map((action) => action.key)).toEqual(['configure', 'check']);
+      expect(plugin.monitor_actions[0]).toMatchObject({ label: 'Configure DNS failover' });
+      expect(plugin.monitor_actions[0]?.form?.fields).toHaveLength(7);
+      expect(plugin.monitor_actions[1]).toEqual({ key: 'check', label: 'Check DNS records' });
       expect(plugin.entry_fields.find((field) => field.key === 'monitors')).toMatchObject({
         type: 'monitors',
       });
@@ -359,13 +369,25 @@ describe('admin plugin routes', () => {
           plugin_locales?: Record<string, { name: string; actions?: Record<string, unknown> }>;
         }>;
       };
-      expect(actions.actions).toHaveLength(1);
+      expect(actions.actions.map((action) => action.key)).toEqual(['configure', 'check']);
       expect(actions.actions[0]).toMatchObject({
         plugin_id: 'cloudflare-dns-failover',
-        key: 'check',
-        label: 'Check DNS records',
+        key: 'configure',
+        label: 'Configure DNS failover',
       });
-      expect(actions.actions[0]?.plugin_locales?.['zh-CN']?.actions).toHaveProperty('check');
+      expect((actions.actions[0] as { form?: { submit_label?: string } }).form).toMatchObject({
+        submit_label: 'Save rule',
+      });
+      expect(
+        (
+          actions.actions[0] as {
+            plugin_locales?: Record<string, { actions?: Record<string, { submitLabel?: string }> }>;
+          }
+        ).plugin_locales?.['zh-CN']?.actions?.configure?.submitLabel,
+      ).toBe('保存规则');
+      expect(actions.actions[1]).toMatchObject({ key: 'check', label: 'Check DNS records' });
+      expect(actions.actions[0]?.plugin_locales?.['zh-CN']?.actions).toHaveProperty('configure');
+      expect(actions.actions[1]?.plugin_locales?.['zh-CN']?.actions).toHaveProperty('check');
 
       // No token is stored in this environment, so the action reports that instead of failing.
       const run = await request(
@@ -385,6 +407,144 @@ describe('admin plugin routes', () => {
         { monitor_id: 1 },
       );
       expect(unknownAction.status).toBe(400);
+
+      // "Configure DNS failover": the dialog reads the rule already covering the monitor ...
+      const loaded = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/actions/configure/load',
+        'POST',
+        { monitor_id: 1 },
+      );
+      expect(loaded.status).toBe(200);
+      expect(await loaded.json()).toEqual({
+        values: {
+          account_id: 'acc-1',
+          after_minutes: 5,
+          zone_id: 'zone123',
+          record_name: 'app.example.com',
+          record_type: 'A',
+          failover_value: '192.0.2.10',
+          restore_on_recovery: true,
+        },
+      });
+
+      // ... and an uncovered monitor starts from the field defaults.
+      const emptyLoad = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/actions/configure/load',
+        'POST',
+        { monitor_id: 2 },
+      );
+      expect(await emptyLoad.json()).toEqual({ values: {} });
+
+      // Saving for a monitor without a rule creates one, through the plugin's own config store.
+      const created = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/actions/configure',
+        'POST',
+        {
+          monitor_id: 2,
+          locale: 'zh-CN',
+          values: {
+            account_id: 'acc-1',
+            after_minutes: 0,
+            zone_id: 'zone456',
+            record_name: 'second.example.com',
+            record_type: 'CNAME',
+            failover_value: 'standby.example.net',
+            restore_on_recovery: false,
+          },
+        },
+      );
+      expect(created.status).toBe(200);
+      expect(await created.json()).toEqual({
+        ok: true,
+        message: '已保存：持续故障 0 分钟后切到 standby.example.net',
+      });
+      const afterCreate = JSON.parse(
+        (database
+          .prepare("SELECT config_json FROM plugins WHERE id = 'cloudflare-dns-failover'")
+          .get<{ config_json: string | null }>()?.config_json ?? '{}') as string,
+      ) as { settings: unknown; entries: Array<Record<string, unknown>> };
+      expect(afterCreate.settings).toEqual(validConfig.settings);
+      expect(afterCreate.entries).toHaveLength(2);
+      const newRule = afterCreate.entries.find((entry) => JSON.stringify(entry.monitors) === '[2]');
+      expect(newRule).toMatchObject({
+        zone_id: 'zone456',
+        record_name: 'second.example.com',
+        record_type: 'CNAME',
+        failover_value: 'standby.example.net',
+        restore_on_recovery: false,
+      });
+      expect(typeof newRule?.id).toBe('string');
+
+      // Saving for a monitor that already has a rule keeps that rule's id and updates it.
+      const originalId = validConfig.entries[0]?.id;
+      const updated = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/actions/configure',
+        'POST',
+        {
+          monitor_id: 1,
+          locale: 'en',
+          values: {
+            account_id: 'acc-1',
+            after_minutes: 15,
+            zone_id: 'zone123',
+            record_name: 'app.example.com',
+            record_type: 'A',
+            failover_value: '192.0.2.99',
+            restore_on_recovery: true,
+          },
+        },
+      );
+      expect(updated.status).toBe(200);
+      expect(await updated.json()).toEqual({
+        ok: true,
+        message: 'Saved: switches to 192.0.2.99 after 15 minutes down',
+      });
+      const afterUpdate = JSON.parse(
+        (database
+          .prepare("SELECT config_json FROM plugins WHERE id = 'cloudflare-dns-failover'")
+          .get<{ config_json: string | null }>()?.config_json ?? '{}') as string,
+      ) as { entries: Array<Record<string, unknown>> };
+      expect(afterUpdate.entries.map((entry) => entry.id).sort()).toEqual(
+        [originalId, newRule?.id].sort(),
+      );
+      expect(afterUpdate.entries.find((entry) => entry.id === originalId)).toMatchObject({
+        after_minutes: 15,
+        failover_value: '192.0.2.99',
+      });
+
+      // The dialog is still validated: required fields must arrive, and actions without a form
+      // reject values.
+      const invalid = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/actions/configure',
+        'POST',
+        { monitor_id: 1, values: { account_id: 'acc-1', failover_value: '192.0.2.1' } },
+      );
+      expect(invalid.status).toBe(400);
+      const valuesForCheck = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/actions/check',
+        'POST',
+        { monitor_id: 1, values: { record_name: 'nope' } },
+      );
+      expect(valuesForCheck.status).toBe(400);
+
+      const loadUnknown = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/actions/nope/load',
+        'POST',
+        { monitor_id: 1 },
+      );
+      expect(loadUnknown.status).toBe(400);
+      const loadCheck = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/actions/check/load',
+        'POST',
+        { monitor_id: 1 },
+      );
+      expect(loadCheck.status).toBe(400);
+      const loadMissingMonitor = await request(
+        '/api/v1/admin/plugins/cloudflare-dns-failover/actions/configure/load',
+        'POST',
+        { monitor_id: 999 },
+      );
+      expect(loadMissingMonitor.status).toBe(404);
 
       const unknownMonitor = await request(
         '/api/v1/admin/plugins/cloudflare-dns-failover/actions/check',

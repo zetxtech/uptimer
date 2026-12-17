@@ -58,12 +58,16 @@ function fieldSchema(field: PluginConfigField): z.ZodTypeAny {
     }
     case 'rows': {
       const rowFields = field.rowFields ?? [];
-      const shape = rowFields.length === 0 ? {} : buildShape(rowFields);
+      const shape = rowFields.length === 0 ? {} : buildFieldsShape(rowFields);
       const minItems = field.minItems ?? (field.required === false ? 0 : 1);
       return z.array(z.object({ id: z.string().min(1), ...shape }).strip()).min(minItems);
     }
     case 'select': {
-      if (hasDynamicOptions(field)) return z.string();
+      // A select whose choices come from the plugin is declared as dynamic; when it is required,
+      // an empty value is a missing choice, not a valid option (the options list is unknown here).
+      if (hasDynamicOptions(field)) {
+        return field.required === false ? z.string() : z.string().min(1);
+      }
       const values = (field.options ?? []).map((option) => option.value);
       if (values.length === 0) {
         throw new Error(`config field "${field.key}" is a select without options or optionsFrom`);
@@ -78,7 +82,9 @@ function fieldSchema(field: PluginConfigField): z.ZodTypeAny {
   }
 }
 
-function buildShape(fields: readonly PluginConfigField[]): Record<string, z.ZodTypeAny> {
+export function buildFieldsShape(
+  fields: readonly PluginConfigField[],
+): Record<string, z.ZodTypeAny> {
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const field of fields) {
     let schema = fieldSchema(field);
@@ -102,13 +108,21 @@ export function buildSettingsSchema(
   const base =
     fields === undefined || fields.length === 0
       ? z.record(z.string(), z.unknown())
-      : z.object(buildShape(fields)).strip();
+      : z.object(buildFieldsShape(fields)).strip();
   return z.preprocess((value) => (value === undefined || value === null ? {} : value), base);
+}
+
+/**
+ * Validator for the values of a monitor action's dialog. Unlike settings, a dialog is submitted
+ * as a whole, so an unset block is a validation error rather than an empty object.
+ */
+export function buildActionFormSchema(fields: readonly PluginConfigField[]): z.ZodTypeAny {
+  return z.object(buildFieldsShape(fields)).strip();
 }
 
 /** Validator for one entry of the rules list (`id` included). */
 export function buildEntrySchema(fields: readonly PluginConfigField[] | undefined): z.ZodTypeAny {
-  const shape = fields === undefined || fields.length === 0 ? {} : buildShape(fields);
+  const shape = fields === undefined || fields.length === 0 ? {} : buildFieldsShape(fields);
   return z.object({ id: z.string().min(1), ...shape }).strip();
 }
 

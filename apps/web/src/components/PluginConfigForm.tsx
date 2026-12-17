@@ -56,8 +56,14 @@ const SECTION_LABEL_KEY: Record<AdminPluginSection, MessageKey> = {
 
 const SECTION_ORDER: AdminPluginSection[] = ['general', 'monitorDown', 'monitorUp', 'runScheduled'];
 
-type RowValue = { id: string; values: Record<string, FieldValue> };
-type FieldValue = string | number | boolean | Array<number | string> | RowValue[] | undefined;
+export type RowValue = { id: string; values: Record<string, FieldValue> };
+export type FieldValue =
+  | string
+  | number
+  | boolean
+  | Array<number | string>
+  | RowValue[]
+  | undefined;
 type MaybeTranslate = (key: MessageKey, values?: Record<string, string | number>) => string;
 
 function isFieldRequired(field: AdminPluginConfigField): boolean {
@@ -118,7 +124,7 @@ function fieldValueFromConfig(field: AdminPluginConfigField, config: unknown): F
   }
 }
 
-function draftFromConfig(
+export function draftFromConfig(
   fields: AdminPluginConfigField[],
   config: unknown,
 ): Record<string, FieldValue> {
@@ -127,7 +133,7 @@ function draftFromConfig(
   );
 }
 
-function defaultsDraft(fields: AdminPluginConfigField[]): Record<string, FieldValue> {
+export function defaultsDraft(fields: AdminPluginConfigField[]): Record<string, FieldValue> {
   return Object.fromEntries(fields.map((field) => [field.key, fieldDefaultValue(field)]));
 }
 
@@ -138,7 +144,7 @@ function monitorListOf(value: FieldValue): Array<number | string> {
   );
 }
 
-function validateDraft(
+export function validateDraft(
   fields: AdminPluginConfigField[],
   draft: Record<string, FieldValue>,
   t: MaybeTranslate,
@@ -204,7 +210,7 @@ function validateDraft(
   return errors;
 }
 
-function draftToConfig(
+export function draftToConfig(
   fields: AdminPluginConfigField[],
   draft: Record<string, FieldValue>,
 ): Record<string, unknown> {
@@ -260,7 +266,7 @@ function draftToConfig(
 
 type OptionsState = { options: AdminPluginOption[]; loading: boolean; error: string | null };
 
-function ConfigFieldControl({
+export function ConfigFieldControl({
   pluginId,
   field,
   value,
@@ -387,7 +393,11 @@ function ConfigFieldControl({
             value={typeof value === 'string' ? value : ''}
             onChange={(event) => onChange(event.target.value)}
           >
-            {!isFieldRequired(field) ? <option value="" /> : null}
+            {!isFieldRequired(field) || value === '' || value === undefined ? (
+              <option value="">
+                {isFieldRequired(field) ? t('plugins.field_select_empty') : ''}
+              </option>
+            ) : null}
             {(hasDynamic
               ? dynamicOptions.map((option) => ({ ...option }))
               : (field.options ?? [])

@@ -58,6 +58,7 @@ import {
 } from '../api/client';
 import type {
   AdminMonitor,
+  AdminPluginMonitorAction,
   AdminSettings,
   HomepageMonitorCard,
   Incident,
@@ -88,6 +89,7 @@ import { MaintenanceWindowForm } from '../components/MaintenanceWindowForm';
 import { MonitorForm } from '../components/MonitorForm';
 import { EmptyState, SettingsGroup, SettingsRow } from '../components/AdminSection';
 import { DEFAULT_GROUP_LABEL, MonitorList } from '../components/MonitorList';
+import { PluginActionDialog } from '../components/PluginActionDialog';
 import { NotificationChannelForm } from '../components/NotificationChannelForm';
 import { NotificationDeliveryList } from '../components/NotificationDeliveryList';
 import { NotificationGroupForm } from '../components/NotificationGroupForm';
@@ -820,6 +822,11 @@ export function AdminDashboard() {
       });
     },
   });
+
+  const [pluginActionDialog, setPluginActionDialog] = useState<{
+    action: AdminPluginMonitorAction;
+    monitor: AdminMonitor;
+  } | null>(null);
 
   const pluginActionsQuery = useQuery({
     queryKey: ['admin-plugin-monitor-actions'],
@@ -2766,6 +2773,9 @@ export function AdminDashboard() {
                           onRunPluginAction={(pluginId, actionKey, monitor) =>
                             pluginActionMut.mutate({ pluginId, actionKey, monitorId: monitor.id })
                           }
+                          onConfigurePluginAction={(action, monitor) =>
+                            setPluginActionDialog({ action, monitor })
+                          }
                         />
                         {monitorsQuery.hasNextPage || monitorsQuery.isFetchNextPageError ? (
                           <div className="flex justify-center pt-1">
@@ -3774,6 +3784,21 @@ export function AdminDashboard() {
           )}
         </div>
       </main>
+
+      {pluginActionDialog ? (
+        <PluginActionDialog
+          action={pluginActionDialog.action}
+          monitor={pluginActionDialog.monitor}
+          onClose={() => setPluginActionDialog(null)}
+          onSaved={(message) => {
+            setMonitorActionNotice({
+              tone: 'success',
+              title: message ?? t('plugins.action_done'),
+            });
+            void queryClient.invalidateQueries({ queryKey: ['admin-plugins'] });
+          }}
+        />
+      ) : null}
 
       <ToastStack>
         {[deleteChannelMut, deleteGroupMut, deleteMaintenanceMut, deleteIncidentMut].map(
