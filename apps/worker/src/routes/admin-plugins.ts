@@ -79,6 +79,7 @@ function pluginPayload(
     default_enabled: plugin.defaultEnabled === true,
     enabled: (row?.enabled ?? 0) === 1,
     hooks: pluginHookNames(plugin),
+    entry_editing: plugin.entryEditing ?? 'form',
     settings_fields: plugin.settingsFields ?? [],
     entry_fields: plugin.entryFields ?? [],
     monitor_actions: plugin.monitorActions ?? [],

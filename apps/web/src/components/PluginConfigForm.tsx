@@ -631,6 +631,44 @@ export function ConfigFieldControl({
 
 type EntryDraft = { id: string; values: Record<string, FieldValue> };
 
+/** Renders a stored rule value for the read-only overview (monitors by name, rows flattened). */
+function formatStoredRuleValue(
+  field: AdminPluginConfigField,
+  raw: unknown,
+  monitors: Array<{ id: number; name: string }>,
+  t: MaybeTranslate,
+): string {
+  const monitorName = (value: unknown): string => {
+    const key = String(value);
+    const found = monitors.find((monitor) => String(monitor.id) === key);
+    return found ? found.name : key;
+  };
+  switch (field.type) {
+    case 'monitors':
+      return (Array.isArray(raw) ? raw : []).map(monitorName).join('、');
+    case 'monitor':
+      return raw === undefined || raw === null || raw === '' ? '' : monitorName(raw);
+    case 'boolean':
+      return raw === true ? t('common.yes') : t('common.no');
+    case 'rows': {
+      const rows = Array.isArray(raw) ? raw : [];
+      return rows
+        .map((row) => {
+          if (row === null || typeof row !== 'object') return '';
+          const record = row as Record<string, unknown>;
+          return (field.rowFields ?? [])
+            .map((rowField) => String(record[rowField.key] ?? '').trim())
+            .filter((part) => part !== '')
+            .join(' · ');
+        })
+        .filter((text) => text !== '')
+        .join('；');
+    }
+    default:
+      return raw === undefined || raw === null ? '' : String(raw);
+  }
+}
+
 function entriesFromConfig(
   fields: AdminPluginConfigField[],
   entries: AdminPluginConfigEntry[],
@@ -674,6 +712,23 @@ export function PluginConfigForm({ plugin }: { plugin: AdminPlugin }) {
     [settingsFields, entryFields, plugin.config],
   );
   const dirty = JSON.stringify({ settings: settingsDraft, entries }) !== savedSnapshot;
+
+  // Read-only mode (entry_editing: monitorMenu) still needs a way to drop a stale rule; it writes
+  // the saved configuration with that rule removed.
+  const removeEntry = useMutation({
+    mutationFn: (entryId: string) =>
+      patchAdminPlugin(plugin.id, {
+        config: {
+          settings: plugin.config.settings,
+          entries: plugin.config.entries.filter((entry) => entry.id !== entryId),
+        },
+      }),
+    onSuccess: () => {
+      setSaveError(null);
+      void queryClient.invalidateQueries({ queryKey: PLUGINS_QUERY_KEY });
+    },
+    onError: (error) => setSaveError(error instanceof Error ? error.message : String(error)),
+  });
 
   const save = useMutation({
     mutationFn: (config: unknown) => patchAdminPlugin(plugin.id, { config }),
@@ -808,7 +863,56 @@ export function PluginConfigForm({ plugin }: { plugin: AdminPlugin }) {
         </div>
       ) : null}
 
-      {entryFields.length > 0 ? (
+      {entryFields.length > 0 && plugin.entry_editing === 'monitorMenu' ? (
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="text-[13px] font-semibold text-ink">{t('plugins.entries_title')}</h4>
+            <span className="text-[12px] text-ink-3">
+              {t('plugins.entries_configured', { count: entries.length })}
+            </span>
+          </div>
+          <p className="mt-2 max-w-[720px] text-[12px] leading-5 text-ink-3">
+            {t('plugins.entries_managed_in_menu')}
+          </p>
+          {entries.length === 0 ? (
+            <p className="mt-3 text-[12px] text-ink-3">{t('plugins.entries_empty')}</p>
+          ) : (
+            <ul className="mt-3 space-y-3">
+              {entries.map((entry) => (
+                <li key={entry.id} className="rounded-lg border border-line px-4 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <dl className="grid min-w-0 gap-x-6 gap-y-1.5 text-[12px] sm:grid-cols-2">
+                      {entryFields.map((field) => {
+                        const text = formatStoredRuleValue(
+                          resolveField(field),
+                          entry.values[field.key],
+                          monitors,
+                          t,
+                        );
+                        if (text === '') return null;
+                        return (
+                          <div key={field.key} className="flex min-w-0 gap-2">
+                            <dt className="shrink-0 text-ink-3">{resolveField(field).label}</dt>
+                            <dd className="min-w-0 break-words text-ink-2">{text}</dd>
+                          </div>
+                        );
+                      })}
+                    </dl>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={removeEntry.isPending}
+                      onClick={() => removeEntry.mutate(entry.id)}
+                    >
+                      {t('plugins.entry_remove')}
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : entryFields.length > 0 ? (
         <div>
           <div className="flex items-center justify-between gap-2">
             <h4 className="text-[13px] font-semibold text-ink">{t('plugins.entries_title')}</h4>

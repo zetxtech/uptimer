@@ -2442,6 +2442,51 @@ button,
   color: var(--color-text-primary);
 }
 
+/* Wide rows carry the reference pill instead: 182 × 30, 1 px border, radius 8, sitting left of the
+   frequency cell (archive note monitors-list.md:38) and vertically centered with the row. Narrow
+   rows fall back to the inline link above, which needs no extra width. */
+.ui-monitor-status-page-pill {
+  display: inline-flex;
+  height: 30px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: calc(12.5px + var(--admin-font-step, 0px));
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ui-monitor-status-page-pill:hover {
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+}
+
+.ui-monitor-status-page-pill svg {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  color: var(--color-text-muted);
+}
+
+/* The pill is the default from 640 px up; below that the row is too tight for it and the inline
+   link in the second line takes over. */
+@media (min-width: 640px) {
+  .ui-monitor-status-page-inline {
+    display: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .ui-monitor-status-page-pill {
+    display: none;
+  }
+}
+
 /* Ongoing-incident pill on a monitor row. Archive note (monitors-list.md:38): 182 × 30, 1 px border,
    radius 8, sitting left of the frequency cell. Anatomy follows the captured control: red shield
    icon, muted 13/500 label, 12 px chevron. */

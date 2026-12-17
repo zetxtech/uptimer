@@ -261,6 +261,12 @@ export type PluginDefinition<
   description: string;
   /** Optional translations (name, description and per-field labels) for the admin UI. */
   locales?: Partial<Record<PluginLocale, PluginLocaleText>>;
+  /**
+   * Where the rules are edited. `form` (default) puts the add/edit form on the plugin page;
+   * `monitorMenu` keeps the page read-only and points at the monitor row menu, for plugins whose
+   * configuration is per monitor (the settings page still lists and removes rules).
+   */
+  entryEditing?: 'form' | 'monitorMenu';
   version?: string;
   /** Whether a freshly registered plugin starts enabled (default false: opt in explicitly). */
   defaultEnabled?: boolean;

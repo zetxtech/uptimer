@@ -83,7 +83,7 @@ function PluginListCard({ plugin }: { plugin: AdminPlugin }) {
 
         {plugin.last_error ? (
           <p className="line-clamp-2 break-words rounded-lg bg-status-down/10 px-2.5 py-1.5 text-[12px] text-status-down">
-            {plugin.last_error}
+            {t('plugins.last_error')}: {plugin.last_error}
           </p>
         ) : null}
       </Link>

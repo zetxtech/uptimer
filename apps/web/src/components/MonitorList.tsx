@@ -651,7 +651,7 @@ export function MonitorList({
                 {monitor.show_on_status_page ? (
                   <a
                     href="/"
-                    className="ui-monitor-status-page-link truncate"
+                    className="ui-monitor-status-page-link ui-monitor-status-page-inline truncate"
                     onClick={(event) => event.stopPropagation()}
                   >
                     {t('admin_dashboard.monitor_used_on_status_page')}
@@ -662,6 +662,29 @@ export function MonitorList({
           </div>
 
           <div className="ui-monitor-row-actions">
+            {monitor.show_on_status_page ? (
+              <a
+                href="/"
+                className="ui-monitor-status-page-pill"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  aria-hidden
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M3.5 2.5h6l3 3v8a1 1 0 0 1-1 1h-8a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"
+                  />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9.5 2.5v3h3" />
+                </svg>
+                {t('admin_dashboard.monitor_used_on_status_page')}
+              </a>
+            ) : null}
             {incident ? (
               <Link
                 to={adminIncidentDetailPath(incident.id)}

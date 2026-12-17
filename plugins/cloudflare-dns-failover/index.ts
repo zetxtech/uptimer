@@ -209,6 +209,11 @@ function isChinese(locale: PluginLocale | undefined): boolean {
   return locale === 'zh-CN' || locale === 'zh-TW';
 }
 
+/** Failure text for the plugin page: Chinese for a Chinese operator, English otherwise. */
+function failureText(chinese: boolean, zh: string, en: string): string {
+  return chinese ? zh : en;
+}
+
 function readSecret(ctx: { env: unknown }, ref: string): string | null {
   const value = (ctx.env as Record<string, unknown>)[ref];
   return typeof value === 'string' && value.length > 0 ? value : null;
@@ -396,6 +401,8 @@ function describeProbes(results: ProbeResult[]): string {
     .join('; ');
 }
 
+const LOCALE_KEY = 'ui_locale';
+
 function jobKey(entry: FailoverEntry): string {
   return `dns:${entry.id}`;
 }
@@ -511,6 +518,9 @@ export default definePlugin({
   version: '4.0.0',
   defaultEnabled: false,
   timeoutMs: 15_000,
+  // Rules are per monitor: they are created and edited from the monitor row menu, so the plugin
+  // page stays an overview (accounts + the rules that exist).
+  entryEditing: 'monitorMenu',
 
   settingsFields: [
     {
@@ -605,6 +615,7 @@ export default definePlugin({
         : [...entries, { id: crypto.randomUUID(), monitors: [input.monitor.id], ...rule }];
       await ctx.setEntries(next as typeof ctx.entries);
       const chinese = isChinese(input.locale);
+      if (input.locale !== undefined) await ctx.kv.set(LOCALE_KEY, input.locale);
       return {
         message: chinese
           ? `已保存：持续故障 ${rule.after_minutes} 分钟后探测 ${rule.candidates.length} 个候选地址`
@@ -665,11 +676,15 @@ export default definePlugin({
         // A flap inside one scheduler window reports down and up together; a monitor that is
         // already back up must not queue a switch.
         if (event.state.status !== null && event.state.status !== 'down') continue;
+        const lastLocale = (await ctx.kv.get(LOCALE_KEY)) as PluginLocale | null;
         await ctx.schedule({
           key: jobKey(entry),
           afterSec: (entry.after_minutes ?? 0) * 60,
           monitorId: event.monitor.id,
-          payload: { entry_id: entry.id },
+          payload: {
+            entry_id: entry.id,
+            ...(lastLocale === null ? {} : { locale: lastLocale }),
+          },
         });
         ctx.log(
           `queued DNS failover for ${entry.record_name} in ${entry.after_minutes ?? 0}m (monitor ${event.monitor.id})`,
@@ -718,8 +733,9 @@ export default definePlugin({
 
   async runScheduled(rawCtx, run) {
     const ctx = rawCtx as unknown as PluginCtx;
-    const payload = run.job.payload as { entry_id?: unknown } | null;
+    const payload = run.job.payload as { entry_id?: unknown; locale?: PluginLocale } | null;
     const entryId = typeof payload?.entry_id === 'string' ? payload.entry_id : null;
+    const chinese = isChinese(payload?.locale);
     const found = entryId === null ? undefined : ctx.entries.find((item) => item.id === entryId);
     if (!found) {
       ctx.log(`rule ${entryId ?? '(unknown)'} is no longer configured; skipping`);
@@ -731,8 +747,11 @@ export default definePlugin({
       ctx.log(`monitor ${run.monitor.id} is ${run.state?.status ?? 'unknown'}; skipping failover`);
       return;
     }
-    if (entry.candidates.length === 0)
-      throw new Error(`rule ${entry.id} has no candidate addresses`);
+    if (entry.candidates.length === 0) {
+      throw new Error(
+        failureText(chinese, '规则没有候选地址', `rule ${entry.id} has no candidate addresses`),
+      );
+    }
 
     // Probe first: the API is only touched once a healthy, fastest target is known.
     const probes = await Promise.all(
@@ -743,16 +762,38 @@ export default definePlugin({
       .sort((a, b) => a.duration_ms - b.duration_ms);
     const winner = healthy[0];
     if (!winner) {
-      throw new Error(`no healthy candidate: ${describeProbes(probes)}`);
+      throw new Error(
+        failureText(
+          chinese,
+          `没有健康的候选地址：${describeProbes(probes)}`,
+          `no healthy candidate: ${describeProbes(probes)}`,
+        ),
+      );
     }
     ctx.log(`probes: ${describeProbes(probes)}`);
 
     const token = accountToken(ctx, entry.account_id);
-    if (!token) throw new Error(`missing token secret for account ${entry.account_id}`);
+    if (!token) {
+      throw new Error(
+        failureText(
+          chinese,
+          `账号 ${entry.account_id} 缺少 API 令牌密钥`,
+          `missing token secret for account ${entry.account_id}`,
+        ),
+      );
+    }
 
     const zoneId = await resolveZoneId(ctx, token, entry.account_id, entry.record_name);
     const record = await loadRecordByName(token, zoneId, entry.record_name);
-    if (!record) throw new Error(`DNS record ${entry.record_name} not found`);
+    if (!record) {
+      throw new Error(
+        failureText(
+          chinese,
+          `找不到 DNS 记录 ${entry.record_name}`,
+          `DNS record ${entry.record_name} not found`,
+        ),
+      );
+    }
 
     const target = targetForCandidate(winner.candidate);
     if (record.content === target.content && record.type === target.type) {

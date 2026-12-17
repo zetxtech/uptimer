@@ -696,6 +696,8 @@ export interface AdminPlugin {
   default_enabled: boolean;
   enabled: boolean;
   hooks: string[];
+  /** `monitorMenu` means rules are created/edited from a monitor's row menu. */
+  entry_editing: 'form' | 'monitorMenu';
   settings_fields: AdminPluginConfigField[];
   entry_fields: AdminPluginConfigField[];
   monitor_actions: Array<{ key: string; label: string; confirm?: string }>;
