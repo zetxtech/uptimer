@@ -3,7 +3,7 @@ import type { CreateIncidentInput, IncidentImpact, IncidentStatus } from '../api
 import { useI18n } from '../app/I18nContext';
 import { incidentImpactLabel, incidentStatusLabel } from '../i18n/labels';
 import { Markdown } from './Markdown';
-import { CheckboxRow, FormPageShell, FormRow } from './formPage';
+import { FormPageShell, FormRow } from './formPage';
 import { Button, FIELD_LABEL_CLASS, INPUT_CLASS, SELECT_CLASS, TEXTAREA_CLASS } from './ui';
 import { Select } from './Select';
 
@@ -145,29 +145,45 @@ export function IncidentForm({
           {t('incident_form.no_monitors_available')}
         </div>
       ) : (
-        <div className="max-h-56 space-y-2 overflow-y-auto">
+        <div className="max-h-56 overflow-y-auto rounded-lg border border-line p-1.5">
           {monitors.map((m) => (
-            <CheckboxRow
+            <label
               key={m.id}
-              id={`${formId}-monitor-${m.id}`}
-              label={m.name}
-              checked={selectedMonitorIds.includes(m.id)}
-              onChange={(next) =>
-                setSelectedMonitorIds(
-                  next
-                    ? [...selectedMonitorIds, m.id]
-                    : selectedMonitorIds.filter((id) => id !== m.id),
-                )
-              }
-            />
+              className="flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 transition-colors hover:bg-surface-2"
+            >
+              <input
+                type="checkbox"
+                className="ui-checkbox"
+                disabled={!!isLoading}
+                checked={selectedMonitorIds.includes(m.id)}
+                onChange={(event) =>
+                  setSelectedMonitorIds(
+                    event.target.checked
+                      ? [...selectedMonitorIds, m.id]
+                      : selectedMonitorIds.filter((id) => id !== m.id),
+                  )
+                }
+              />
+              <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
+                {m.name}
+              </span>
+              <span className="shrink-0 text-[12px] tabular-nums text-ink-3">#{m.id}</span>
+            </label>
           ))}
         </div>
       )}
-      {monitors.length > 0 && selectedMonitorIds.length === 0 && (
-        <div id={`${formId}-monitors-help`} className="text-[12px] text-red-500 dark:text-red-400">
+      {monitors.length > 0 && attempted && selectedMonitorIds.length === 0 ? (
+        <div
+          id={`${formId}-monitors-help`}
+          className="mt-2 text-[12px] text-red-500 dark:text-red-400"
+        >
           {t('incident_form.select_at_least_one')}
         </div>
-      )}
+      ) : monitors.length > 0 && selectedMonitorIds.length > 0 ? (
+        <div className="mt-2 text-[12px] text-ink-3">
+          {t('incident_form.selected_monitors', { count: selectedMonitorIds.length })}
+        </div>
+      ) : null}
     </>
   );
 

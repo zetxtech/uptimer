@@ -4220,7 +4220,7 @@ export function AdminDashboard() {
                 variant="page"
                 monitors={monitors.map((m) => ({
                   id: m.id,
-                  name: formatMonitorDisplayName(m),
+                  name: m.name,
                 }))}
                 onSubmit={(data) => createIncidentMut.mutate(data)}
                 onCancel={closeModal}
