@@ -18,6 +18,7 @@ import {
   markScreenshotAttempt,
 } from '../monitor/screenshot';
 import { heartbeatDeadlineAt } from '../monitor/heartbeat';
+import { incidentStatementsForOutageAction } from '../monitor/outage-incident';
 import {
   computeNextState,
   resolveStateMachineConfig,
@@ -1581,6 +1582,7 @@ function toMonitorStateBindings(completed: CompletedDueMonitor): unknown[] {
 function buildOutageStatements(
   completed: CompletedDueMonitor,
   templates: PersistStatementTemplates,
+  db: D1Database,
 ): D1PreparedStatement[] {
   const { row, checkedAt, outcome, outageAction } = completed;
   const checkError = outcome.status === 'up' ? null : outcome.error;
@@ -1604,6 +1606,10 @@ function buildOutageStatements(
   } else if (outageAction === 'update' && checkError) {
     statements.push(templates.updateOutageLastError.bind(checkError, row.id, checkedAt));
   }
+
+  // The outage write above is the only open/close signal, so the linked incident follows it in
+  // the same batch order.
+  statements.push(...incidentStatementsForOutageAction(db, outageAction, row.id, checkedAt));
 
   return statements;
 }
@@ -1863,7 +1869,7 @@ async function persistCompletedMonitors(
     }
 
     for (const monitor of chunk) {
-      statements.push(...buildOutageStatements(monitor, templates));
+      statements.push(...buildOutageStatements(monitor, templates, db));
     }
 
     if (statements.length > 0) {

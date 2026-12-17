@@ -192,6 +192,13 @@ describe('heartbeat monitors', () => {
         )
         .run(monitor.id, now - 60).lastInsertRowid,
     );
+    const incidentId = Number(
+      database
+        .prepare(
+          "INSERT INTO incidents (title, status, impact, started_at, outage_id) VALUES ('Escalating worker', 'investigating', 'major', ?, ?)",
+        )
+        .run(now - 60, outageId).lastInsertRowid,
+    );
 
     const notify = {
       ctx,
@@ -234,16 +241,16 @@ describe('heartbeat monitors', () => {
 
       const scheduled = database
         .prepare(
-          'SELECT outage_id, due_at, primary_channel_ids_json, critical_alert FROM heartbeat_escalations WHERE monitor_id = ?',
+          'SELECT incident_id, due_at, primary_channel_ids_json, critical_alert FROM heartbeat_escalations WHERE monitor_id = ?',
         )
         .get(monitor.id) as {
-        outage_id: number;
+        incident_id: number;
         due_at: number;
         primary_channel_ids_json: string | null;
         critical_alert: number;
       };
       expect(scheduled).toMatchObject({
-        outage_id: outageId,
+        incident_id: incidentId,
         due_at: now + 180,
         primary_channel_ids_json: JSON.stringify([primaryId]),
         critical_alert: 1,
@@ -266,12 +273,12 @@ describe('heartbeat monitors', () => {
       expect(
         database
           .prepare('SELECT channel_id FROM notification_deliveries WHERE event_key = ?')
-          .get(`heartbeat-escalation:${scheduled.outage_id}:${scheduled.due_at}`),
+          .get(`heartbeat-escalation:${scheduled.incident_id}:${scheduled.due_at}`),
       ).toMatchObject({ channel_id: secondaryId });
       expect(
         database
-          .prepare('SELECT status FROM heartbeat_escalations WHERE outage_id = ?')
-          .get(scheduled.outage_id),
+          .prepare('SELECT status FROM heartbeat_escalations WHERE incident_id = ?')
+          .get(scheduled.incident_id),
       ).toMatchObject({ status: 'escalated' });
     } finally {
       globalThis.fetch = originalFetch;
@@ -706,7 +713,7 @@ describe('heartbeat monitors', () => {
 });
 
 describe('heartbeat escalation cancellation', () => {
-  it('cancels a pending escalation once the outage is acknowledged or resolved', async () => {
+  it('cancels a pending escalation once the incident is acknowledged or resolved', async () => {
     const { database, env, ctx } = createApp();
     try {
       database
@@ -714,33 +721,38 @@ describe('heartbeat escalation cancellation', () => {
           "INSERT INTO monitors (id, name, type, target) VALUES (1, 'Heartbeat job', 'heartbeat', '')",
         )
         .run();
-      const acked = Number(
-        database
-          .prepare(
-            "INSERT INTO outages (monitor_id, started_at, initial_error, acknowledged_at) VALUES (1, 1700000000, 'No heartbeat', 1700000100)",
-          )
-          .run().lastInsertRowid,
+      const insertOutage = database.prepare(
+        "INSERT INTO outages (monitor_id, started_at, ended_at, initial_error) VALUES (1, 1700000000, ?, 'No heartbeat')",
       );
-      const resolved = Number(
-        database
-          .prepare(
-            "INSERT INTO outages (monitor_id, started_at, ended_at, initial_error) VALUES (1, 1700000000, 1700000200, 'No heartbeat')",
-          )
-          .run().lastInsertRowid,
+      const insertIncident = database.prepare(
+        "INSERT INTO incidents (title, status, impact, started_at, resolved_at, acknowledged_at, outage_id) VALUES ('Heartbeat job', ?, 'major', 1700000000, ?, ?, ?)",
       );
-      const open = Number(
-        database
-          .prepare(
-            "INSERT INTO outages (monitor_id, started_at, initial_error) VALUES (1, 1700000000, 'No heartbeat')",
-          )
-          .run().lastInsertRowid,
+      const ackedIncident = Number(
+        insertIncident.run(
+          'investigating',
+          null,
+          1700000100,
+          insertOutage.run(null).lastInsertRowid,
+        ).lastInsertRowid,
+      );
+      const resolvedIncident = Number(
+        insertIncident.run(
+          'resolved',
+          1700000200,
+          null,
+          insertOutage.run(1700000200).lastInsertRowid,
+        ).lastInsertRowid,
+      );
+      const openIncident = Number(
+        insertIncident.run('investigating', null, null, insertOutage.run(null).lastInsertRowid)
+          .lastInsertRowid,
       );
       const insertEscalation = database.prepare(
-        "INSERT INTO heartbeat_escalations (outage_id, monitor_id, due_at, status, created_at) VALUES (?, 1, 1700000300, 'pending', 1700000250)",
+        "INSERT INTO heartbeat_escalations (incident_id, monitor_id, due_at, status, created_at) VALUES (?, 1, 1700000300, 'pending', 1700000250)",
       );
-      insertEscalation.run(acked);
-      insertEscalation.run(resolved);
-      insertEscalation.run(open);
+      insertEscalation.run(ackedIncident);
+      insertEscalation.run(resolvedIncident);
+      insertEscalation.run(openIncident);
 
       const notify = {
         ctx,
@@ -751,12 +763,12 @@ describe('heartbeat escalation cancellation', () => {
       await processHeartbeatEscalations(env, notify, 1700000400);
 
       const statuses = database
-        .prepare('SELECT outage_id, status FROM heartbeat_escalations ORDER BY outage_id')
-        .all() as Array<{ outage_id: number; status: string }>;
+        .prepare('SELECT incident_id, status FROM heartbeat_escalations ORDER BY incident_id')
+        .all() as Array<{ incident_id: number; status: string }>;
       expect(statuses).toEqual([
-        { outage_id: acked, status: 'cancelled' },
-        { outage_id: resolved, status: 'cancelled' },
-        { outage_id: open, status: 'pending' },
+        { incident_id: ackedIncident, status: 'cancelled' },
+        { incident_id: resolvedIncident, status: 'cancelled' },
+        { incident_id: openIncident, status: 'pending' },
       ]);
     } finally {
       database.close();

@@ -152,19 +152,29 @@ describe('admin list pagination and search', () => {
     }
   });
 
-  it('filters events by monitor, target and error text', async () => {
+  it('filters incidents by monitor, message and monitor name', async () => {
     const { database, request } = createApp();
     try {
-      const byMonitor = await request('/events?q=api.example');
-      const byMonitorBody = (await byMonitor.json()) as { events: Array<{ id: number }> };
-      expect(byMonitorBody.events.map((event) => event.id)).toEqual([1]);
+      database.exec(
+        'INSERT INTO incident_monitors (incident_id, monitor_id) VALUES (1, 1), (2, 2)',
+      );
 
-      const byError = await request('/events?q=connection');
-      const byErrorBody = (await byError.json()) as { events: Array<{ id: number }> };
-      expect(byErrorBody.events.map((event) => event.id)).toEqual([2]);
+      const byMonitor = await request('/incidents?monitor_id=1');
+      const byMonitorBody = (await byMonitor.json()) as { incidents: Array<{ id: number }> };
+      expect(byMonitorBody.incidents.map((incident) => incident.id)).toEqual([1]);
 
-      const none = await request('/events?q=does-not-exist');
-      expect(((await none.json()) as { events: unknown[] }).events).toEqual([]);
+      const byText = await request('/incidents?q=TLS%20handshake');
+      const byTextBody = (await byText.json()) as { incidents: Array<{ id: number }> };
+      expect(byTextBody.incidents.map((incident) => incident.id)).toEqual([1]);
+
+      const byMonitorName = await request('/incidents?q=Mail');
+      const byMonitorNameBody = (await byMonitorName.json()) as {
+        incidents: Array<{ id: number }>;
+      };
+      expect(byMonitorNameBody.incidents.map((incident) => incident.id)).toEqual([2]);
+
+      const none = await request('/incidents?q=does-not-exist');
+      expect(((await none.json()) as { incidents: unknown[] }).incidents).toEqual([]);
     } finally {
       database.close();
     }

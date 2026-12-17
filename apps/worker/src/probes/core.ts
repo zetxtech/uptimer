@@ -8,6 +8,7 @@ import {
   type NextState,
 } from '../monitor/state-machine';
 import type { CheckOutcome } from '../monitor/types';
+import { incidentStatementsForOutageAction } from '../monitor/outage-incident';
 import { bumpHomepageMonitorGuardVersions } from '../public/homepage-guard-state';
 import type { ProbeResultInput } from '../schemas/probes';
 import {
@@ -657,6 +658,9 @@ function buildGlobalStateStatements(
           update.monitor.id,
         ),
       );
+      statements.push(
+        ...incidentStatementsForOutageAction(db, 'open', update.monitor.id, update.lastCheckedAt),
+      );
     } else if (update.prevStatus === 'down' && update.decision.status !== 'down') {
       const cached = closeOutageStatementByDb.get(db);
       const close = cached ?? db.prepare(CLOSE_OUTAGE_SQL);
@@ -664,6 +668,9 @@ function buildGlobalStateStatements(
         closeOutageStatementByDb.set(db, close);
       }
       statements.push(close.bind(update.lastCheckedAt, update.monitor.id));
+      statements.push(
+        ...incidentStatementsForOutageAction(db, 'close', update.monitor.id, update.lastCheckedAt),
+      );
     } else if (update.prevStatus === 'down' && update.decision.status === 'down' && update.error) {
       const cached = updateOutageStatementByDb.get(db);
       const updateOutage = cached ?? db.prepare(UPDATE_OUTAGE_SQL);

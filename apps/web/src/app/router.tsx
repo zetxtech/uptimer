@@ -1,4 +1,4 @@
-import { createBrowserRouter, Outlet } from 'react-router-dom';
+import { createBrowserRouter, Navigate, Outlet } from 'react-router-dom';
 
 import { StatusPage } from '../pages/StatusPage';
 import { ADMIN_LOGIN_PATH, ADMIN_PATH } from './adminPaths';
@@ -12,8 +12,6 @@ import {
   MaintenanceHistoryPage,
   AdminMonitorDetail,
   AdminHeartbeats,
-  AdminEvents,
-  AdminEventDetail,
   AdminReporting,
   AdminIncidentDetail,
   AdminSimilarIncidents,
@@ -43,8 +41,8 @@ export const router = createBrowserRouter([
       { path: 'incidents/:id', lazy: AdminIncidentDetail.routeLazy },
       { path: 'similar-incidents/:id', lazy: AdminSimilarIncidents.routeLazy },
       { path: 'heartbeats', lazy: AdminHeartbeats.routeLazy },
-      { path: 'events', lazy: AdminEvents.routeLazy },
-      { path: 'events/:id', lazy: AdminEventDetail.routeLazy },
+      { path: 'events', element: <Navigate to={`${ADMIN_PATH}?tab=incidents`} replace /> },
+      { path: 'events/:id', element: <Navigate to={`${ADMIN_PATH}?tab=incidents`} replace /> },
       { path: 'reporting', lazy: AdminReporting.routeLazy },
       { path: 'analytics', lazy: AdminAnalytics.routeLazy },
       { path: 'probes', lazy: AdminProbes.routeLazy },

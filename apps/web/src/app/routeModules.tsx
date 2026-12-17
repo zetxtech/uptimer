@@ -61,16 +61,6 @@ export const AdminHeartbeats = preloadablePage(async () => {
   return { default: mod.AdminHeartbeats };
 });
 
-export const AdminEvents = preloadablePage(async () => {
-  const mod = await import('../pages/AdminEvents');
-  return { default: mod.AdminEvents };
-});
-
-export const AdminEventDetail = preloadablePage(async () => {
-  const mod = await import('../pages/AdminEventDetail');
-  return { default: mod.AdminEventDetail };
-});
-
 export const AdminReporting = preloadablePage(async () => {
   const mod = await import('../pages/AdminReporting');
   return { default: mod.AdminReporting };
@@ -95,12 +85,10 @@ export const publicRouteModules = [IncidentHistoryPage, MaintenanceHistoryPage];
 export const adminRouteModules = [
   AdminDashboard,
   AdminAnalytics,
-  AdminEvents,
   AdminHeartbeats,
   AdminProbes,
   AdminReporting,
   AdminMonitorDetail,
   AdminIncidentDetail,
-  AdminEventDetail,
   AdminSimilarIncidents,
 ];

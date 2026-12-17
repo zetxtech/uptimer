@@ -2,27 +2,31 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
-import { DatabaseSync } from './helpers/sqlite-d1';
+import { incidentStatementsForOutageAction } from '../src/monitor/outage-incident';
+import { DatabaseSync, sqliteD1 } from './helpers/sqlite-d1';
 
 const migrationsDir = new URL('../migrations/', import.meta.url);
 const migrations = readdirSync(migrationsDir)
   .filter((file) => file.endsWith('.sql'))
   .sort();
 
-function applyRange(database: DatabaseSync, pred: (name: string) => boolean): void {
+function applyRange(
+  database: InstanceType<typeof DatabaseSync>,
+  pred: (name: string) => boolean,
+): void {
   for (const name of migrations.filter(pred)) {
     database.exec(readFileSync(new URL(name, migrationsDir), 'utf8'));
   }
 }
 
-function columnNames(database: DatabaseSync, table: string): string[] {
+function columnNames(database: InstanceType<typeof DatabaseSync>, table: string): string[] {
   return (database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(
     (row) => row.name,
   );
 }
 
-describe('automatic events stay in outages, incidents stay manual', () => {
-  it('never creates an incident for an automatic outage', () => {
+describe('outage/incident lifecycle', () => {
+  it('links an incident to the outage that opened it and resolves it on recovery', async () => {
     const database = new DatabaseSync(':memory:');
     try {
       applyRange(database, () => true);
@@ -33,23 +37,71 @@ describe('automatic events stay in outages, incidents stay manual', () => {
         .run();
       database
         .prepare(
-          "INSERT INTO outages (monitor_id, started_at, initial_error) VALUES (1, 1700000000, 'HTTP 500')",
+          "INSERT INTO outages (monitor_id, started_at, initial_error, last_error) VALUES (1, 1700000000, 'HTTP 500', 'HTTP 500')",
         )
         .run();
-      database.prepare('UPDATE outages SET ended_at = 1700000300 WHERE id = 1').run();
+      const d1 = sqliteD1(database);
 
-      expect(database.prepare('SELECT COUNT(*) AS count FROM incidents').get()).toMatchObject({
-        count: 0,
-      });
+      await d1.batch(incidentStatementsForOutageAction(d1, 'open', 1, 1700000000));
 
-      database
-        .prepare(
-          "INSERT INTO incidents (title, status, impact, started_at) VALUES ('Manual problem', 'investigating', 'major', 1700000400)",
-        )
-        .run();
+      const opened = database
+        .prepare('SELECT title, status, impact, started_at, resolved_at, outage_id FROM incidents')
+        .all();
+      expect(opened).toEqual([
+        {
+          title: 'App',
+          status: 'investigating',
+          impact: 'major',
+          started_at: 1700000000,
+          resolved_at: null,
+          outage_id: 1,
+        },
+      ]);
+      expect(
+        database.prepare('SELECT incident_id, monitor_id FROM incident_monitors').all(),
+      ).toEqual([{ incident_id: 1, monitor_id: 1 }]);
+
+      // A repeated open statement (scheduler retry, probe replay) must not duplicate the incident.
+      await d1.batch(incidentStatementsForOutageAction(d1, 'open', 1, 1700000000));
       expect(database.prepare('SELECT COUNT(*) AS count FROM incidents').get()).toMatchObject({
         count: 1,
       });
+
+      database.prepare('UPDATE outages SET ended_at = 1700000300 WHERE id = 1').run();
+      await d1.batch(incidentStatementsForOutageAction(d1, 'close', 1, 1700000300));
+
+      expect(database.prepare('SELECT status, resolved_at FROM incidents').get()).toMatchObject({
+        status: 'resolved',
+        resolved_at: 1700000300,
+      });
+
+      // Replaying the close keeps the original resolution time.
+      await d1.batch(incidentStatementsForOutageAction(d1, 'close', 1, 1700000300));
+      expect(database.prepare('SELECT status, resolved_at FROM incidents').get()).toMatchObject({
+        status: 'resolved',
+        resolved_at: 1700000300,
+      });
+
+      // Operator-registered incidents are never touched by the automatic lifecycle.
+      database
+        .prepare(
+          "INSERT INTO incidents (title, status, impact, started_at) VALUES ('Manual problem', 'investigating', 'minor', 1700000400)",
+        )
+        .run();
+      database
+        .prepare(
+          "INSERT INTO outages (monitor_id, started_at, initial_error) VALUES (1, 1700000500, 'HTTP 404')",
+        )
+        .run();
+      await d1.batch(incidentStatementsForOutageAction(d1, 'open', 1, 1700000500));
+      const titles = database
+        .prepare('SELECT title, status, outage_id FROM incidents ORDER BY id')
+        .all();
+      expect(titles).toEqual([
+        { title: 'App', status: 'resolved', outage_id: 1 },
+        { title: 'Manual problem', status: 'investigating', outage_id: null },
+        { title: 'App', status: 'investigating', outage_id: 2 },
+      ]);
     } finally {
       database.close();
     }
@@ -103,7 +155,9 @@ describe('automatic events stay in outages, incidents stay manual', () => {
         )
         .run(manualId);
 
-      applyRange(database, (name) => name >= '0052');
+      // 0052 is immutable history: the range stops there, so this pins the intermediate state
+      // the later unification migration builds on.
+      applyRange(database, (name) => name >= '0052' && name < '0053');
 
       // Automatic copies are gone; the manual registration survives with a fresh group.
       const incidents = database

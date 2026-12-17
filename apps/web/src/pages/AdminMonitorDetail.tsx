@@ -4,12 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import {
-  ADMIN_EVENTS_PATH,
-  ADMIN_PATH,
-  adminIncidentDetailPath,
-  adminMonitorDetailPath,
-} from '../app/adminPaths';
+import { ADMIN_PATH, adminIncidentDetailPath, adminMonitorDetailPath } from '../app/adminPaths';
 import { useApplyServerLocaleSetting } from '../app/useApplyServerLocaleSetting';
 import { useI18n } from '../app/I18nContext';
 import {
@@ -550,8 +545,11 @@ export function AdminMonitorDetail() {
               {t('monitor_detail.send_test_alert')}
             </ActionLink>
           )}
-          <ActionLink icon={ICON_EVENTS} to={`${ADMIN_EVENTS_PATH}?monitor=${monitor.id}`}>
-            {t('monitor_detail.events')}
+          <ActionLink
+            icon={ICON_EVENTS}
+            to={`${ADMIN_PATH}?tab=incidents&monitor_id=${monitor.id}`}
+          >
+            {t('monitor_detail.incidents')}
           </ActionLink>
           <ActionLink
             icon={monitor.status === 'paused' ? ICON_PLAY : ICON_PAUSE}

@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigation } from 'react-router-dom';
 
 import {
   ADMIN_ANALYTICS_PATH,
-  ADMIN_EVENTS_PATH,
   ADMIN_HEARTBEATS_PATH,
   ADMIN_PATH,
   ADMIN_PROBES_PATH,
@@ -22,7 +21,6 @@ export type AdminNavKey =
   | 'incidents'
   | 'maintenance'
   | 'settings'
-  | 'events'
   | 'probes'
   | 'analytics'
   | 'reporting'
@@ -46,8 +44,6 @@ const NAV_ICONS: Record<AdminNavKey, string> = {
     'M14.7 6.3a4 4 0 00-5.4 5.4l-5.6 5.6a2 2 0 002.8 2.8l5.6-5.6a4 4 0 005.4-5.4l-2.4 2.4-2.8-2.8 2.4-2.4z',
   settings:
     'M12 8a4 4 0 100 8 4 4 0 000-8zm0-5v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4',
-  events:
-    'M12 9v3.75m0 3h.008M20.618 5.984A15.557 15.557 0 0 1 12 2.25a15.557 15.557 0 0 1-8.618 3.734A15.58 15.58 0 0 0 3 9.75c0 6.116 3.52 11.154 9 12.75 5.48-1.596 9-6.634 9-12.75 0-1.293-.132-2.554-.382-3.766Z',
   probes:
     'M12 3v2m0 14v2M5.6 5.6l1.4 1.4m10 10l1.4 1.4M3 12h2m14 0h2M5.6 18.4L7 17m10-10l1.4-1.4M15 12a3 3 0 11-6 0 3 3 0 016 0z',
   analytics: 'M4 20V10m6 10V4m6 16v-7m4 7H2',
@@ -71,7 +67,6 @@ const NAV_ITEMS: NavItem[] = [
     icon: NAV_ICONS.heartbeats,
   },
   { key: 'probes', to: ADMIN_PROBES_PATH, labelKey: 'probes.title', icon: NAV_ICONS.probes },
-  { key: 'events', to: ADMIN_EVENTS_PATH, labelKey: 'events.title', icon: NAV_ICONS.events },
   {
     key: 'incidents',
     to: `${ADMIN_PATH}?tab=incidents`,
@@ -113,7 +108,7 @@ const NAV_ITEMS: NavItem[] = [
 
 const NAV_GROUPS: Array<{ labelKey: MessageKey; keys: AdminNavKey[] }> = [
   { labelKey: 'admin_nav.monitoring', keys: ['monitors', 'heartbeats', 'probes'] },
-  { labelKey: 'admin_nav.operations', keys: ['events', 'incidents', 'maintenance'] },
+  { labelKey: 'admin_nav.operations', keys: ['incidents', 'maintenance'] },
   { labelKey: 'admin_nav.insights', keys: ['analytics', 'reporting'] },
   { labelKey: 'admin_nav.manage', keys: ['notifications', 'settings', 'status'] },
 ];
@@ -297,9 +292,7 @@ export function AdminShell({
             </div>
             {workspaceHeader ? <div className="px-4 pb-2">{workspaceHeader}</div> : null}
           </header>
-          <div key={pathname}>
-            {children}
-          </div>
+          <div key={pathname}>{children}</div>
         </div>
       </div>
     );
@@ -356,9 +349,7 @@ export function AdminShell({
         </div>
         {tabs ? <div className="mx-auto max-w-[90rem] px-5 sm:px-8 lg:px-12">{tabs}</div> : null}
       </header>
-      <div key={pathname}>
-        {children}
-      </div>
+      <div key={pathname}>{children}</div>
     </div>
   );
 }

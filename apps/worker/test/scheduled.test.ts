@@ -183,6 +183,27 @@ function createEnv(options: CreateEnvOptions = {}): Env {
       },
     },
     {
+      match: 'into incidents',
+      run: (args, normalizedSql) => {
+        onRun?.(normalizedSql, args);
+        return { meta: { changes: 1 } };
+      },
+    },
+    {
+      match: 'into incident_monitors',
+      run: (args, normalizedSql) => {
+        onRun?.(normalizedSql, args);
+        return { meta: { changes: 1 } };
+      },
+    },
+    {
+      match: 'update incidents',
+      run: (args, normalizedSql) => {
+        onRun?.(normalizedSql, args);
+        return { meta: { changes: 1 } };
+      },
+    },
+    {
       match: 'update heartbeat_escalations',
       run: (args, normalizedSql) => {
         onRun?.(normalizedSql, args);

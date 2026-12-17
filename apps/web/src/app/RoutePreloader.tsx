@@ -2,7 +2,6 @@ import { useEffect, useSyncExternalStore } from 'react';
 
 import {
   fetchAdminAnalyticsOverview,
-  fetchAdminEvents,
   fetchAdminIncidents,
   fetchAdminMonitorAnalytics,
   fetchAdminMonitorOutages,
@@ -70,19 +69,6 @@ function adminDataTasks(): PreloadTask[] {
       queryClient.prefetchQuery({
         queryKey: ['admin-monitors', 'all'],
         queryFn: () => fetchAllAdminMonitors(),
-      }),
-    () =>
-      queryClient.prefetchInfiniteQuery({
-        queryKey: ['admin-events', { monitorId: null, status: 'all', q: null }],
-        queryFn: ({ pageParam }) =>
-          fetchAdminEvents({
-            limit: 50,
-            status: 'all',
-            ...(pageParam === undefined ? {} : { cursor: pageParam }),
-          }),
-        initialPageParam: undefined as number | undefined,
-        getNextPageParam: (page: Awaited<ReturnType<typeof fetchAdminEvents>>) =>
-          page.next_cursor ?? undefined,
       }),
     () => queryClient.prefetchQuery({ queryKey: ['admin-probes'], queryFn: fetchAdminProbes }),
     async () => {

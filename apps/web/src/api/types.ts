@@ -36,8 +36,27 @@ export interface Incident {
   resolved_at: number | null;
   acknowledged_at?: number | null;
   similar_group_id?: number | null;
+  /** Set when the incident mirrors an automatic outage episode; null for operator reports. */
+  outage_id?: number | null;
   monitor_ids: number[];
   updates: IncidentUpdate[];
+}
+
+/** The automatic episode an incident came from, as returned by the incident detail endpoint. */
+export interface AdminIncidentOutage {
+  id: number;
+  monitor_id: number;
+  monitor_name: string;
+  monitor_type: string;
+  monitor_target: string;
+  started_at: number;
+  ended_at: number | null;
+  initial_error: string | null;
+  last_error: string | null;
+  ai_summary: string | null;
+  screenshot: EventScreenshot | null;
+  metadata: EventMetadata[];
+  checks: EventCheckResult[];
 }
 
 export interface MaintenanceWindow {
@@ -354,10 +373,6 @@ export interface MonitorEvent extends Outage {
   title?: string | null;
 }
 
-export interface MonitorEventsResponse {
-  events: MonitorEvent[];
-  next_cursor: number | null;
-}
 export interface EventCheckResult {
   checked_at: number;
   status: CheckStatus;
@@ -371,12 +386,6 @@ export interface EventCheckResult {
   timings: Record<string, number> | null;
   resolved_ips: string[] | null;
 }
-export interface EventUpdate {
-  id: number;
-  body: string;
-  created_at: number;
-  attachments: Array<{ name: string }>;
-}
 export interface EventMetadata {
   id: number;
   key: string;
@@ -389,13 +398,6 @@ export interface EventScreenshot {
   height: number | null;
   captured_at: number;
   has_image: boolean;
-}
-export interface AdminEventDetailResponse {
-  event: MonitorEvent;
-  screenshot: EventScreenshot | null;
-  metadata: EventMetadata[];
-  updates: EventUpdate[];
-  checks: EventCheckResult[];
 }
 
 export interface PublicUptimeOverviewResponse {

@@ -46,6 +46,7 @@ import {
 import { validateHttpTarget, validateTcpTarget } from '../monitor/targets';
 import { runTcpCheck } from '../monitor/tcp';
 import { heartbeatDeadlineAt } from '../monitor/heartbeat';
+import { incidentStatementsForOutageAction } from '../monitor/outage-incident';
 import {
   dispatchWebhookToChannel,
   dispatchWebhookToChannelLegacy,
@@ -1484,6 +1485,8 @@ adminRoutes.post('/monitors/:id/pause', async (c) => {
         WHERE monitor_id = ?2 AND ended_at IS NULL
       `,
     ).bind(now, id),
+    // The linked incident follows the outage: pausing resolves it like a normal recovery would.
+    ...incidentStatementsForOutageAction(c.env.DB, 'close', id, now),
   ]);
 
   const state = await db.select().from(monitorState).where(eq(monitorState.monitorId, id)).get();
@@ -1898,6 +1901,7 @@ type IncidentRow = {
   resolved_at: number | null;
   acknowledged_at: number | null;
   similar_group_id: number | null;
+  outage_id: number | null;
 };
 
 type IncidentUpdateRow = {
@@ -1966,6 +1970,7 @@ function incidentRowToApi(
     resolved_at: row.resolved_at,
     acknowledged_at: row.acknowledged_at,
     similar_group_id: row.similar_group_id,
+    outage_id: row.outage_id ?? null,
     monitor_ids: monitorIds,
     updates: updates.map(incidentUpdateRowToApi),
   };
@@ -2299,96 +2304,6 @@ adminRoutes.post('/notification-deliveries/:id/retry', async (c) => {
   return c.json({ delivery });
 });
 
-adminRoutes.get('/events', async (c) => {
-  const limit = z.coerce
-    .number()
-    .int()
-    .min(1)
-    .max(200)
-    .optional()
-    .default(50)
-    .parse(c.req.query('limit'));
-  const cursor = z.coerce.number().int().positive().optional().parse(c.req.query('cursor'));
-  const monitorId = z.coerce.number().int().positive().optional().parse(c.req.query('monitor_id'));
-  const status = z
-    .enum(['all', 'open', 'resolved'])
-    .optional()
-    .default('all')
-    .parse(c.req.query('status'));
-  const q = z
-    .string()
-    .trim()
-    .max(120)
-    .optional()
-    .parse(c.req.query('q') || undefined);
-
-  const filters: string[] = [];
-  const bindings: unknown[] = [];
-  if (monitorId !== undefined) {
-    bindings.push(monitorId);
-    filters.push(`o.monitor_id = ?${bindings.length}`);
-  }
-  if (status === 'open') filters.push('o.ended_at IS NULL');
-  if (status === 'resolved') filters.push('o.ended_at IS NOT NULL');
-  if (q) {
-    bindings.push(`%${q}%`);
-    const p = `?${bindings.length}`;
-    filters.push(
-      `(m.name LIKE ${p} OR m.target LIKE ${p} OR o.initial_error LIKE ${p} OR o.last_error LIKE ${p})`,
-    );
-  }
-  if (cursor !== undefined) {
-    bindings.push(cursor);
-    filters.push(`o.id < ?${bindings.length}`);
-  }
-  const where = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : '';
-  bindings.push(limit + 1);
-
-  const { results } = await c.env.DB.prepare(
-    `
-      SELECT
-        o.id, o.monitor_id, o.started_at, o.ended_at, o.initial_error, o.last_error,
-        m.name AS monitor_name, m.type AS monitor_type, m.target AS monitor_target
-      FROM outages o
-      INNER JOIN monitors m ON m.id = o.monitor_id
-      ${where}
-      ORDER BY o.id DESC
-      LIMIT ?${bindings.length}
-    `,
-  )
-    .bind(...bindings)
-    .all<{
-      id: number;
-      monitor_id: number;
-      started_at: number;
-      ended_at: number | null;
-      initial_error: string | null;
-      last_error: string | null;
-      monitor_name: string;
-      monitor_type: string;
-      monitor_target: string;
-    }>();
-
-  const rows = results ?? [];
-  const page = rows.slice(0, limit);
-
-  return c.json({
-    events: page.map((row) => ({
-      id: row.id,
-      monitor_id: row.monitor_id,
-      monitor_name: row.monitor_name,
-      monitor_type: row.monitor_type,
-      monitor_target: row.monitor_target,
-      started_at: row.started_at,
-      ended_at: row.ended_at,
-      initial_error: row.initial_error,
-      last_error: row.last_error,
-    })),
-    next_cursor: rows.length > limit ? (page[page.length - 1]?.id ?? null) : null,
-  });
-});
-
-/** Reads a JSON column written by the scheduler; malformed values degrade to null. */
 function parseJsonColumn<T>(value: string | null): T | null {
   if (!value) return null;
   try {
@@ -2397,475 +2312,6 @@ function parseJsonColumn<T>(value: string | null): T | null {
     return null;
   }
 }
-
-adminRoutes.get('/events/:id', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-
-  const event = await c.env.DB.prepare(
-    `
-      SELECT
-        o.id, o.monitor_id, o.started_at, o.ended_at, o.acknowledged_at,
-        o.initial_error, o.last_error, o.ai_summary,
-        o.title,
-        m.name AS monitor_name, m.type AS monitor_type, m.target AS monitor_target
-      FROM outages o
-      INNER JOIN monitors m ON m.id = o.monitor_id
-      WHERE o.id = ?1
-    `,
-  )
-    .bind(id)
-    .first<{
-      id: number;
-      monitor_id: number;
-      started_at: number;
-      ended_at: number | null;
-      acknowledged_at: number | null;
-      initial_error: string | null;
-      last_error: string | null;
-      monitor_name: string;
-      monitor_type: string;
-      monitor_target: string;
-      ai_summary: string | null;
-      title: string | null;
-    }>();
-
-  if (!event) {
-    throw new AppError(404, 'NOT_FOUND', 'Event not found');
-  }
-
-  const windowEnd = event.ended_at ?? Math.floor(Date.now() / 1000);
-  const screenshot = await c.env.DB.prepare(
-    `
-      SELECT content_type, width, height, captured_at, bytes IS NOT NULL AS has_image
-      FROM outage_screenshots
-      WHERE outage_id = ?1
-    `,
-  )
-    .bind(id)
-    .first<{
-      content_type: string;
-      width: number | null;
-      height: number | null;
-      captured_at: number;
-      has_image: number;
-    }>();
-
-  const metadata = await c.env.DB.prepare(
-    `
-      SELECT id, key, value, created_at
-      FROM outage_metadata
-      WHERE outage_id = ?1
-      ORDER BY id ASC
-      LIMIT 100
-    `,
-  )
-    .bind(id)
-    .all<{ id: number; key: string; value: string; created_at: number }>();
-
-  const updates = await c.env.DB.prepare(
-    `
-      SELECT id, body, created_at,
-        (SELECT json_group_array(json_object('name', json_extract(value, '$.name')))
-         FROM json_each(outage_updates.attachments)) AS attachments
-      FROM outage_updates
-      WHERE outage_id = ?1
-      ORDER BY created_at ASC, id ASC
-      LIMIT 200
-    `,
-  )
-    .bind(id)
-    .all<{ id: number; body: string; created_at: number; attachments: string }>();
-
-  const { results } = await c.env.DB.prepare(
-    `
-      SELECT
-        checked_at, status, latency_ms, http_status, error, location,
-        effective_url, redirect_count, response_headers, timings, resolved_ips
-      FROM check_results
-      WHERE monitor_id = ?1 AND checked_at >= ?2 AND checked_at <= ?3
-      ORDER BY checked_at ASC
-      LIMIT 200
-    `,
-  )
-    .bind(event.monitor_id, event.started_at, windowEnd)
-    .all<{
-      checked_at: number;
-      status: string;
-      latency_ms: number | null;
-      http_status: number | null;
-      error: string | null;
-      location: string | null;
-      effective_url: string | null;
-      redirect_count: number | null;
-      response_headers: string | null;
-      timings: string | null;
-      resolved_ips: string | null;
-    }>();
-
-  return c.json({
-    event: {
-      id: event.id,
-      monitor_id: event.monitor_id,
-      monitor_name: event.monitor_name,
-      monitor_type: event.monitor_type,
-      monitor_target: event.monitor_target,
-      started_at: event.started_at,
-      ended_at: event.ended_at,
-      acknowledged_at: event.acknowledged_at,
-      initial_error: event.initial_error,
-      last_error: event.last_error,
-      ai_summary: event.ai_summary,
-      title: event.title,
-    },
-    screenshot: screenshot
-      ? {
-          content_type: screenshot.content_type,
-          width: screenshot.width,
-          height: screenshot.height,
-          captured_at: screenshot.captured_at,
-          has_image: screenshot.has_image === 1,
-        }
-      : null,
-    metadata: (metadata.results ?? []).map((row) => ({
-      id: row.id,
-      key: row.key,
-      value: row.value,
-      created_at: row.created_at,
-    })),
-    updates: (updates.results ?? []).map((row) => ({
-      id: row.id,
-      body: row.body,
-      created_at: row.created_at,
-      attachments: attachmentNamesSchema.parse(parseJsonColumn(row.attachments)),
-    })),
-    checks: (results ?? []).map((row) => ({
-      checked_at: row.checked_at,
-      status: row.status,
-      latency_ms: row.latency_ms,
-      http_status: row.http_status,
-      error: row.error,
-      location: row.location,
-      effective_url: row.effective_url,
-      redirect_count: row.redirect_count,
-      response_headers: parseJsonColumn(row.response_headers),
-      timings: parseJsonColumn(row.timings),
-      resolved_ips: parseJsonColumn(row.resolved_ips),
-    })),
-  });
-});
-
-const eventUpdateSchema = z.object({
-  body: z.string().trim().min(1).max(4000),
-  attachments: updateAttachmentsSchema.default([]),
-});
-
-adminRoutes.post('/events/:id/updates', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-  const payload = eventUpdateSchema.parse(await c.req.json());
-
-  const event = await c.env.DB.prepare('SELECT id FROM outages WHERE id = ?1').bind(id).first();
-  if (!event) {
-    throw new AppError(404, 'NOT_FOUND', 'Event not found');
-  }
-
-  const createdAt = Math.floor(Date.now() / 1000);
-  const inserted = await c.env.DB.prepare(
-    'INSERT INTO outage_updates (outage_id, body, created_at, attachments) VALUES (?1, ?2, ?3, ?4) RETURNING id',
-  )
-    .bind(id, payload.body, createdAt, JSON.stringify(payload.attachments))
-    .first<{ id: number }>();
-
-  return c.json({
-    update: {
-      id: inserted?.id ?? 0,
-      body: payload.body,
-      created_at: createdAt,
-      attachments: payload.attachments.map(({ name }) => ({ name })),
-    },
-  });
-});
-
-/**
- * Acknowledges an automatic event: the operator has seen the outage. While the event is open
- * this also cancels its pending heartbeat escalation.
- */
-adminRoutes.post('/events/:id/acknowledge', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-  const acknowledgedAt = Math.floor(Date.now() / 1000);
-
-  const row = await c.env.DB.prepare(
-    `UPDATE outages
-     SET acknowledged_at = COALESCE(acknowledged_at, ?2)
-     WHERE id = ?1 AND ended_at IS NULL
-     RETURNING id, acknowledged_at`,
-  )
-    .bind(id, acknowledgedAt)
-    .first<{ id: number; acknowledged_at: number | null }>();
-
-  if (!row) {
-    const event = await c.env.DB.prepare('SELECT id FROM outages WHERE id = ?1')
-      .bind(id)
-      .first<{ id: number }>();
-    if (!event) {
-      throw new AppError(404, 'NOT_FOUND', 'Event not found');
-    }
-    throw new AppError(409, 'CONFLICT', 'Resolved events cannot be acknowledged');
-  }
-
-  return c.json({ event: { id: row.id, acknowledged_at: row.acknowledged_at } });
-});
-
-adminRoutes.get('/events/:id/updates/:updateId/attachments/:index', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-  const updateId = z.coerce.number().int().positive().parse(c.req.param('updateId'));
-  const index = z.coerce.number().int().min(0).max(2).parse(c.req.param('index'));
-  const row = await c.env.DB.prepare(
-    'SELECT attachments FROM outage_updates WHERE id = ?1 AND outage_id = ?2',
-  )
-    .bind(updateId, id)
-    .first<{ attachments: string }>();
-  const attachment = row && updateAttachmentsSchema.parse(parseJsonColumn(row.attachments))[index];
-  if (!attachment) throw new AppError(404, 'NOT_FOUND', 'Attachment not found');
-  const binary = atob(attachment.data);
-  const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-  return new Response(bytes, {
-    headers: {
-      'Content-Type': 'application/octet-stream',
-      'Content-Disposition': 'attachment',
-      'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': 'no-store',
-    },
-  });
-});
-
-const eventRenameSchema = z.object({
-  title: z.string().trim().max(200).nullable(),
-});
-
-const eventMetadataSchema = z.object({
-  key: z.string().trim().min(1).max(100),
-  value: z.string().trim().max(1000),
-});
-
-async function requireEvent(c: { env: Env }, id: number): Promise<void> {
-  const row = await c.env.DB.prepare('SELECT id FROM outages WHERE id = ?1').bind(id).first();
-  if (!row) {
-    throw new AppError(404, 'NOT_FOUND', 'Event not found');
-  }
-}
-
-adminRoutes.patch('/events/:id', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-  const payload = eventRenameSchema.parse(await c.req.json());
-  await requireEvent(c, id);
-
-  const title = payload.title && payload.title.length > 0 ? payload.title : null;
-  await c.env.DB.prepare('UPDATE outages SET title = ?1 WHERE id = ?2').bind(title, id).run();
-
-  return c.json({ event: { id, title } });
-});
-
-adminRoutes.post('/events/:id/reopen', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-  await requireEvent(c, id);
-
-  await c.env.DB.prepare('UPDATE outages SET ended_at = NULL WHERE id = ?1').bind(id).run();
-
-  return c.json({ event: { id, ended_at: null } });
-});
-
-adminRoutes.delete('/events/:id', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-  await requireEvent(c, id);
-
-  await c.env.DB.batch([
-    c.env.DB.prepare('DELETE FROM outage_updates WHERE outage_id = ?1').bind(id),
-    c.env.DB.prepare('DELETE FROM outage_metadata WHERE outage_id = ?1').bind(id),
-    c.env.DB.prepare('DELETE FROM outages WHERE id = ?1').bind(id),
-  ]);
-
-  return c.json({ deleted: true });
-});
-
-adminRoutes.delete('/events/:id/updates/:updateId', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-  const updateId = z.coerce.number().int().positive().parse(c.req.param('updateId'));
-  await requireEvent(c, id);
-
-  await c.env.DB.prepare('DELETE FROM outage_updates WHERE id = ?1 AND outage_id = ?2')
-    .bind(updateId, id)
-    .run();
-
-  return c.json({ deleted: true });
-});
-
-adminRoutes.post('/events/:id/metadata', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-  const payload = eventMetadataSchema.parse(await c.req.json());
-  await requireEvent(c, id);
-
-  const createdAt = Math.floor(Date.now() / 1000);
-  const inserted = await c.env.DB.prepare(
-    'INSERT INTO outage_metadata (outage_id, key, value, created_at) VALUES (?1, ?2, ?3, ?4) RETURNING id',
-  )
-    .bind(id, payload.key, payload.value, createdAt)
-    .first<{ id: number }>();
-
-  return c.json({
-    metadata: {
-      id: inserted?.id ?? 0,
-      key: payload.key,
-      value: payload.value,
-      created_at: createdAt,
-    },
-  });
-});
-
-adminRoutes.delete('/events/:id/metadata/:metadataId', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-  const metadataId = z.coerce.number().int().positive().parse(c.req.param('metadataId'));
-  await requireEvent(c, id);
-
-  await c.env.DB.prepare('DELETE FROM outage_metadata WHERE id = ?1 AND outage_id = ?2')
-    .bind(metadataId, id)
-    .run();
-
-  return c.json({ deleted: true });
-});
-
-adminRoutes.get('/events/:id/screenshot', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-  await requireEvent(c, id);
-
-  const shot = await loadOutageScreenshot(c.env, id);
-  if (!shot?.bytes) {
-    return c.json({ screenshot: null, captured_at: shot?.capturedAt ?? null });
-  }
-
-  return new Response(shot.bytes as BodyInit, {
-    headers: {
-      'Content-Type': shot.contentType,
-      'Cache-Control': 'private, max-age=60',
-      'Content-Length': String(shot.bytes.byteLength),
-    },
-  });
-});
-
-adminRoutes.post('/events/:id/screenshot', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-
-  const event = await c.env.DB.prepare(
-    `
-      SELECT o.id, o.monitor_id, m.target AS monitor_target, m.type AS monitor_type
-      FROM outages o
-      INNER JOIN monitors m ON m.id = o.monitor_id
-      WHERE o.id = ?1
-    `,
-  )
-    .bind(id)
-    .first<{ id: number; monitor_id: number; monitor_target: string; monitor_type: string }>();
-
-  if (!event) {
-    throw new AppError(404, 'NOT_FOUND', 'Event not found');
-  }
-
-  const shot = await captureOutageScreenshot(c.env, {
-    outageId: id,
-    target: event.monitor_target,
-  });
-
-  return c.json({
-    screenshot: shot
-      ? {
-          content_type: shot.contentType,
-          width: shot.width,
-          height: shot.height,
-          captured_at: shot.capturedAt,
-        }
-      : null,
-  });
-});
-
-adminRoutes.post('/events/:id/postmortem', async (c) => {
-  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-
-  const event = await c.env.DB.prepare(
-    `
-      SELECT
-        o.id, o.monitor_id, o.started_at, o.ended_at, o.initial_error, o.last_error, o.ai_summary,
-        o.title,
-        m.name AS monitor_name, m.type AS monitor_type, m.target AS monitor_target
-      FROM outages o
-      INNER JOIN monitors m ON m.id = o.monitor_id
-      WHERE o.id = ?1
-    `,
-  )
-    .bind(id)
-    .first<{
-      id: number;
-      monitor_id: number;
-      started_at: number;
-      ended_at: number | null;
-      initial_error: string | null;
-      last_error: string | null;
-      ai_summary: string | null;
-      monitor_name: string;
-      monitor_type: string;
-      monitor_target: string;
-    }>();
-
-  if (!event) {
-    throw new AppError(404, 'NOT_FOUND', 'Event not found');
-  }
-
-  if (event.ai_summary) {
-    return c.json({ ai_summary: event.ai_summary });
-  }
-
-  const windowEnd = event.ended_at ?? Math.floor(Date.now() / 1000);
-  const { results } = await c.env.DB.prepare(
-    `
-      SELECT checked_at, status, latency_ms, http_status, error, location
-      FROM check_results
-      WHERE monitor_id = ?1 AND checked_at >= ?2 AND checked_at <= ?3
-      ORDER BY checked_at ASC
-      LIMIT 200
-    `,
-  )
-    .bind(event.monitor_id, event.started_at, windowEnd)
-    .all<{
-      checked_at: number;
-      status: string;
-      latency_ms: number | null;
-      http_status: number | null;
-      error: string | null;
-      location: string | null;
-    }>();
-
-  const summary = await generatePostmortem(
-    c.env,
-    {
-      monitorName: event.monitor_name,
-      monitorType: event.monitor_type,
-      monitorTarget: event.monitor_target,
-      startedAt: event.started_at,
-      endedAt: event.ended_at,
-      initialError: event.initial_error,
-      lastError: event.last_error,
-    },
-    results ?? [],
-  );
-
-  if (!summary) {
-    return c.json({ ai_summary: null });
-  }
-
-  await c.env.DB.prepare('UPDATE outages SET ai_summary = ?1 WHERE id = ?2')
-    .bind(summary, id)
-    .run();
-
-  return c.json({ ai_summary: summary });
-});
 
 adminRoutes.get('/incidents', async (c) => {
   const limit = z.coerce
@@ -2982,7 +2428,7 @@ adminRoutes.get('/incidents', async (c) => {
       const placeholders = buildNumberedPlaceholders(groupIds.length);
       const { results: allMembers } = await c.env.DB.prepare(
         `SELECT id, title, status, impact, message, started_at, resolved_at,
-                acknowledged_at, similar_group_id
+                acknowledged_at, similar_group_id, outage_id
          FROM incidents
          WHERE COALESCE(similar_group_id, id) IN (${placeholders})
          ORDER BY started_at DESC, id DESC`,
@@ -3001,7 +2447,7 @@ adminRoutes.get('/incidents', async (c) => {
   } else {
     const { results: incidentRows } = await c.env.DB.prepare(
       `SELECT id, title, status, impact, message, started_at, resolved_at,
-              acknowledged_at, similar_group_id
+              acknowledged_at, similar_group_id, outage_id
        FROM incidents ${where}
        ORDER BY ${orderBy}
        LIMIT ?${bindings.length + 1} OFFSET ?${bindings.length + 2}`,
@@ -3037,7 +2483,7 @@ adminRoutes.get('/incidents/:id', async (c) => {
   const row = await c.env.DB.prepare(
     `
       SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id
+             acknowledged_at, similar_group_id, outage_id
       FROM incidents
       WHERE id = ?1
     `,
@@ -3058,6 +2504,10 @@ adminRoutes.get('/incidents/:id', async (c) => {
     .where(eq(incidentMonitors.incidentId, id))
     .orderBy(asc(incidentMonitors.monitorId))
     .all();
+  const outage =
+    row.outage_id === null || row.outage_id === undefined
+      ? null
+      : await loadIncidentOutageBlock(c.env.DB, row.outage_id);
 
   return c.json({
     incident: incidentRowToApi(
@@ -3066,8 +2516,146 @@ adminRoutes.get('/incidents/:id', async (c) => {
       monitorIdsByIncidentId.get(id) ?? [],
     ),
     monitors: relatedMonitors,
+    outage,
   });
 });
+
+/**
+ * The automatic episode an incident came from: identity of the monitor, the outage window and
+ * errors, the check timeline inside it, plus the screenshot and metadata the capture workflow
+ * stores on the outage. Returns null when the outage has been deleted.
+ */
+async function loadIncidentOutageBlock(
+  db: D1Database,
+  outageId: number,
+): Promise<Record<string, unknown> | null> {
+  const outage = await db
+    .prepare(
+      `
+        SELECT
+          o.id, o.monitor_id, o.started_at, o.ended_at,
+          o.initial_error, o.last_error, o.ai_summary,
+          m.name AS monitor_name, m.type AS monitor_type, m.target AS monitor_target
+        FROM outages o
+        INNER JOIN monitors m ON m.id = o.monitor_id
+        WHERE o.id = ?1
+      `,
+    )
+    .bind(outageId)
+    .first<{
+      id: number;
+      monitor_id: number;
+      started_at: number;
+      ended_at: number | null;
+      initial_error: string | null;
+      last_error: string | null;
+      ai_summary: string | null;
+      monitor_name: string;
+      monitor_type: string;
+      monitor_target: string;
+    }>();
+
+  if (!outage) return null;
+
+  const windowEnd = outage.ended_at ?? Math.floor(Date.now() / 1000);
+  const [screenshot, metadata, checks] = await Promise.all([
+    db
+      .prepare(
+        `
+          SELECT content_type, width, height, captured_at, bytes IS NOT NULL AS has_image
+          FROM outage_screenshots
+          WHERE outage_id = ?1
+        `,
+      )
+      .bind(outageId)
+      .first<{
+        content_type: string;
+        width: number | null;
+        height: number | null;
+        captured_at: number;
+        has_image: number;
+      }>(),
+    db
+      .prepare(
+        `
+          SELECT id, key, value, created_at
+          FROM outage_metadata
+          WHERE outage_id = ?1
+          ORDER BY id ASC
+          LIMIT 100
+        `,
+      )
+      .bind(outageId)
+      .all<{ id: number; key: string; value: string; created_at: number }>(),
+    db
+      .prepare(
+        `
+          SELECT
+            checked_at, status, latency_ms, http_status, error, location,
+            effective_url, redirect_count, response_headers, timings, resolved_ips
+          FROM check_results
+          WHERE monitor_id = ?1 AND checked_at >= ?2 AND checked_at <= ?3
+          ORDER BY checked_at ASC
+          LIMIT 200
+        `,
+      )
+      .bind(outage.monitor_id, outage.started_at, windowEnd)
+      .all<{
+        checked_at: number;
+        status: string;
+        latency_ms: number | null;
+        http_status: number | null;
+        error: string | null;
+        location: string | null;
+        effective_url: string | null;
+        redirect_count: number | null;
+        response_headers: string | null;
+        timings: string | null;
+        resolved_ips: string | null;
+      }>(),
+  ]);
+
+  return {
+    id: outage.id,
+    monitor_id: outage.monitor_id,
+    monitor_name: outage.monitor_name,
+    monitor_type: outage.monitor_type,
+    monitor_target: outage.monitor_target,
+    started_at: outage.started_at,
+    ended_at: outage.ended_at,
+    initial_error: outage.initial_error,
+    last_error: outage.last_error,
+    ai_summary: outage.ai_summary,
+    screenshot: screenshot
+      ? {
+          content_type: screenshot.content_type,
+          width: screenshot.width,
+          height: screenshot.height,
+          captured_at: screenshot.captured_at,
+          has_image: screenshot.has_image === 1,
+        }
+      : null,
+    metadata: (metadata.results ?? []).map((meta) => ({
+      id: meta.id,
+      key: meta.key,
+      value: meta.value,
+      created_at: meta.created_at,
+    })),
+    checks: (checks.results ?? []).map((check) => ({
+      checked_at: check.checked_at,
+      status: check.status,
+      latency_ms: check.latency_ms,
+      http_status: check.http_status,
+      error: check.error,
+      location: check.location,
+      effective_url: check.effective_url,
+      redirect_count: check.redirect_count,
+      response_headers: parseJsonColumn(check.response_headers),
+      timings: parseJsonColumn(check.timings),
+      resolved_ips: parseJsonColumn(check.resolved_ips),
+    })),
+  };
+}
 
 async function ensureIncidentIdsExist(db: D1Database, incidentIds: number[]): Promise<void> {
   const found = new Set<number>();
@@ -3297,7 +2885,7 @@ adminRoutes.post('/incidents/:id/updates', async (c) => {
   const existing = await c.env.DB.prepare(
     `
       SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id
+             acknowledged_at, similar_group_id, outage_id
       FROM incidents
       WHERE id = ?1
     `,
@@ -3345,7 +2933,7 @@ adminRoutes.post('/incidents/:id/updates', async (c) => {
   const incidentRow = await c.env.DB.prepare(
     `
       SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id
+             acknowledged_at, similar_group_id, outage_id
       FROM incidents
       WHERE id = ?1
     `,
@@ -3427,7 +3015,7 @@ adminRoutes.patch('/incidents/:id/resolve', async (c) => {
   const existing = await c.env.DB.prepare(
     `
       SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id
+             acknowledged_at, similar_group_id, outage_id
       FROM incidents
       WHERE id = ?1
     `,
@@ -3477,7 +3065,7 @@ adminRoutes.patch('/incidents/:id/resolve', async (c) => {
   const incidentRow = await c.env.DB.prepare(
     `
       SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id
+             acknowledged_at, similar_group_id, outage_id
       FROM incidents
       WHERE id = ?1
     `,
@@ -3531,7 +3119,7 @@ adminRoutes.delete('/incidents/:id', async (c) => {
   const existing = await c.env.DB.prepare(
     `
       SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id
+             acknowledged_at, similar_group_id, outage_id
       FROM incidents
       WHERE id = ?1
     `,
@@ -3542,6 +3130,24 @@ adminRoutes.delete('/incidents/:id', async (c) => {
   if (!existing) {
     throw new AppError(404, 'NOT_FOUND', 'Incident not found');
   }
+
+  // Deleting an event erases its automatic episode too, matching the pre-merge events delete:
+  // the raw outage and everything stored on it (legacy updates, metadata, screenshots) go with it.
+  const outageStatements =
+    existing.outage_id === null || existing.outage_id === undefined
+      ? []
+      : [
+          c.env.DB.prepare('DELETE FROM outage_updates WHERE outage_id = ?1').bind(
+            existing.outage_id,
+          ),
+          c.env.DB.prepare('DELETE FROM outage_metadata WHERE outage_id = ?1').bind(
+            existing.outage_id,
+          ),
+          c.env.DB.prepare('DELETE FROM outage_screenshots WHERE outage_id = ?1').bind(
+            existing.outage_id,
+          ),
+          c.env.DB.prepare('DELETE FROM outages WHERE id = ?1').bind(existing.outage_id),
+        ];
 
   await c.env.DB.batch([
     c.env.DB.prepare(
@@ -3562,6 +3168,7 @@ adminRoutes.delete('/incidents/:id', async (c) => {
         WHERE id = ?1
       `,
     ).bind(id),
+    ...outageStatements,
   ]);
 
   if (existing.similar_group_id !== null) {
@@ -3581,6 +3188,237 @@ adminRoutes.delete('/incidents/:id', async (c) => {
 
   await bumpHomepageIncidentGuardVersion(c.env.DB);
   queuePublicHomepageSnapshotRefresh(c);
+
+  return c.json({ deleted: true });
+});
+
+/** Resolves the outage an incident came from, rejecting operator-registered incidents. */
+async function requireIncidentOutage(db: D1Database, incidentId: number): Promise<number> {
+  const row = await db
+    .prepare('SELECT outage_id FROM incidents WHERE id = ?1')
+    .bind(incidentId)
+    .first<{ outage_id: number | null }>();
+  if (!row) {
+    throw new AppError(404, 'NOT_FOUND', 'Incident not found');
+  }
+  if (row.outage_id === null || row.outage_id === undefined) {
+    throw new AppError(400, 'INVALID_ARGUMENT', 'Incident has no automatic outage');
+  }
+  return row.outage_id;
+}
+
+const incidentRenameSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+});
+
+adminRoutes.patch('/incidents/:id', async (c) => {
+  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
+  const payload = incidentRenameSchema.parse(await c.req.json());
+
+  const updated = await c.env.DB.prepare(
+    'UPDATE incidents SET title = ?1 WHERE id = ?2 RETURNING id, title',
+  )
+    .bind(payload.title, id)
+    .first<{ id: number; title: string }>();
+
+  if (!updated) {
+    throw new AppError(404, 'NOT_FOUND', 'Incident not found');
+  }
+
+  await bumpHomepageIncidentGuardVersion(c.env.DB);
+  queuePublicHomepageSnapshotRefresh(c);
+
+  return c.json({ incident: { id: updated.id, title: updated.title } });
+});
+
+adminRoutes.get('/incidents/:id/screenshot', async (c) => {
+  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
+  const outageId = await requireIncidentOutage(c.env.DB, id);
+
+  const shot = await loadOutageScreenshot(c.env, outageId);
+  if (!shot?.bytes) {
+    return c.json({ screenshot: null, captured_at: shot?.capturedAt ?? null });
+  }
+
+  return new Response(shot.bytes as BodyInit, {
+    headers: {
+      'Content-Type': shot.contentType,
+      'Cache-Control': 'private, max-age=60',
+      'Content-Length': String(shot.bytes.byteLength),
+    },
+  });
+});
+
+adminRoutes.post('/incidents/:id/screenshot', async (c) => {
+  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
+  const outageId = await requireIncidentOutage(c.env.DB, id);
+
+  const outage = await c.env.DB.prepare(
+    `
+      SELECT o.id, m.target AS monitor_target
+      FROM outages o
+      INNER JOIN monitors m ON m.id = o.monitor_id
+      WHERE o.id = ?1
+    `,
+  )
+    .bind(outageId)
+    .first<{ id: number; monitor_target: string }>();
+
+  if (!outage) {
+    throw new AppError(404, 'NOT_FOUND', 'Incident outage not found');
+  }
+
+  const shot = await captureOutageScreenshot(c.env, {
+    outageId: outage.id,
+    target: outage.monitor_target,
+  });
+
+  return c.json({
+    screenshot: shot
+      ? {
+          content_type: shot.contentType,
+          width: shot.width,
+          height: shot.height,
+          captured_at: shot.capturedAt,
+        }
+      : null,
+  });
+});
+
+adminRoutes.post('/incidents/:id/postmortem', async (c) => {
+  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
+  const outageId = await requireIncidentOutage(c.env.DB, id);
+
+  const outage = await c.env.DB.prepare(
+    `
+      SELECT
+        o.id, o.monitor_id, o.started_at, o.ended_at, o.initial_error, o.last_error, o.ai_summary,
+        m.name AS monitor_name, m.type AS monitor_type, m.target AS monitor_target
+      FROM outages o
+      INNER JOIN monitors m ON m.id = o.monitor_id
+      WHERE o.id = ?1
+    `,
+  )
+    .bind(outageId)
+    .first<{
+      id: number;
+      monitor_id: number;
+      started_at: number;
+      ended_at: number | null;
+      initial_error: string | null;
+      last_error: string | null;
+      ai_summary: string | null;
+      monitor_name: string;
+      monitor_type: string;
+      monitor_target: string;
+    }>();
+
+  if (!outage) {
+    throw new AppError(404, 'NOT_FOUND', 'Incident outage not found');
+  }
+
+  if (outage.ai_summary) {
+    return c.json({ ai_summary: outage.ai_summary });
+  }
+
+  const windowEnd = outage.ended_at ?? Math.floor(Date.now() / 1000);
+  const { results } = await c.env.DB.prepare(
+    `
+      SELECT checked_at, status, latency_ms, http_status, error, location
+      FROM check_results
+      WHERE monitor_id = ?1 AND checked_at >= ?2 AND checked_at <= ?3
+      ORDER BY checked_at ASC
+      LIMIT 200
+    `,
+  )
+    .bind(outage.monitor_id, outage.started_at, windowEnd)
+    .all<{
+      checked_at: number;
+      status: string;
+      latency_ms: number | null;
+      http_status: number | null;
+      error: string | null;
+      location: string | null;
+    }>();
+
+  const summary = await generatePostmortem(
+    c.env,
+    {
+      monitorName: outage.monitor_name,
+      monitorType: outage.monitor_type,
+      monitorTarget: outage.monitor_target,
+      startedAt: outage.started_at,
+      endedAt: outage.ended_at,
+      initialError: outage.initial_error,
+      lastError: outage.last_error,
+    },
+    results ?? [],
+  );
+
+  if (!summary) {
+    return c.json({ ai_summary: null });
+  }
+
+  await c.env.DB.prepare('UPDATE outages SET ai_summary = ?1 WHERE id = ?2')
+    .bind(summary, outageId)
+    .run();
+
+  return c.json({ ai_summary: summary });
+});
+
+adminRoutes.delete('/incidents/:id/updates/:updateId', async (c) => {
+  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
+  const updateId = z.coerce.number().int().positive().parse(c.req.param('updateId'));
+
+  const existing = await c.env.DB.prepare('SELECT id FROM incidents WHERE id = ?1')
+    .bind(id)
+    .first<{ id: number }>();
+  if (!existing) {
+    throw new AppError(404, 'NOT_FOUND', 'Incident not found');
+  }
+
+  await c.env.DB.prepare('DELETE FROM incident_updates WHERE id = ?1 AND incident_id = ?2')
+    .bind(updateId, id)
+    .run();
+
+  return c.json({ deleted: true });
+});
+
+const incidentMetadataSchema = z.object({
+  key: z.string().trim().min(1).max(100),
+  value: z.string().trim().max(1000),
+});
+
+adminRoutes.post('/incidents/:id/metadata', async (c) => {
+  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
+  const payload = incidentMetadataSchema.parse(await c.req.json());
+  const outageId = await requireIncidentOutage(c.env.DB, id);
+
+  const createdAt = Math.floor(Date.now() / 1000);
+  const inserted = await c.env.DB.prepare(
+    'INSERT INTO outage_metadata (outage_id, key, value, created_at) VALUES (?1, ?2, ?3, ?4) RETURNING id',
+  )
+    .bind(outageId, payload.key, payload.value, createdAt)
+    .first<{ id: number }>();
+
+  return c.json({
+    metadata: {
+      id: inserted?.id ?? 0,
+      key: payload.key,
+      value: payload.value,
+      created_at: createdAt,
+    },
+  });
+});
+
+adminRoutes.delete('/incidents/:id/metadata/:metadataId', async (c) => {
+  const id = z.coerce.number().int().positive().parse(c.req.param('id'));
+  const metadataId = z.coerce.number().int().positive().parse(c.req.param('metadataId'));
+  const outageId = await requireIncidentOutage(c.env.DB, id);
+
+  await c.env.DB.prepare('DELETE FROM outage_metadata WHERE id = ?1 AND outage_id = ?2')
+    .bind(metadataId, outageId)
+    .run();
 
   return c.json({ deleted: true });
 });

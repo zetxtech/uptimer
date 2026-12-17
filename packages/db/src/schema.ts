@@ -233,9 +233,14 @@ export const incidents = sqliteTable(
     resolvedAt: integer('resolved_at'),
     acknowledgedAt: integer('acknowledged_at'),
     similarGroupId: integer('similar_group_id'),
+    // Set for incidents that mirror an automatic outage episode; NULL for operator reports.
+    outageId: integer('outage_id'),
   },
   (t) => ({
     similarGroupIdx: index('idx_incidents_similar_group_id').on(t.similarGroupId),
+    outageIdx: uniqueIndex('uq_incidents_outage_id')
+      .on(t.outageId)
+      .where(sql`outage_id IS NOT NULL`),
   }),
 );
 

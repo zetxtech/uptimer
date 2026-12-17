@@ -1,6 +1,7 @@
 import type { MonitorStatus } from '@uptimer/db';
 
 import type { Env } from '../env';
+import { incidentStatementsForOutageAction } from './outage-incident';
 
 export type HeartbeatPingResult = {
   receivedAt: number;
@@ -90,6 +91,7 @@ export async function recordHeartbeatPing(
            WHERE monitor_id = ?1 AND status = 'up' AND last_checked_at = ?2
          )`,
     ).bind(monitorId, now),
+    ...incidentStatementsForOutageAction(env.DB, 'close', monitorId, now),
   ]);
 
   const ignored = (stateResult?.meta.changes ?? 0) === 0;

@@ -295,12 +295,26 @@ export function AdminIncidentList({
                     label={`${incidentStatusLabel(incident.status, t)} · ${incidentImpactLabel(incident.impact, t)}`}
                   />
                   <div className="min-w-0">
-                    <div className="ui-incident-name truncate" title={incident.title}>
-                      {row.isSimilar
-                        ? t('admin_dashboard.incident_similar_count', {
-                            count: row.incidents.length,
-                          })
-                        : incident.title}
+                    <div className="flex min-w-0 items-center gap-2">
+                      <div className="ui-incident-name truncate" title={incident.title}>
+                        {row.isSimilar
+                          ? t('admin_dashboard.incident_similar_count', {
+                              count: row.incidents.length,
+                            })
+                          : incident.title}
+                      </div>
+                      {!row.isSimilar ? (
+                        <span
+                          className={cn(
+                            'shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[11px] leading-none',
+                            incident.outage_id ? 'bg-surface-2 text-ink-3' : 'text-ink-2',
+                          )}
+                        >
+                          {incident.outage_id
+                            ? t('admin_dashboard.incident_source_auto')
+                            : t('admin_dashboard.incident_source_manual')}
+                        </span>
+                      ) : null}
                     </div>
                     <div
                       className="ui-incident-row-state truncate text-ink-2"

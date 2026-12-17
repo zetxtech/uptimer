@@ -470,12 +470,13 @@ export function queueMonitorNotification(
       notify.ctx.waitUntil(
         env.DB.prepare(
           `INSERT OR IGNORE INTO heartbeat_escalations (
-             outage_id, monitor_id, due_at, primary_channel_ids_json,
+             incident_id, monitor_id, due_at, primary_channel_ids_json,
              critical_alert, status, created_at
            )
-           SELECT o.id, ?1, ?2, ?3, ?4, 'pending', ?5
-           FROM outages o
-           WHERE o.monitor_id = ?1 AND o.ended_at IS NULL
+           SELECT i.id, ?1, ?2, ?3, ?4, 'pending', ?5
+           FROM incidents i
+           JOIN outages o ON o.id = i.outage_id
+           WHERE o.monitor_id = ?1 AND o.ended_at IS NULL AND i.resolved_at IS NULL
            ORDER BY o.started_at DESC
            LIMIT 1`,
         )
@@ -539,34 +540,35 @@ export async function processHeartbeatEscalations(
     `UPDATE heartbeat_escalations
      SET status = 'cancelled'
      WHERE status = 'pending'
-       AND outage_id IN (
+       AND incident_id IN (
          SELECT id
-         FROM outages
-         WHERE acknowledged_at IS NOT NULL OR ended_at IS NOT NULL
+         FROM incidents
+         WHERE acknowledged_at IS NOT NULL OR resolved_at IS NOT NULL
        )`,
   ).run();
 
   if (notify.channels.length === 0) return;
 
   const { results } = await env.DB.prepare(
-    `SELECT e.outage_id, e.monitor_id, e.due_at, e.primary_channel_ids_json,
+    `SELECT e.incident_id, e.monitor_id, e.due_at, e.primary_channel_ids_json,
             e.critical_alert,
-            COALESCE(NULLIF(o.title, ''), m.name) AS incident_title,
-            COALESCE(o.initial_error, 'Monitor is unavailable') AS incident_message,
-            o.started_at, m.name AS monitor_name
+            i.title AS incident_title,
+            COALESCE(i.message, o.initial_error, 'Monitor is unavailable') AS incident_message,
+            i.started_at, m.name AS monitor_name
      FROM heartbeat_escalations e
-     JOIN outages o ON o.id = e.outage_id
+     JOIN incidents i ON i.id = e.incident_id
+     LEFT JOIN outages o ON o.id = i.outage_id
      JOIN monitors m ON m.id = e.monitor_id
      WHERE e.status = 'pending'
        AND e.due_at <= ?1
-       AND o.acknowledged_at IS NULL
-       AND o.ended_at IS NULL
-     ORDER BY e.due_at, e.outage_id
+       AND i.acknowledged_at IS NULL
+       AND i.resolved_at IS NULL
+     ORDER BY e.due_at, e.incident_id
      LIMIT 100`,
   )
     .bind(now)
     .all<{
-      outage_id: number;
+      incident_id: number;
       monitor_id: number;
       due_at: number;
       primary_channel_ids_json: string | null;
@@ -582,9 +584,9 @@ export async function processHeartbeatEscalations(
     if (primaryChannelIds === null) {
       await env.DB.prepare(
         `UPDATE heartbeat_escalations SET status = 'cancelled'
-         WHERE outage_id = ?1 AND status = 'pending'`,
+         WHERE incident_id = ?1 AND status = 'pending'`,
       )
-        .bind(escalation.outage_id)
+        .bind(escalation.incident_id)
         .run();
       continue;
     }
@@ -595,14 +597,14 @@ export async function processHeartbeatEscalations(
     if (escalationChannels.length === 0) {
       await env.DB.prepare(
         `UPDATE heartbeat_escalations SET status = 'cancelled'
-         WHERE outage_id = ?1 AND status = 'pending'`,
+         WHERE incident_id = ?1 AND status = 'pending'`,
       )
-        .bind(escalation.outage_id)
+        .bind(escalation.incident_id)
         .run();
       continue;
     }
 
-    const eventKey = `heartbeat-escalation:${escalation.outage_id}:${escalation.due_at}`;
+    const eventKey = `heartbeat-escalation:${escalation.incident_id}:${escalation.due_at}`;
     const criticalAlert = escalation.critical_alert === true || escalation.critical_alert === 1;
     const payload = {
       event: 'monitor.down',
@@ -625,7 +627,7 @@ export async function processHeartbeatEscalations(
         escalated: true,
       },
       incident: {
-        id: escalation.outage_id,
+        id: escalation.incident_id,
         title: escalation.incident_title,
         message: escalation.incident_message,
         started_at: escalation.started_at,
@@ -646,12 +648,12 @@ export async function processHeartbeatEscalations(
       await env.DB.prepare(
         `UPDATE heartbeat_escalations
          SET status = 'escalated', escalated_at = ?2
-         WHERE outage_id = ?1 AND status = 'pending'`,
+         WHERE incident_id = ?1 AND status = 'pending'`,
       )
-        .bind(escalation.outage_id, now)
+        .bind(escalation.incident_id, now)
         .run();
     } catch (error) {
-      console.error('notify: heartbeat escalation delivery failed', escalation.outage_id, error);
+      console.error('notify: heartbeat escalation delivery failed', escalation.incident_id, error);
     }
   }
 }

@@ -7,7 +7,6 @@ import type {
   AdminSettings,
   AdminSettingsResponse,
   EventMetadata,
-  EventUpdate,
   FetchAdminIncidentsOptions,
   AdminIncidentsResponse,
   AnalyticsOverviewResponse,
@@ -50,8 +49,7 @@ import type {
   StatusResponse,
   MonitorAnalyticsResponse,
   MonitorOutagesResponse,
-  MonitorEventsResponse,
-  AdminEventDetailResponse,
+  AdminIncidentOutage,
   PublicHomepageResponse,
   UptimeResponse,
 } from './types';
@@ -818,11 +816,16 @@ export async function fetchAdminIncidents(
 export async function fetchAdminIncident(id: number): Promise<{
   incident: Incident;
   monitors: Pick<AdminMonitor, 'id' | 'name'>[];
+  outage: AdminIncidentOutage | null;
 }> {
   const res = await fetch(`${API_BASE}/admin/incidents/${id}`, {
     headers: getAuthHeaders(),
   });
-  return handleResponse<{ incident: Incident; monitors: Pick<AdminMonitor, 'id' | 'name'>[] }>(res);
+  return handleResponse<{
+    incident: Incident;
+    monitors: Pick<AdminMonitor, 'id' | 'name'>[];
+    outage: AdminIncidentOutage | null;
+  }>(res);
 }
 
 export async function createIncident(input: CreateIncidentInput): Promise<{ incident: Incident }> {
@@ -997,37 +1000,17 @@ export async function fetchAdminProbeHistory(
   return handleResponse<ProbeHistoryResponse>(res);
 }
 
-export async function fetchAdminEvents(
-  opts: {
-    limit?: number;
-    cursor?: number;
-    monitorId?: number;
-    status?: 'all' | 'open' | 'resolved';
-    q?: string;
-  } = {},
-): Promise<MonitorEventsResponse> {
-  const qs = new URLSearchParams();
-  qs.set('limit', String(opts.limit ?? 50));
-  if (opts.cursor !== undefined) qs.set('cursor', String(opts.cursor));
-  if (opts.monitorId !== undefined) qs.set('monitor_id', String(opts.monitorId));
-  if (opts.status !== undefined) qs.set('status', opts.status);
-  if (opts.q) qs.set('q', opts.q);
-
-  const res = await fetch(`${API_BASE}/admin/events?${qs.toString()}`, {
-    headers: getAuthHeaders(),
+export async function renameIncident(id: number, title: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/admin/incidents/${id}`, {
+    method: 'PATCH',
+    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
   });
-  return handleResponse<MonitorEventsResponse>(res);
+  await handleResponse<{ incident: { id: number; title: string } }>(res);
 }
 
-export async function fetchAdminEvent(id: number): Promise<AdminEventDetailResponse> {
-  const res = await fetch(`${API_BASE}/admin/events/${id}`, {
-    headers: getAuthHeaders(),
-  });
-  return handleResponse<AdminEventDetailResponse>(res);
-}
-
-export async function fetchEventScreenshot(id: number): Promise<Blob | null> {
-  const res = await fetch(`${API_BASE}/admin/events/${id}/screenshot`, {
+export async function fetchIncidentScreenshot(id: number): Promise<Blob | null> {
+  const res = await fetch(`${API_BASE}/admin/incidents/${id}/screenshot`, {
     headers: getAuthHeaders(),
   });
   if (res.status === 404) return null;
@@ -1036,8 +1019,8 @@ export async function fetchEventScreenshot(id: number): Promise<Blob | null> {
   return res.blob();
 }
 
-export async function captureEventScreenshot(id: number): Promise<boolean> {
-  const res = await fetch(`${API_BASE}/admin/events/${id}/screenshot`, {
+export async function captureIncidentScreenshot(id: number): Promise<boolean> {
+  const res = await fetch(`${API_BASE}/admin/incidents/${id}/screenshot`, {
     method: 'POST',
     headers: getAuthHeaders(),
   });
@@ -1045,55 +1028,30 @@ export async function captureEventScreenshot(id: number): Promise<boolean> {
   return body.screenshot !== null;
 }
 
-export async function deleteEventUpdate(id: number, updateId: number): Promise<void> {
-  const res = await fetch(`${API_BASE}/admin/events/${id}/updates/${updateId}`, {
-    method: 'DELETE',
-    headers: getAuthHeaders(),
-  });
-  await handleResponse<{ deleted: boolean }>(res);
-}
-
-export async function renameEvent(id: number, title: string | null): Promise<void> {
-  const res = await fetch(`${API_BASE}/admin/events/${id}`, {
-    method: 'PATCH',
-    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title }),
-  });
-  await handleResponse<{ event: { id: number; title: string | null } }>(res);
-}
-
-export async function reopenEvent(id: number): Promise<void> {
-  const res = await fetch(`${API_BASE}/admin/events/${id}/reopen`, {
-    method: 'POST',
-    headers: getAuthHeaders(),
-  });
-  await handleResponse<{ event: { id: number; ended_at: null } }>(res);
-}
-
-export async function acknowledgeEvent(
+export async function requestIncidentPostmortem(
   id: number,
-): Promise<{ event: { id: number; acknowledged_at: number | null } }> {
-  const res = await fetch(`${API_BASE}/admin/events/${id}/acknowledge`, {
+): Promise<{ ai_summary: string | null }> {
+  const res = await fetch(`${API_BASE}/admin/incidents/${id}/postmortem`, {
     method: 'POST',
     headers: getAuthHeaders(),
   });
-  return handleResponse<{ event: { id: number; acknowledged_at: number | null } }>(res);
+  return handleResponse<{ ai_summary: string | null }>(res);
 }
 
-export async function deleteEvent(id: number): Promise<void> {
-  const res = await fetch(`${API_BASE}/admin/events/${id}`, {
+export async function deleteIncidentUpdate(id: number, updateId: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/admin/incidents/${id}/updates/${updateId}`, {
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
   await handleResponse<{ deleted: boolean }>(res);
 }
 
-export async function addEventMetadata(
+export async function addIncidentMetadata(
   id: number,
   key: string,
   value: string,
 ): Promise<{ metadata: EventMetadata }> {
-  const res = await fetch(`${API_BASE}/admin/events/${id}/metadata`, {
+  const res = await fetch(`${API_BASE}/admin/incidents/${id}/metadata`, {
     method: 'POST',
     headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify({ key, value }),
@@ -1101,48 +1059,12 @@ export async function addEventMetadata(
   return handleResponse<{ metadata: EventMetadata }>(res);
 }
 
-export async function deleteEventMetadata(id: number, metadataId: number): Promise<void> {
-  const res = await fetch(`${API_BASE}/admin/events/${id}/metadata/${metadataId}`, {
+export async function deleteIncidentMetadata(id: number, metadataId: number): Promise<void> {
+  const res = await fetch(`${API_BASE}/admin/incidents/${id}/metadata/${metadataId}`, {
     method: 'DELETE',
     headers: getAuthHeaders(),
   });
   await handleResponse<{ deleted: boolean }>(res);
-}
-
-export async function postEventUpdate(
-  id: number,
-  body: string,
-  attachments: Array<{ name: string; data: string }> = [],
-): Promise<{ update: EventUpdate }> {
-  const res = await fetch(`${API_BASE}/admin/events/${id}/updates`, {
-    method: 'POST',
-    headers: { ...getAuthHeaders(), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ body, attachments }),
-  });
-  return handleResponse<{ update: EventUpdate }>(res);
-}
-
-export async function fetchEventAttachment(
-  id: number,
-  updateId: number,
-  index: number,
-): Promise<Blob> {
-  const res = await fetch(
-    `${API_BASE}/admin/events/${id}/updates/${updateId}/attachments/${index}`,
-    {
-      headers: getAuthHeaders(),
-    },
-  );
-  if (!res.ok) throw new Error('Failed to download attachment');
-  return res.blob();
-}
-
-export async function requestEventPostmortem(id: number): Promise<{ ai_summary: string | null }> {
-  const res = await fetch(`${API_BASE}/admin/events/${id}/postmortem`, {
-    method: 'POST',
-    headers: getAuthHeaders(),
-  });
-  return handleResponse<{ ai_summary: string | null }>(res);
 }
 
 export async function fetchAdminMonitorOutages(

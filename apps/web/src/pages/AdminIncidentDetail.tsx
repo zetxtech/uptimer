@@ -16,6 +16,7 @@ import {
 } from '../api/client';
 import type { IncidentStatus } from '../api/types';
 import { AdminShell } from '../components/AdminShell';
+import { IncidentAutomaticPanel } from '../components/IncidentAutomaticPanel';
 import { Select } from '../components/Select';
 import { Button, cn } from '../components/ui';
 import { incidentImpactLabel, incidentStatusLabel } from '../i18n/labels';
@@ -365,6 +366,14 @@ function IncidentDetail({ incidentId }: { incidentId: number }) {
             </div>
           ))}
         </dl>
+
+        {incidentQuery.data?.outage ? (
+          <IncidentAutomaticPanel
+            incidentId={incidentId}
+            outage={incidentQuery.data.outage}
+            timeZone={timeZone}
+          />
+        ) : null}
 
         <section className="mt-12" aria-labelledby="incident-timeline-title">
           <h2 id="incident-timeline-title" className="text-[16px] font-semibold leading-6 text-ink">
