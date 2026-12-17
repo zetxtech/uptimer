@@ -3,7 +3,8 @@ import { useState } from 'react';
 import type { AdminMonitor, NotificationChannel, PatchMonitorInput } from '../api/types';
 import { useI18n } from '../app/I18nContext';
 import { listTimezones } from '../utils/timezone';
-import { Button } from './ui';
+import { Select } from './Select';
+import { Button, SELECT_CLASS, cn } from './ui';
 
 export type BulkConfigProperty =
   | 'frequency'
@@ -180,17 +181,22 @@ export function BulkConfigureDialog({
     options: Array<[string, string]>,
     label: string,
   ) => (
-    <label className="block text-[12px] font-medium text-ink-2">
-      {label}
-      <select className="ui-select mt-1.5" value={value} onChange={(e) => onChange(e.target.value)}>
+    <div>
+      <div className="text-[12px] font-medium text-ink-2">{label}</div>
+      <Select
+        value={value}
+        onChange={onChange}
+        aria-label={label}
+        className={cn(SELECT_CLASS, 'mt-1.5')}
+      >
         <option value="">{t('admin_dashboard.bulk_keep')}</option>
         {options.map(([key, text]) => (
           <option key={key} value={key}>
             {text}
           </option>
         ))}
-      </select>
-    </label>
+      </Select>
+    </div>
   );
 
   const expiryDayOptions = EXPIRY_ALERT_DAY_OPTIONS.map(
@@ -241,21 +247,24 @@ export function BulkConfigureDialog({
           : null}
         {property === 'heartbeat-escalation' ? (
           <>
-            <label className="block text-[12px] font-medium text-ink-2">
-              {t('monitor_form.heartbeat_notify_primary')}
-              <select
-                className="ui-select mt-1.5"
+            <div>
+              <div className="text-[12px] font-medium text-ink-2">
+                {t('monitor_form.heartbeat_notify_primary')}
+              </div>
+              <Select
                 value={heartbeatNotificationMode}
-                onChange={(event) => {
-                  setHeartbeatNotificationMode(event.target.value);
+                onChange={(next) => {
+                  setHeartbeatNotificationMode(next);
                   setHeartbeatChannelIds([]);
                 }}
+                aria-label={t('monitor_form.heartbeat_notify_primary')}
+                className={cn(SELECT_CLASS, 'mt-1.5')}
               >
                 <option value="">{t('admin_dashboard.bulk_keep')}</option>
                 <option value="all">{t('monitor_form.escalation_all_channels')}</option>
                 <option value="selected">{t('monitor_form.escalation_selected_channels')}</option>
-              </select>
-            </label>
+              </Select>
+            </div>
             {heartbeatNotificationMode === 'selected' ? (
               channels.length > 0 ? (
                 <div className="max-h-48 space-y-2 overflow-y-auto rounded-lg border border-line p-3">

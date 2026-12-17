@@ -249,11 +249,11 @@ export function AdminReporting() {
             className="flex h-fit gap-6 overflow-x-auto pb-2 lg:block lg:overflow-visible lg:pb-0"
           >
             {REPORT_GROUPS.map((group) => (
-              <div key={group.key} className="min-w-max lg:mb-6 lg:min-w-0 lg:last:mb-0">
-                <div className="pb-2 text-[13px] font-semibold leading-5 text-ink">
+              <div key={group.key} className="min-w-max lg:mb-8 lg:min-w-0 lg:last:mb-0">
+                <div className="px-3 pb-2.5 text-[13px] font-semibold leading-5 text-ink">
                   {t(group.labelKey)}
                 </div>
-                <ul className="flex lg:block">
+                <ul className="flex gap-1 lg:flex-col">
                   {group.reports.map((item) => (
                     <li key={item.key} className="shrink-0">
                       <button

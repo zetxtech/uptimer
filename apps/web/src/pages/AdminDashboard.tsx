@@ -3998,7 +3998,7 @@ export function AdminDashboard() {
                   ),
             )}
           >
-            {!ownsPageShell(modal.type) && (
+            {!ownsPageShell(modal.type) && modal.type !== 'bulk-configure' && (
               <h2 id="admin-modal-title" className="ui-dialog-title">
                 {modal.type === 'create-monitor' && t('admin_dashboard.create_monitor')}
                 {modal.type === 'edit-monitor' && t('admin_dashboard.edit_monitor')}
