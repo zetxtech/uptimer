@@ -16,6 +16,8 @@ export type PluginLocaleText = {
   description: string;
   /** Per-field label/description overrides, keyed by config field key. */
   fields?: Record<string, { label?: string; description?: string }>;
+  /** Per-action label overrides, keyed by monitor action key. */
+  actions?: Record<string, { label?: string }>;
 };
 
 /**
@@ -32,7 +34,8 @@ export type PluginConfigFieldType =
   | 'select'
   | 'monitor'
   | 'monitors'
-  | 'secret';
+  | 'secret'
+  | 'rows';
 
 export type PluginConfigFieldOption = { value: string; label: string };
 
@@ -59,32 +62,47 @@ export type PluginConfigField = {
   options?: readonly PluginConfigFieldOption[];
   /**
    * Lets the plugin fill this field's choices at runtime: the UI asks the worker, which calls the
-   * plugin's `listOptions` hook with this key (for example: list the Cloudflare zones of the
-   * account, or add plugin-defined items to a monitor picker). Falls back to free text in the UI
-   * when no options come back.
+   * plugin's `listOptions` hook with this key (for example: the named credentials saved in the
+   * settings, or the Cloudflare zones of the account this entry uses). Falls back to free text in
+   * the UI when no options come back.
    */
   optionsFrom?: string;
-  /** `monitors` only: minimum number of selected monitors (default 1 while required). */
+  /**
+   * For `optionsFrom` fields: sibling field keys whose current values are passed to `listOptions`
+   * as `input.context` (for example: which credential the rule picked, so the hook can list the
+   * zones of that account). Untrusted hints — validate them in the plugin.
+   */
+  optionsContext?: readonly string[];
+  /** `monitors` / `rows` only: minimum number of items (default 1 while required). */
   minItems?: number;
+  /**
+   * `rows` only: the fields of one row. Every row gets a stable `id` on top of these fields, so
+   * other fields and job keys can reference it.
+   */
+  rowFields?: readonly PluginConfigField[];
 };
 
-type FieldValueOf<F extends PluginConfigField> = F extends { optionsFrom: string }
-  ? F['type'] extends 'monitors'
-    ? Array<number | string>
-    : F['type'] extends 'monitor'
-      ? number | string
-      : string
-  : F['type'] extends 'number' | 'monitor'
-    ? number
-    : F['type'] extends 'boolean'
-      ? boolean
-      : F['type'] extends 'monitors'
-        ? number[]
-        : F['type'] extends 'select'
-          ? F['options'] extends readonly { value: infer V }[]
-            ? V
-            : string
-          : string;
+type FieldValueOf<F extends PluginConfigField> = F['type'] extends 'rows'
+  ? F extends { rowFields: infer RowFields extends readonly PluginConfigField[] }
+    ? Array<PluginConfigOf<RowFields> & { id: string }>
+    : Array<Record<string, unknown> & { id: string }>
+  : F extends { optionsFrom: string }
+    ? F['type'] extends 'monitors'
+      ? Array<number | string>
+      : F['type'] extends 'monitor'
+        ? number | string
+        : string
+    : F['type'] extends 'number' | 'monitor'
+      ? number
+      : F['type'] extends 'boolean'
+        ? boolean
+        : F['type'] extends 'monitors'
+          ? number[]
+          : F['type'] extends 'select'
+            ? F['options'] extends readonly { value: infer V }[]
+              ? V
+              : string
+            : string;
 
 /** The shape a field list produces, inferred from the fields. */
 export type PluginConfigOf<Fields extends readonly PluginConfigField[]> = {
@@ -154,6 +172,27 @@ export type PluginJobRun = {
   state: PluginMonitorState | null;
 };
 
+/**
+ * An entry a plugin adds to a monitor's row menu on the dashboard. Clicking it calls
+ * `runsMonitorAction` on the server with the monitor that was clicked.
+ */
+export type PluginMonitorAction = {
+  key: string;
+  label: string;
+  /** Optional confirm text; the UI asks before running the action when set. */
+  confirm?: string;
+};
+
+export type PluginActionInput = {
+  key: string;
+  monitor: PluginMonitorSummary;
+  state: PluginMonitorState | null;
+  /** The admin UI's current locale, so an action can phrase its message to the operator. */
+  locale?: PluginLocale;
+};
+
+export type PluginActionOutcome = { message?: string } | void;
+
 export type PluginKv = {
   get: (key: string) => Promise<unknown | null>;
   set: (key: string, value: unknown) => Promise<void>;
@@ -216,8 +255,18 @@ export type PluginDefinition<
   /** Choices for fields that declare `optionsFrom`; see `PluginConfigField.optionsFrom`. */
   listOptions?(
     ctx: PluginContext<Settings, Entry>,
-    input: { key: string },
+    input: { key: string; context?: Record<string, unknown> },
   ): Promise<PluginConfigFieldOption[]> | PluginConfigFieldOption[];
+  /**
+   * Entries this plugin adds to every monitor's row menu (the "…" button on the dashboard).
+   * Only enabled plugins contribute; each item calls `runsMonitorAction` with its key.
+   */
+  monitorActions?: readonly PluginMonitorAction[];
+  /** Runs a monitor menu action. Return a message to show the operator as a toast. */
+  runsMonitorAction?(
+    ctx: PluginContext<Settings, Entry>,
+    input: PluginActionInput,
+  ): Promise<PluginActionOutcome> | PluginActionOutcome;
   hooks?: {
     /** Runs after an outage opens: the monitor is confirmed down. */
     monitorDown?(ctx: PluginContext<Settings, Entry>, event: PluginEvent): Promise<void> | void;
@@ -244,5 +293,6 @@ export function pluginHookNames(plugin: PluginDefinition): string[] {
   if (plugin.hooks?.monitorUp) names.push('monitorUp');
   if (plugin.runScheduled) names.push('runScheduled');
   if (plugin.listOptions) names.push('listOptions');
+  if (plugin.runsMonitorAction) names.push('runsMonitorAction');
   return names;
 }

@@ -2,6 +2,7 @@ import type {
   AdminMonitor,
   AdminPlugin,
   AdminPluginJobsResponse,
+  AdminPluginMonitorActionsResponse,
   AdminPluginOption,
   AdminPluginsResponse,
   AdminProbe,
@@ -52,6 +53,7 @@ import type {
   IncidentSelectionInput,
   SimilarIncidentGroupResult,
   StatusResponse,
+  SupportedLocale,
   MonitorAnalyticsResponse,
   MonitorOutagesResponse,
   AdminIncidentOutage,
@@ -1154,12 +1156,38 @@ export async function patchAdminPlugin(
 export async function fetchAdminPluginOptions(
   id: string,
   key: string,
+  context?: Record<string, unknown>,
 ): Promise<{ options: AdminPluginOption[] }> {
-  const res = await fetch(
-    `${API_BASE}/admin/plugins/${encodeURIComponent(id)}/options?key=${encodeURIComponent(key)}`,
-    { headers: getAuthHeaders() },
-  );
+  const res = await fetch(`${API_BASE}/admin/plugins/${encodeURIComponent(id)}/options`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(context === undefined ? { key } : { key, context }),
+  });
   return handleResponse<{ options: AdminPluginOption[] }>(res);
+}
+
+export async function fetchPluginMonitorActions(): Promise<AdminPluginMonitorActionsResponse> {
+  const res = await fetch(`${API_BASE}/admin/plugins/monitor-actions`, {
+    headers: getAuthHeaders(),
+  });
+  return handleResponse<AdminPluginMonitorActionsResponse>(res);
+}
+
+export async function runPluginMonitorAction(
+  pluginId: string,
+  actionKey: string,
+  monitorId: number,
+  locale: SupportedLocale,
+): Promise<{ ok: boolean; message?: string }> {
+  const res = await fetch(
+    `${API_BASE}/admin/plugins/${encodeURIComponent(pluginId)}/actions/${encodeURIComponent(actionKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+      body: JSON.stringify({ monitor_id: monitorId, locale }),
+    },
+  );
+  return handleResponse<{ ok: boolean; message?: string }>(res);
 }
 
 export async function fetchAdminPluginJobs(

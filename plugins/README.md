@@ -128,32 +128,37 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 
 `definePlugin` fields:
 
-| Field            | Meaning                                                                                        |
-| ---------------- | ---------------------------------------------------------------------------------------------- |
-| `id`             | Stable identifier used in the database and the UI.                                             |
-| `name`           | Display name; `locales` can override it per language (`en`, `zh-CN`, `zh-TW`, `ja`, `es`).     |
-| `description`    | One or two sentences for the plugin list.                                                      |
-| `defaultEnabled` | Whether a freshly registered plugin starts enabled. Default `false`.                           |
-| `timeoutMs`      | Budget for a single hook or job run; default 10s. A timeout is recorded as a plugin error.     |
-| `settingsFields` | Global settings form (tokens, names, shared parameters) — saved once as `ctx.settings`.        |
-| `entryFields`    | Per-rule form — the card grows a rules list; each rule is `ctx.entries[i]` with a stable `id`. |
-| `listOptions`    | Supplies the choices for fields that declare `optionsFrom`, called with the current settings.  |
+| Field               | Meaning                                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `id`                | Stable identifier used in the database and the UI.                                             |
+| `name`              | Display name; `locales` can override it per language (`en`, `zh-CN`, `zh-TW`, `ja`, `es`).     |
+| `description`       | One or two sentences for the plugin list.                                                      |
+| `defaultEnabled`    | Whether a freshly registered plugin starts enabled. Default `false`.                           |
+| `timeoutMs`         | Budget for a single hook or job run; default 10s. A timeout is recorded as a plugin error.     |
+| `settingsFields`    | Global settings form (tokens, names, shared parameters) — saved once as `ctx.settings`.        |
+| `entryFields`       | Per-rule form — the card grows a rules list; each rule is `ctx.entries[i]` with a stable `id`. |
+| `listOptions`       | Supplies the choices for fields that declare `optionsFrom`, called with the current settings.  |
+| `monitorActions`    | Entries this plugin adds to a monitor's row menu (the "…" button on the dashboard).            |
+| `runsMonitorAction` | Runs one of those menu entries for a monitor; return `{ message }` to show it as a toast.      |
+| `monitorActions`    | Entries this plugin adds to a monitor’s row menu (the "…" button on the dashboard).            |
+| `runsMonitorAction` | Runs one of those menu entries for a monitor; return `{ message }` to show it as a toast.      |
 
 ### Configuration fields
 
 Operators never edit JSON. Each field becomes a labeled control in the admin UI, and the same
 declaration drives validation and defaults at runtime. Available types:
 
-| Type       | Control                                                 | Value in `ctx.settings` / `ctx.entries`            |
-| ---------- | ------------------------------------------------------- | -------------------------------------------------- |
-| `text`     | single-line input                                       | `string`                                           |
-| `textarea` | multi-line input                                        | `string`                                           |
-| `number`   | numeric input (`min`, `max`, `step`, `integer`)         | `number`                                           |
-| `boolean`  | checkbox                                                | `boolean` (absent means `false`)                   |
-| `select`   | dropdown built from `options` or `optionsFrom`          | the chosen value                                   |
-| `monitor`  | single monitor picker                                   | monitor id (`number`), or a plugin item (`string`) |
-| `monitors` | monitor checklist                                       | `Array<number \| string>` (`minItems`, default 1)  |
-| `secret`   | input with the known Worker secret names as suggestions | `string` — the secret NAME                         |
+| Type       | Control                                                         | Value in `ctx.settings` / `ctx.entries`            |
+| ---------- | --------------------------------------------------------------- | -------------------------------------------------- |
+| `text`     | single-line input                                               | `string`                                           |
+| `textarea` | multi-line input                                                | `string`                                           |
+| `number`   | numeric input (`min`, `max`, `step`, `integer`)                 | `number`                                           |
+| `boolean`  | checkbox                                                        | `boolean` (absent means `false`)                   |
+| `select`   | dropdown built from `options` or `optionsFrom`                  | the chosen value                                   |
+| `monitor`  | single monitor picker                                           | monitor id (`number`), or a plugin item (`string`) |
+| `monitors` | monitor checklist                                               | `Array<number \| string>` (`minItems`, default 1)  |
+| `secret`   | input with the known Worker secret names as suggestions         | `string` — the secret NAME                         |
+| `rows`     | list of sub-forms the operator can add and remove (`rowFields`) | `Array<{ id: string } & RowFields>`                |
 
 Common options: `label`, `description`, `default`, `required` (default true, unless a `default` is
 given), `placeholder` and `section`. `section` decides where a field appears inside its form:
@@ -178,12 +183,21 @@ key) and implement `listOptions(ctx, { key })`. The admin UI asks the worker for
   plugin can offer extra selectable items (use non-numeric values like `"all-monitors"`); the value
   in `ctx.entries` is then a string for those items.
 
+A field can depend on its siblings: `optionsContext: ['account_id']` sends those field values to the
+hook as `input.context` (for example: list the zones of the account this rule selected). Context
+values come from the form, so treat them as untrusted hints and look up anything that matters (like
+the token) through `ctx.settings`.
+
 Hooks:
 
 - `monitorDown(ctx, event)` — an outage opened (the monitor is confirmed down).
 - `monitorUp(ctx, event)` — an outage closed: recovery, or the operator paused the monitor
   (`event.state.status === 'paused'`).
 - `runScheduled(ctx, run)` — a due action queued with `ctx.schedule`.
+
+- `runsMonitorAction(ctx, input)` — an operator clicked one of your `monitorActions` in a monitor's
+  row menu. `input` carries `key`, the `monitor`, its current `state` and the UI `locale`; return
+  `{ message: '…' }` to show a toast. Only enabled plugins contribute menu entries.
 
 `ctx` (the plugin context):
 
@@ -219,24 +233,28 @@ Hooks:
 
 ## Bundled plugin: Cloudflare DNS failover
 
-`cloudflare-dns-failover` keeps a Cloudflare DNS record in step with its monitors:
+`cloudflare-dns-failover` keeps Cloudflare DNS records in step with their monitors:
 
-- **Settings** — the Worker secret holding a DNS-edit API token (saved once).
-- **Rules** — each rule pairs monitors with a record: after `after_minutes` down, the record is
-  switched to the standby value; on recovery it is switched back (the previous value is kept in the
-  plugin's key store, and a paused monitor is left alone). The zone field lists the account's zones
-  once the token is configured, and falls back to typing the zone id before that.
+- **Settings** — named Cloudflare accounts, one row each: a name plus the Worker secret holding that
+  account's API token. Several accounts are fine; a rule picks one of them.
+- **Rules** — each rule pairs monitors with a record on one account: after `after_minutes` down the
+  record is switched to the standby value; on recovery it is switched back (the previous value is
+  kept in the plugin's key store, and a paused monitor is left alone). The account dropdown lists
+  the saved accounts, and the zone field lists that account's zones once its token is configured.
+- **Monitor menu** — every monitor row gets **Check DNS records**, which reports what each rule
+  covering that monitor currently sees, without changing anything.
 
 Setup:
 
-1. Create a Cloudflare API token with **DNS edit** permission for the zone and store it as a Worker
-   secret (default name `CLOUDFLARE_API_TOKEN`, changeable in the settings block):
+1. Create Cloudflare API tokens with **DNS edit** permission per account and store each as a Worker
+   secret (for example `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_TOKEN_BACKUP`):
 
    ```sh
    pnpm --filter @uptimer/worker exec wrangler secret put CLOUDFLARE_API_TOKEN
    ```
 
-2. Enable the plugin, pick the token secret, then add one rule per record.
+2. Enable the plugin and add one settings row per account (name + secret name).
+3. Add one rule per record, picking the account, zone, record and standby value.
 
 ## Testing a plugin
 

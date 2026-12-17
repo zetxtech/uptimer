@@ -22,6 +22,8 @@ import {
   duplicateMonitor,
   removeMonitorGroup,
   renameMonitorGroup,
+  fetchPluginMonitorActions,
+  runPluginMonitorAction,
   sendMonitorTestAlert,
   testMonitor,
   pauseMonitor,
@@ -815,6 +817,30 @@ export function AdminDashboard() {
       setMonitorActionNotice({
         tone: 'danger',
         title: formatError(err) ?? t('admin_dashboard.monitor_duplicate_failed'),
+      });
+    },
+  });
+
+  const pluginActionsQuery = useQuery({
+    queryKey: ['admin-plugin-monitor-actions'],
+    queryFn: fetchPluginMonitorActions,
+    staleTime: 60_000,
+  });
+
+  const pluginActionMut = useMutation({
+    mutationFn: (input: { pluginId: string; actionKey: string; monitorId: number }) =>
+      runPluginMonitorAction(input.pluginId, input.actionKey, input.monitorId, locale),
+    onSuccess: (data) => {
+      setMonitorActionNotice({
+        tone: 'success',
+        title: data.message ?? t('plugins.action_done'),
+      });
+    },
+    onError: (err) => {
+      const detail = formatError(err);
+      setMonitorActionNotice({
+        tone: 'danger',
+        title: detail ? `${t('plugins.action_failed')} ${detail}` : t('plugins.action_failed'),
       });
     },
   });
@@ -2735,6 +2761,10 @@ export function AdminDashboard() {
                                 })}
                               </span>
                             </div>
+                          }
+                          pluginMonitorActions={pluginActionsQuery.data?.actions ?? []}
+                          onRunPluginAction={(pluginId, actionKey, monitor) =>
+                            pluginActionMut.mutate({ pluginId, actionKey, monitorId: monitor.id })
                           }
                         />
                         {monitorsQuery.hasNextPage || monitorsQuery.isFetchNextPageError ? (

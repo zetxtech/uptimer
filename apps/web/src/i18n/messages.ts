@@ -1213,6 +1213,11 @@ const en = {
   'plugins.title': 'Plugins',
   'plugins.subtitle':
     'Automation written for this deployment: plugins react to monitor events and can act on external systems. Code lives under plugins/ in the repository; enable and configure it here.',
+  'plugins.action_done': 'Action finished.',
+  'plugins.action_failed': 'The plugin action failed.',
+  'plugins.rows_add': 'Add row',
+  'plugins.rows_remove': 'Remove',
+  'plugins.rows_empty': 'Nothing configured yet.',
   'plugins.settings_title': 'Settings',
   'plugins.settings_hint':
     'Saved once and shared by every rule below — tokens and names live here.',
@@ -2607,6 +2612,11 @@ const zhCn: CompleteMessages = {
   'plugins.title': '插件',
   'plugins.subtitle':
     '为这套部署编写的自动化：插件响应监控项事件并可以操作外部系统。代码位于仓库的 plugins/ 目录，在这里开关和配置。',
+  'plugins.action_done': '动作已执行。',
+  'plugins.action_failed': '插件动作执行失败。',
+  'plugins.rows_add': '添加一行',
+  'plugins.rows_remove': '删除',
+  'plugins.rows_empty': '还没有配置。',
   'plugins.settings_title': '设置',
   'plugins.settings_hint': '保存一次、下面所有条目共用；令牌与名称放在这里。',
   'plugins.entries_title': '条目',
@@ -3993,6 +4003,11 @@ const zhTw: CompleteMessages = {
   'plugins.title': '外掛',
   'plugins.subtitle':
     '為這套部署撰寫的自動化：外掛會回應監控項事件，並可操作外部系統。程式碼位於倉庫的 plugins/ 目錄，在這裡開關與設定。',
+  'plugins.action_done': '動作已執行。',
+  'plugins.action_failed': '外掛動作執行失敗。',
+  'plugins.rows_add': '新增一列',
+  'plugins.rows_remove': '刪除',
+  'plugins.rows_empty': '還沒有設定。',
   'plugins.settings_title': '設定',
   'plugins.settings_hint': '儲存一次、下列所有條目共用；權杖與名稱放在這裡。',
   'plugins.entries_title': '條目',
@@ -4580,6 +4595,11 @@ const ja: LocaleMessages = {
   'plugins.title': 'プラグイン',
   'plugins.subtitle':
     'このデプロイ向けに書かれた自動化です。プラグインは監視項目のイベントに反応し、外部システムを操作できます。コードはリポジトリの plugins/ にあり、ここで有効化と設定を行います。',
+  'plugins.action_done': 'アクションを実行しました。',
+  'plugins.action_failed': 'プラグインのアクションに失敗しました。',
+  'plugins.rows_add': '行を追加',
+  'plugins.rows_remove': '削除',
+  'plugins.rows_empty': 'まだ設定されていません。',
   'plugins.settings_title': '設定',
   'plugins.settings_hint':
     '一度保存して以下のすべてのルールで共有します。トークンと名前はここに置きます。',
@@ -5085,6 +5105,11 @@ const es: LocaleMessages = {
   'plugins.settings_title': 'Ajustes',
   'plugins.settings_hint':
     'Se guardan una vez y los comparten todas las reglas de abajo: aquí van los tokens y nombres.',
+  'plugins.action_done': 'Acción completada.',
+  'plugins.action_failed': 'La acción del complemento falló.',
+  'plugins.rows_add': 'Añadir fila',
+  'plugins.rows_remove': 'Quitar',
+  'plugins.rows_empty': 'Nada configurado todavía.',
   'plugins.entries_title': 'Reglas',
   'plugins.entry_add': 'Añadir regla',
   'plugins.entry_remove': 'Quitar regla',

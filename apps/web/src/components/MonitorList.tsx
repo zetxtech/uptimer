@@ -2,7 +2,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 
-import type { AdminMonitor, HomepageMonitorCard, UptimeRatingLevel } from '../api/types';
+import type {
+  AdminMonitor,
+  AdminPluginMonitorAction,
+  HomepageMonitorCard,
+  UptimeRatingLevel,
+} from '../api/types';
 import { adminIncidentDetailPath } from '../app/adminPaths';
 import { useI18n } from '../app/I18nContext';
 import { statusLabel } from '../i18n/labels';
@@ -64,6 +69,9 @@ type MonitorListProps = {
   onTogglePause: (monitor: AdminMonitor) => void;
   onEdit: (monitor: AdminMonitor) => void;
   onDelete: (monitor: AdminMonitor) => void;
+  /** Plugin-provided entries for the row menu (keyed by plugin); [] hides the section. */
+  pluginMonitorActions?: AdminPluginMonitorAction[];
+  onRunPluginAction?: (pluginId: string, actionKey: string, monitor: AdminMonitor) => void;
   /** Row menu actions from the reference: incidents, duplicate, test alert, group. */
   onViewIncidents: (monitor: AdminMonitor) => void;
   onDuplicate: (monitor: AdminMonitor) => void;
@@ -357,6 +365,8 @@ export function MonitorList({
   onReorderGroup,
   onOpen,
   onTest,
+  pluginMonitorActions = [],
+  onRunPluginAction,
   onTogglePause,
   onEdit,
   onDelete,
@@ -366,7 +376,7 @@ export function MonitorList({
   onDuplicatePending,
   footer,
 }: MonitorListProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>([]);
   const [allMonitorsCollapsed, setAllMonitorsCollapsed] = useState(false);
   const [draggingGroup, setDraggingGroup] = useState<string | null>(null);
@@ -779,6 +789,28 @@ export function MonitorList({
                   >
                     {t('admin_dashboard.monitor_send_test_alert')}
                   </MenuItem>
+                  {pluginMonitorActions.length > 0 ? (
+                    <>
+                      <MenuSeparator />
+                      {pluginMonitorActions.map((action) => (
+                        <MenuItem
+                          key={`${action.plugin_id}:${action.key}`}
+                          icon="M9 3v4m6-4v4M6 7h12v4a6 6 0 0 1-12 0V7zm6 10v4"
+                          onClick={() => {
+                            if (action.confirm && !window.confirm(action.confirm)) {
+                              close();
+                              return;
+                            }
+                            close();
+                            onRunPluginAction?.(action.plugin_id, action.key, monitor);
+                          }}
+                        >
+                          {action.plugin_locales?.[locale]?.actions?.[action.key]?.label ??
+                            action.label}
+                        </MenuItem>
+                      ))}
+                    </>
+                  ) : null}
                   <MenuSeparator />
                   <MenuItem
                     icon="m9 12.75 3 3m0 0 3-3m-3 3v-7.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z"

@@ -29,12 +29,7 @@ describe('public monitor runtime bootstrap', () => {
       ]),
     );
     mocks.listHeartbeatsByMonitorId.mockResolvedValue(
-      new Map([
-        [
-          1,
-          [{ checked_at: 150, latency_ms: 12, status: 'up' }],
-        ],
-      ]),
+      new Map([[1, [{ checked_at: 150, latency_ms: 12, status: 'up' }]]]),
     );
   });
 

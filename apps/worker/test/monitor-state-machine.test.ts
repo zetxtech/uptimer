@@ -16,7 +16,13 @@ function snapshot(partial: Partial<MonitorStateSnapshot>): MonitorStateSnapshot 
 
 describe('computeNextState', () => {
   it('confirms downtime only after the configured continuous failure duration', () => {
-    const failure = { status: 'down' as const, latencyMs: null, error: 'timeout', httpStatus: null, attempts: 1 };
+    const failure = {
+      status: 'down' as const,
+      latencyMs: null,
+      error: 'timeout',
+      httpStatus: null,
+      attempts: 1,
+    };
     const cfg = { confirmationPeriodSec: 120 };
     const first = computeNextState(snapshot({ status: 'up' }), failure, CHECKED_AT, cfg);
     expect(first.next.status).toBe('up');
@@ -39,7 +45,13 @@ describe('computeNextState', () => {
   });
 
   it('resolves downtime only after the configured continuous recovery duration', () => {
-    const success = { status: 'up' as const, latencyMs: 15, error: null, httpStatus: 200, attempts: 1 };
+    const success = {
+      status: 'up' as const,
+      latencyMs: 15,
+      error: null,
+      httpStatus: 200,
+      attempts: 1,
+    };
     const cfg = { recoveryPeriodSec: 90 };
     const first = computeNextState(snapshot({ status: 'down' }), success, CHECKED_AT, cfg);
     expect(first.next.status).toBe('down');
@@ -54,7 +66,13 @@ describe('computeNextState', () => {
   });
 
   it('resets the timer when the opposite outcome interrupts a pending period', () => {
-    const down = { status: 'down' as const, latencyMs: null, error: 'timeout', httpStatus: null, attempts: 1 };
+    const down = {
+      status: 'down' as const,
+      latencyMs: null,
+      error: 'timeout',
+      httpStatus: null,
+      attempts: 1,
+    };
     const up = { status: 'up' as const, latencyMs: 15, error: null, httpStatus: 200, attempts: 1 };
     const cfg = { confirmationPeriodSec: 100 };
     const first = computeNextState(snapshot({ status: 'up' }), down, CHECKED_AT, cfg);

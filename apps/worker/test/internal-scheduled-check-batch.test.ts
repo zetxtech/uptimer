@@ -91,7 +91,6 @@ describe('internal runtime update fragment write route', () => {
       ],
     ]);
   });
-
 });
 
 describe('internal scheduled check-batch route', () => {
@@ -323,7 +322,8 @@ describe('internal scheduled check-batch route', () => {
           latency_ms: 21,
         },
       ],
-    });    expect(waitUntil).not.toHaveBeenCalled();
+    });
+    expect(waitUntil).not.toHaveBeenCalled();
     expect(writes).toEqual([]);
   });
 

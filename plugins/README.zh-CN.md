@@ -127,32 +127,35 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 
 `definePlugin` 字段：
 
-| 字段             | 含义                                                                               |
-| ---------------- | ---------------------------------------------------------------------------------- |
-| `id`             | 稳定标识，用于数据库与界面。                                                       |
-| `name`           | 显示名；`locales` 可按语言覆盖（`en`、`zh-CN`、`zh-TW`、`ja`、`es`）。             |
-| `description`    | 列表里显示的一两句话。                                                             |
-| `defaultEnabled` | 新注册的插件是否默认启用，默认 `false`。                                           |
-| `timeoutMs`      | 单次钩子/动作的时间预算，默认 10 秒；超时记为插件错误。                            |
-| `settingsFields` | 全局设置表单（令牌、名称、公共参数），保存一次，插件里是 `ctx.settings`。          |
-| `entryFields`    | 每个条目的表单；卡片上出现可增删的条目列表，每条是 `ctx.entries[i]`，带稳定 `id`。 |
-| `listOptions`    | 为声明了 `optionsFrom` 的字段提供可选值，可读取当前设置。                          |
+| 字段                | 含义                                                                               |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| `id`                | 稳定标识，用于数据库与界面。                                                       |
+| `name`              | 显示名；`locales` 可按语言覆盖（`en`、`zh-CN`、`zh-TW`、`ja`、`es`）。             |
+| `description`       | 列表里显示的一两句话。                                                             |
+| `defaultEnabled`    | 新注册的插件是否默认启用，默认 `false`。                                           |
+| `timeoutMs`         | 单次钩子/动作的时间预算，默认 10 秒；超时记为插件错误。                            |
+| `settingsFields`    | 全局设置表单（令牌、名称、公共参数），保存一次，插件里是 `ctx.settings`。          |
+| `entryFields`       | 每个条目的表单；卡片上出现可增删的条目列表，每条是 `ctx.entries[i]`，带稳定 `id`。 |
+| `listOptions`       | 为声明了 `optionsFrom` 的字段提供可选值，可读取当前设置。                          |
+| `monitorActions`    | 往每个监控项行菜单（仪表盘的「⋯」按钮）里加的动作项。                              |
+| `runsMonitorAction` | 执行上面某个动作；返回 `{ message }` 会以提示形式展示给操作者。                    |
 
 ### 配置项（字段类型）
 
 用户不需要接触 JSON：每个字段在界面上渲染成带标签的控件，同一份声明也在运行时负责校验和默认值。
 可用的类型：
 
-| 类型       | 界面控件                                      | `ctx.settings` / `ctx.entries` 中的值             |
-| ---------- | --------------------------------------------- | ------------------------------------------------- |
-| `text`     | 单行输入框                                    | `string`                                          |
-| `textarea` | 多行输入框                                    | `string`                                          |
-| `number`   | 数字输入框（`min`、`max`、`step`、`integer`） | `number`                                          |
-| `boolean`  | 复选框                                        | `boolean`（未设置时为 false）                     |
-| `select`   | 下拉框（选项来自 `options` 或 `optionsFrom`） | 所选值                                            |
-| `monitor`  | 单个监控项选择器                              | 监控项 id（`number`），或插件提供的项（`string`） |
-| `monitors` | 监控项勾选列表                                | `Array<number \| string>`（`minItems`，默认 1）   |
-| `secret`   | 输入框，提示已知的 Worker 密钥名              | `string`，密钥名称                                |
+| 类型       | 界面控件                                       | `ctx.settings` / `ctx.entries` 中的值             |
+| ---------- | ---------------------------------------------- | ------------------------------------------------- |
+| `text`     | 单行输入框                                     | `string`                                          |
+| `textarea` | 多行输入框                                     | `string`                                          |
+| `number`   | 数字输入框（`min`、`max`、`step`、`integer`）  | `number`                                          |
+| `boolean`  | 复选框                                         | `boolean`（未设置时为 false）                     |
+| `select`   | 下拉框（选项来自 `options` 或 `optionsFrom`）  | 所选值                                            |
+| `monitor`  | 单个监控项选择器                               | 监控项 id（`number`），或插件提供的项（`string`） |
+| `monitors` | 监控项勾选列表                                 | `Array<number \| string>`（`minItems`，默认 1）   |
+| `secret`   | 输入框，提示已知的 Worker 密钥名               | `string`，密钥名称                                |
+| `rows`     | 可增删的子表单列表（`rowFields` 定义每行字段） | `Array<{ id: string } & 行字段>`                  |
 
 通用选项：`label`、`description`、`default`、`required`（默认必填，除非给了 `default`）、
 `placeholder`、`section`。`section` 决定字段在表单里的位置：`general`（默认），或挂在对应钩子下面
@@ -172,11 +175,19 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 - 对 `monitor` / `monitors` 字段，返回的选项会**追加在真实监控项后面**，插件因此可以往监控项下拉里
   加自己的项（值请用非数字，如 `"all-monitors"`），这些项在 `ctx.entries` 里是字符串。
 
+字段还可以依赖同一表单里的其它字段：声明 `optionsContext: ['account_id']` 后，这些字段当前的值会作为
+`input.context` 传给钩子（例如：按规则选中的账号列出该账号的区域）。上下文来自界面输入，请当作不可信提示；
+真正重要的东西（如令牌）仍然从 `ctx.settings` 里取。
+
 钩子：
 
 - `monitorDown(ctx, event)` — 故障开始（监控项被确认故障）。
 - `monitorUp(ctx, event)` — 故障结束：恢复，或管理员暂停了监控项（此时 `event.state.status === 'paused'`）。
 - `runScheduled(ctx, run)` — 执行 `ctx.schedule` 排队的到期动作。
+
+- `runsMonitorAction(ctx, input)` — 操作者在监控项行菜单里点了你声明的 `monitorActions`。`input` 带上
+  `key`、被点的 `monitor`、它当前的 `state` 以及界面 `locale`；返回 `{ message: '…' }` 会以提示展示。
+  只有启用中的插件才会出现在菜单里。
 
 `ctx`（插件上下文）：
 
@@ -211,21 +222,24 @@ const pluginDefinitions: PluginDefinition[] = [cloudflareDnsFailover, myPlugin];
 
 `cloudflare-dns-failover` 让 Cloudflare DNS 记录跟随监控项：
 
-- **设置**：存放 DNS 编辑权限 API Token 的 Worker 密钥名（保存一次）。
-- **条目**：每条规则把若干监控项和一条记录绑在一起——持续故障 `after_minutes` 分钟后把记录切到
-  备用值；恢复后切回（切换前的值存在插件的 key 存储里；监控项被暂停时不会切回）。配置好令牌后，
-  区域字段会列出账号下的区域；在此之前可以直接手动填区域 ID。
+- **设置**：多个命名 Cloudflare 账号，每个账号一行——名称 + 存放该账号 API 令牌的 Worker 密钥名。
+- **条目**：每条规则把若干监控项与某个账号上的一条记录绑在一起——持续故障 `after_minutes` 分钟后切到
+  备用值；恢复后切回（切换前的值存在插件的 key 存储里；监控项被暂停时不会切回）。账号下拉来自已保存的
+  账号列表，配置好该账号令牌后区域字段会列出它的区域。
+- **监控项菜单**：每个监控项行的「⋯」菜单里多一项「检查 DNS 记录」，只读取并汇报覆盖该监控项的每条规则
+  当前看到的值，不做任何修改。
 
 使用步骤：
 
-1. 创建对该区域有 **DNS 编辑**权限的 Cloudflare API Token，存为 Worker 密钥（默认名称
-   `CLOUDFLARE_API_TOKEN`，可在设置里改名）：
+1. 为每个账号创建有 **DNS 编辑**权限的 Cloudflare API Token，分别存为 Worker 密钥（例如
+   `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_API_TOKEN_BACKUP`）：
 
    ```sh
    pnpm --filter @uptimer/worker exec wrangler secret put CLOUDFLARE_API_TOKEN
    ```
 
-2. 启用插件，选择令牌密钥，然后为每条记录添加一个条目。
+2. 启用插件，在设置里为每个账号添加一行（名称 + 密钥名）。
+3. 为每条记录添加一个条目，选择账号、区域、记录与备用值。
 
 ## 测试插件
 

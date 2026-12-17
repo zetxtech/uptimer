@@ -16,9 +16,11 @@ describe('probe presence writes', () => {
         updated_at INTEGER NOT NULL
       )
     `);
-    database.prepare(
-      'INSERT INTO probes (id, is_enabled, offline_after_sec, last_seen_at, last_result_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run('cn', 1, 900, 700, null, 700);
+    database
+      .prepare(
+        'INSERT INTO probes (id, is_enabled, offline_after_sec, last_seen_at, last_result_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run('cn', 1, 900, 700, null, 700);
     const db = sqliteD1(database);
 
     await touchProbe(db, 'cn', 1000, null);

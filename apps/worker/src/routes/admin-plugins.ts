@@ -5,7 +5,7 @@ import type { Env } from '../env';
 import { AppError } from '../middleware/errors';
 import { pluginHookNames, type PluginDefinition } from '../plugins/api';
 import { buildPluginConfigSchema, emptyPluginConfig, parsePluginConfig } from '../plugins/config';
-import { listPluginFieldOptions } from '../plugins/runner';
+import { listPluginFieldOptions, runPluginMonitorAction } from '../plugins/runner';
 import { findPluginDefinition, listPluginDefinitions } from '../plugins/registry';
 
 export const adminPluginRoutes = new Hono<{ Bindings: Env }>();
@@ -76,6 +76,7 @@ function pluginPayload(
     hooks: pluginHookNames(plugin),
     settings_fields: plugin.settingsFields ?? [],
     entry_fields: plugin.entryFields ?? [],
+    monitor_actions: plugin.monitorActions ?? [],
     secret_names: secretNames,
     config: parseStoredConfig(plugin, row),
     last_run_at: row?.last_run_at ?? null,
@@ -207,22 +208,122 @@ adminPluginRoutes.patch('/:id', async (c) => {
   });
 });
 
-adminPluginRoutes.get('/:id/options', async (c) => {
+adminPluginRoutes.get('/monitor-actions', async (c) => {
+  const registry = listPluginDefinitions();
+  const rows = await loadPluginRows(
+    c.env.DB,
+    registry.map((plugin) => plugin.id),
+  );
+  const actions = registry
+    .filter(
+      (plugin) =>
+        (rows.get(plugin.id)?.enabled ?? 0) === 1 && (plugin.monitorActions ?? []).length > 0,
+    )
+    .flatMap((plugin) =>
+      (plugin.monitorActions ?? []).map((action) => ({
+        plugin_id: plugin.id,
+        plugin_name: plugin.name,
+        ...(plugin.locales === undefined
+          ? {}
+          : {
+              plugin_locales: Object.fromEntries(
+                Object.entries(plugin.locales).map(([locale, text]) => [
+                  locale,
+                  {
+                    name: text.name,
+                    ...(text.actions === undefined ? {} : { actions: text.actions }),
+                  },
+                ]),
+              ),
+            }),
+        key: action.key,
+        label: action.label,
+        ...(action.confirm === undefined ? {} : { confirm: action.confirm }),
+      })),
+    );
+  return c.json({ actions });
+});
+
+const pluginOptionsSchema = z.object({
+  key: z.string().min(1),
+  context: z.record(z.string(), z.unknown()).optional(),
+});
+
+adminPluginRoutes.post('/:id/options', async (c) => {
   const plugin = requirePlugin(c.req.param('id'));
-  const key = c.req.query('key') ?? '';
-  if (key === '') throw new AppError(400, 'INVALID_ARGUMENT', 'Missing options key');
+  const body = pluginOptionsSchema.parse(await c.req.json().catch(() => ({})));
   const row = (await loadPluginRows(c.env.DB, [plugin.id])).get(plugin.id);
   const parsed = parsePluginConfig(plugin, row?.config_json ?? null);
   if (!parsed.ok) throw new AppError(400, 'INVALID_ARGUMENT', parsed.error);
   const result = await listPluginFieldOptions(
     c.env,
     plugin,
-    key,
+    body.key,
     parsed.config,
     Math.floor(Date.now() / 1000),
+    body.context,
   );
   if (!result.ok) throw new AppError(400, 'INVALID_ARGUMENT', result.error);
   return c.json({ options: result.options });
+});
+
+const pluginActionSchema = z.object({
+  monitor_id: z.coerce.number().int().positive(),
+  locale: z.enum(['en', 'zh-CN', 'zh-TW', 'ja', 'es']).optional(),
+});
+
+adminPluginRoutes.post('/:id/actions/:actionKey', async (c) => {
+  const plugin = requirePlugin(c.req.param('id'));
+  const body = pluginActionSchema.parse(await c.req.json().catch(() => ({})));
+  const monitorRow = await c.env.DB.prepare(
+    'SELECT id, name, type, target, interval_sec FROM monitors WHERE id = ?1',
+  )
+    .bind(body.monitor_id)
+    .first<{ id: number; name: string; type: string; target: string; interval_sec: number }>();
+  if (!monitorRow) throw new AppError(404, 'NOT_FOUND', 'Monitor not found');
+  const stateRow = await c.env.DB.prepare(
+    `SELECT status, last_checked_at, last_changed_at, last_error
+     FROM monitor_state WHERE monitor_id = ?1`,
+  )
+    .bind(body.monitor_id)
+    .first<{
+      status: string | null;
+      last_checked_at: number | null;
+      last_changed_at: number | null;
+      last_error: string | null;
+    }>();
+
+  const row = (await loadPluginRows(c.env.DB, [plugin.id])).get(plugin.id);
+  const parsed = parsePluginConfig(plugin, row?.config_json ?? null);
+  if (!parsed.ok) throw new AppError(400, 'INVALID_ARGUMENT', parsed.error);
+
+  const result = await runPluginMonitorAction(
+    c.env,
+    plugin,
+    c.req.param('actionKey'),
+    {
+      id: monitorRow.id,
+      name: monitorRow.name,
+      type: monitorRow.type,
+      target: monitorRow.target,
+      intervalSec: monitorRow.interval_sec,
+    },
+    stateRow === null
+      ? null
+      : {
+          status: stateRow.status,
+          lastCheckedAt: stateRow.last_checked_at,
+          lastChangedAt: stateRow.last_changed_at,
+          lastError: stateRow.last_error,
+        },
+    parsed.config,
+    Math.floor(Date.now() / 1000),
+    body.locale,
+  );
+  if (!result.ok) throw new AppError(400, 'ACTION_FAILED', result.error);
+  return c.json(
+    result.message === undefined ? { ok: true } : { ok: true, message: result.message },
+  );
 });
 
 adminPluginRoutes.get('/:id/jobs', async (c) => {

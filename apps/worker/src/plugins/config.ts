@@ -19,6 +19,7 @@ const FIELD_TYPES: readonly PluginConfigFieldType[] = [
   'monitor',
   'monitors',
   'secret',
+  'rows',
 ];
 
 export type PluginConfigState = {
@@ -54,6 +55,12 @@ function fieldSchema(field: PluginConfigField): z.ZodTypeAny {
       const id = z.coerce.number().int().positive();
       const items = hasDynamicOptions(field) ? z.union([id, z.string().min(1)]) : id;
       return z.array(items).min(minItems);
+    }
+    case 'rows': {
+      const rowFields = field.rowFields ?? [];
+      const shape = rowFields.length === 0 ? {} : buildShape(rowFields);
+      const minItems = field.minItems ?? (field.required === false ? 0 : 1);
+      return z.array(z.object({ id: z.string().min(1), ...shape }).strip()).min(minItems);
     }
     case 'select': {
       if (hasDynamicOptions(field)) return z.string();

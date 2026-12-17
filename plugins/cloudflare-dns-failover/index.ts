@@ -1,12 +1,15 @@
 /**
  * Cloudflare DNS failover.
  *
- * Settings hold the reusable credential (a Worker secret name). Each rule (entry) pairs one or more
- * monitors with a DNS record: while a covered monitor stays down for `after_minutes`, the record is
- * switched to the standby value; on recovery it is switched back (the previous value is kept in the
- * plugin's key store, and a paused monitor is left alone).
+ * Settings hold named Cloudflare accounts (one API token each — several accounts are fine).
+ * Each rule pairs monitors with a record on one account: while a covered monitor stays down for
+ * `after_minutes`, the record is switched to the standby value; on recovery it is switched back
+ * (the previous value is kept in the plugin's key store, and a paused monitor is left alone).
+ *
+ * The monitor row menu gets a "check" action that reports what every rule covering that monitor
+ * currently sees, without changing anything.
  */
-import { definePlugin } from '../../apps/worker/src/plugins/api';
+import { definePlugin, type PluginLocale } from '../../apps/worker/src/plugins/api';
 
 const CLOUDFLARE_API_BASE = 'https://api.cloudflare.com/client/v4';
 
@@ -28,9 +31,40 @@ type CloudflareEnvelope<T> = {
   errors?: Array<{ code: number; message: string }>;
 };
 
+type Account = { id: string; name: string; token_secret: string };
+
+type FailoverEntry = {
+  id: string;
+  monitors: number[];
+  account_id: string;
+  after_minutes: number;
+  zone_id: string;
+  record_name: string;
+  record_type: 'A' | 'AAAA' | 'CNAME';
+  failover_value: string;
+  restore_on_recovery: boolean;
+};
+
+type PluginCtx = {
+  env: unknown;
+  settings: { accounts: Account[] };
+  entries: FailoverEntry[];
+};
+
+function isChinese(locale: PluginLocale | undefined): boolean {
+  return locale === 'zh-CN' || locale === 'zh-TW';
+}
+
 function readSecret(ctx: { env: unknown }, ref: string): string | null {
   const value = (ctx.env as Record<string, unknown>)[ref];
   return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+/** The token of the account a rule points at, or null when the account or secret is missing. */
+function accountToken(ctx: PluginCtx, accountId: string): string | null {
+  const account = ctx.settings.accounts.find((item) => item.id === accountId);
+  if (!account) return null;
+  return readSecret(ctx, account.token_secret);
 }
 
 async function cloudflareRequest<T>(token: string, path: string, init?: RequestInit): Promise<T> {
@@ -60,17 +94,6 @@ async function cloudflareRequest<T>(token: string, path: string, init?: RequestI
   }
   return body.result;
 }
-
-type FailoverEntry = {
-  id: string;
-  monitors: number[];
-  after_minutes: number;
-  zone_id: string;
-  record_name: string;
-  record_type: 'A' | 'AAAA' | 'CNAME';
-  failover_value: string;
-  restore_on_recovery: boolean;
-};
 
 async function loadRecord(token: string, entry: FailoverEntry): Promise<CloudflareRecord | null> {
   const query = new URLSearchParams({ type: entry.record_type, name: entry.record_name });
@@ -120,16 +143,19 @@ export default definePlugin({
       description:
         '监控项持续故障超过设定时间后，把 Cloudflare DNS 记录切到备用值；恢复后可选切回。',
       fields: {
-        api_token_secret_ref: {
-          label: 'Cloudflare API 令牌',
-          description: '存放令牌的 Worker 密钥名（已保存的密钥会出现在下方的候选里）。',
+        accounts: {
+          label: 'Cloudflare 账号',
+          description: '每个账号一条：名称 + 存放 API 令牌的 Worker 密钥名，可以配置多个。',
         },
+        name: { label: '名称', description: '给这个账号起个名字，规则里用它来选择。' },
+        token_secret: { label: 'API 令牌密钥名' },
         monitors: { label: '监控项', description: '这条规则覆盖的监控项。' },
+        account_id: { label: 'Cloudflare 账号' },
         after_minutes: {
           label: '持续故障多久后切换（分钟）',
           description: '从故障开始计算；设 0 表示确认故障后立即切换。',
         },
-        zone_id: { label: '区域', description: '填写区域 ID；配置了令牌后可直接从列表中选择。' },
+        zone_id: { label: '区域', description: '先在设置里配置账号，之后这里列出该账号的区域。' },
         record_name: { label: '记录名', description: '要切换的完整记录名，例如 app.example.com。' },
         record_type: { label: '记录类型' },
         failover_value: { label: '备用值', description: '切换后记录的指向，例如备用 IP。' },
@@ -138,40 +164,49 @@ export default definePlugin({
           description: '监控项恢复时把记录切回切换前的值；暂停监控项不会触发切回。',
         },
       },
+      actions: {
+        check: { label: '检查 DNS 记录' },
+      },
     },
     'zh-TW': {
       name: 'Cloudflare DNS 故障切換',
       description:
         '監測器持續故障超過設定時間後，把 Cloudflare DNS 記錄切到備用值；恢復後可選切回。',
       fields: {
-        api_token_secret_ref: {
-          label: 'Cloudflare API 權杖',
-          description: '存放權杖的 Worker 密鑰名稱。',
+        accounts: {
+          label: 'Cloudflare 帳號',
+          description: '每個帳號一條：名稱 + 存放 API 權杖的 Worker 密鑰名稱。',
         },
-        monitors: { label: '監控項', description: '這條規則涵蓋的監控項。' },
+        name: { label: '名稱' },
+        token_secret: { label: 'API 權杖密鑰名稱' },
+        monitors: { label: '監控項' },
+        account_id: { label: 'Cloudflare 帳號' },
         after_minutes: { label: '持續故障多久後切換（分鐘）' },
-        zone_id: { label: '區域', description: '填寫區域 ID；設定權杖後可直接從清單選擇。' },
-        record_name: {
-          label: '記錄名稱',
-          description: '要切換的完整記錄名稱，例如 app.example.com。',
-        },
+        zone_id: { label: '區域' },
+        record_name: { label: '記錄名稱' },
         record_type: { label: '記錄類型' },
-        failover_value: { label: '備用值', description: '切換後記錄的指向，例如備用 IP。' },
+        failover_value: { label: '備用值' },
         restore_on_recovery: { label: '恢復後切回原值' },
+      },
+      actions: {
+        check: { label: '檢查 DNS 記錄' },
       },
     },
   },
-  version: '2.0.0',
+  version: '3.0.0',
   defaultEnabled: false,
 
   settingsFields: [
     {
-      key: 'api_token_secret_ref',
-      type: 'secret',
-      label: 'Cloudflare API token',
+      key: 'accounts',
+      type: 'rows',
+      label: 'Cloudflare accounts',
       description:
-        'Worker secret holding a token with DNS edit permission (saved once for all rules).',
-      default: 'CLOUDFLARE_API_TOKEN',
+        'One row per account: a name to pick in the rules, plus the Worker secret holding its API token.',
+      rowFields: [
+        { key: 'name', type: 'text', label: 'Name', placeholder: 'Production' },
+        { key: 'token_secret', type: 'secret', label: 'API token secret' },
+      ],
     },
   ],
 
@@ -181,6 +216,12 @@ export default definePlugin({
       type: 'monitors',
       label: 'Monitors',
       description: 'Monitors this rule covers.',
+    },
+    {
+      key: 'account_id',
+      type: 'select',
+      label: 'Cloudflare account',
+      optionsFrom: 'accounts',
     },
     {
       key: 'after_minutes',
@@ -197,8 +238,9 @@ export default definePlugin({
       key: 'zone_id',
       type: 'select',
       label: 'Zone',
-      description: 'Zone ID. With a working token the zone list appears here.',
+      description: 'Zones of the account picked above.',
       optionsFrom: 'zones',
+      optionsContext: ['account_id'],
       section: 'monitorDown',
     },
     {
@@ -239,13 +281,60 @@ export default definePlugin({
     },
   ],
 
+  monitorActions: [{ key: 'check', label: 'Check DNS records' }],
+
   async listOptions(ctx, input) {
-    if (input.key !== 'zones') return [];
-    const token = readSecret(ctx, ctx.settings.api_token_secret_ref);
-    // No token yet: the form falls back to free text instead of showing an error.
-    if (!token) return [];
-    const zones = await cloudflareRequest<CloudflareZone[]>(token, '/zones?per_page=50');
-    return zones.map((zone) => ({ value: zone.id, label: `${zone.name} (${zone.id})` }));
+    if (input.key === 'accounts') {
+      return ctx.settings.accounts.map((account) => ({
+        value: account.id,
+        label: account.name === '' ? account.token_secret : account.name,
+      }));
+    }
+    if (input.key === 'zones') {
+      const accountId =
+        typeof input.context?.account_id === 'string' ? input.context.account_id : '';
+      const token = accountToken(ctx as PluginCtx, accountId);
+      // No account or no token yet: the form falls back to free text instead of showing an error.
+      if (!token) return [];
+      const zones = await cloudflareRequest<CloudflareZone[]>(token, '/zones?per_page=50');
+      return zones.map((zone) => ({ value: zone.id, label: `${zone.name} (${zone.id})` }));
+    }
+    return [];
+  },
+
+  async runsMonitorAction(ctx, input) {
+    if (input.key !== 'check') return;
+    const chinese = isChinese(input.locale);
+    const entries = ctx.entries.filter((entry) => entry.monitors.includes(input.monitor.id));
+    if (entries.length === 0) {
+      return { message: chinese ? '没有覆盖该监控项的规则' : 'No rule covers this monitor' };
+    }
+    const lines: string[] = [];
+    for (const entry of entries) {
+      const token = accountToken(ctx as PluginCtx, entry.account_id);
+      if (!token) {
+        lines.push(
+          chinese
+            ? `${entry.record_name}：找不到账号或其令牌`
+            : `${entry.record_name}: account or token missing`,
+        );
+        continue;
+      }
+      const record = await loadRecord(token, entry);
+      if (!record) {
+        lines.push(
+          chinese ? `${entry.record_name}：记录不存在` : `${entry.record_name}: record not found`,
+        );
+        continue;
+      }
+      const atFailover = record.content === entry.failover_value;
+      lines.push(
+        chinese
+          ? `${entry.record_name} → ${record.content}${atFailover ? '（备用值）' : ''}`
+          : `${entry.record_name} → ${record.content}${atFailover ? ' (failover value)' : ''}`,
+      );
+    }
+    return { message: lines.join(chinese ? '；' : '; ') };
   },
 
   hooks: {
@@ -281,8 +370,8 @@ export default definePlugin({
         const state = (await ctx.kv.get(switchStateKey(entry))) as SwitchState | null;
         if (!state || state.monitor_id !== event.monitor.id) continue;
 
-        const token = readSecret(ctx, ctx.settings.api_token_secret_ref);
-        if (!token) throw new Error(`missing secret ${ctx.settings.api_token_secret_ref}`);
+        const token = accountToken(ctx as PluginCtx, entry.account_id);
+        if (!token) throw new Error(`missing token secret for account ${entry.account_id}`);
 
         const record = await loadRecord(token, entry);
         if (!record) throw new Error(`DNS record ${entry.record_name} not found`);
@@ -315,8 +404,8 @@ export default definePlugin({
       return;
     }
 
-    const token = readSecret(ctx, ctx.settings.api_token_secret_ref);
-    if (!token) throw new Error(`missing secret ${ctx.settings.api_token_secret_ref}`);
+    const token = accountToken(ctx as PluginCtx, entry.account_id);
+    if (!token) throw new Error(`missing token secret for account ${entry.account_id}`);
 
     const record = await loadRecord(token, entry);
     if (!record) throw new Error(`DNS record ${entry.record_name} not found`);

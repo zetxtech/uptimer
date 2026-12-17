@@ -8,12 +8,15 @@
  */
 import type { Env } from '../env';
 import {
+  type PluginActionInput,
+  type PluginActionOutcome,
   type PluginConfigFieldOption,
   type PluginContext,
   type PluginDefinition,
   type PluginEvent,
   type PluginJobRun,
   type PluginMonitorState,
+  type PluginMonitorSummary,
 } from './api';
 import { emptyPluginConfig, parsePluginConfig, type PluginConfigState } from './config';
 import { listPluginDefinitions } from './registry';
@@ -363,11 +366,16 @@ export async function listPluginFieldOptions(
   key: string,
   config: PluginConfigState,
   now: number,
+  context?: Record<string, unknown>,
 ): Promise<{ ok: true; options: PluginConfigFieldOption[] } | { ok: false; error: string }> {
   if (!plugin.listOptions) {
     return { ok: false, error: 'plugin does not provide dynamic options' };
   }
-  const fields = [...(plugin.settingsFields ?? []), ...(plugin.entryFields ?? [])];
+  const fields = [
+    ...(plugin.settingsFields ?? []),
+    ...(plugin.entryFields ?? []),
+    ...(plugin.entryFields ?? []).flatMap((field) => field.rowFields ?? []),
+  ];
   if (!fields.some((field) => field.optionsFrom === key)) {
     return { ok: false, error: `unknown options key: ${key}` };
   }
@@ -376,9 +384,52 @@ export async function listPluginFieldOptions(
     const listed = await withTimeout(
       `${plugin.id}.listOptions`,
       plugin.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS,
-      () => plugin.listOptions?.(ctx, { key }),
+      () => plugin.listOptions?.(ctx, context === undefined ? { key } : { key, context }),
     );
     return { ok: true, options: normalizeFieldOptions(listed ?? []) };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * Runs one of a plugin's monitor menu actions (the "…" menu on a dashboard row).
+ *
+ * Like the other hook entry points this never throws: the route turns a failure into a 400/500 and
+ * the UI shows the reason, so a broken plugin cannot take the monitor list down.
+ */
+export async function runPluginMonitorAction(
+  env: Env,
+  plugin: PluginDefinition,
+  actionKey: string,
+  monitor: PluginMonitorSummary,
+  state: PluginMonitorState | null,
+  config: PluginConfigState,
+  now: number,
+  locale?: PluginActionInput['locale'],
+): Promise<{ ok: true; message?: string } | { ok: false; error: string }> {
+  if (!plugin.runsMonitorAction) {
+    return { ok: false, error: 'plugin does not provide monitor actions' };
+  }
+  const declared = (plugin.monitorActions ?? []).some((action) => action.key === actionKey);
+  if (!declared) {
+    return { ok: false, error: `unknown action: ${actionKey}` };
+  }
+  const ctx = buildContext(env, plugin, config, now);
+  try {
+    const outcome: PluginActionOutcome = await withTimeout(
+      `${plugin.id}.runsMonitorAction`,
+      plugin.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS,
+      () =>
+        plugin.runsMonitorAction?.(ctx, {
+          key: actionKey,
+          monitor,
+          state,
+          ...(locale === undefined ? {} : { locale }),
+        }),
+    );
+    const message = outcome && typeof outcome.message === 'string' ? outcome.message : undefined;
+    return message === undefined ? { ok: true } : { ok: true, message };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }

@@ -3,7 +3,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import cloudflareDnsFailover from '../../../plugins/cloudflare-dns-failover';
-import { listPluginFieldOptions, runPluginPass } from '../src/plugins/runner';
+import {
+  listPluginFieldOptions,
+  runPluginMonitorAction,
+  runPluginPass,
+} from '../src/plugins/runner';
 import type { Env } from '../src/env';
 import { DatabaseSync, sqliteD1 } from './helpers/sqlite-d1';
 
@@ -12,9 +16,12 @@ const files = readdirSync(migrationsDir)
   .filter((name) => name.endsWith('.sql'))
   .sort();
 
+const ACCOUNT = { id: 'acc-1', name: 'Production', token_secret: 'CLOUDFLARE_API_TOKEN' };
+
 const ENTRY = {
   id: 'rule-1',
   monitors: [1],
+  account_id: 'acc-1',
   after_minutes: 5,
   zone_id: 'zone123',
   record_name: 'app.example.com',
@@ -27,7 +34,7 @@ type RecordedRequest = { url: string; method: string; auth: string | null; body:
 
 function createDb(
   config: { settings?: Record<string, unknown>; entries?: unknown[] } = {
-    settings: { api_token_secret_ref: 'CLOUDFLARE_API_TOKEN' },
+    settings: { accounts: [ACCOUNT] },
     entries: [ENTRY],
   },
   enabled = true,
@@ -237,10 +244,7 @@ describe('cloudflare-dns-failover plugin', () => {
   });
 
   it('skips a job whose rule was removed from the configuration', async () => {
-    const db = createDb({
-      settings: { api_token_secret_ref: 'CLOUDFLARE_API_TOKEN' },
-      entries: [],
-    });
+    const db = createDb({ settings: { accounts: [ACCOUNT] }, entries: [] });
     const requests = mockCloudflare({ id: 'rec-1', content: '198.51.100.1' });
     db.exec(`
       INSERT INTO plugin_jobs (plugin_id, key, monitor_id, due_at, payload_json, status, attempts, created_at, updated_at)
@@ -288,7 +292,7 @@ describe('cloudflare-dns-failover plugin', () => {
     expect(job).toEqual({
       status: 'pending',
       attempts: 1,
-      last_error: 'missing secret CLOUDFLARE_API_TOKEN',
+      last_error: 'missing token secret for account acc-1',
     });
   });
 
@@ -305,7 +309,7 @@ describe('cloudflare-dns-failover plugin', () => {
     expect(jobs?.count).toBe(0);
   });
 
-  it('lists the account zones for the zone field when the token is configured', async () => {
+  it('lists the saved accounts and their zones for the form', async () => {
     const db = createDb();
     vi.stubGlobal('fetch', async () => {
       return {
@@ -321,15 +325,37 @@ describe('cloudflare-dns-failover plugin', () => {
         }),
       } as unknown as Response;
     });
+    const config = {
+      settings: {
+        accounts: [ACCOUNT, { id: 'acc-2', name: 'Backup', token_secret: 'CF_TOKEN_2' }],
+      },
+      entries: [],
+    };
 
-    const options = await listPluginFieldOptions(
+    const accounts = await listPluginFieldOptions(
+      makeEnv(db),
+      cloudflareDnsFailover,
+      'accounts',
+      config,
+      1_000,
+    );
+    expect(accounts).toEqual({
+      ok: true,
+      options: [
+        { value: 'acc-1', label: 'Production' },
+        { value: 'acc-2', label: 'Backup' },
+      ],
+    });
+
+    const zones = await listPluginFieldOptions(
       makeEnv(db),
       cloudflareDnsFailover,
       'zones',
-      { settings: { api_token_secret_ref: 'CLOUDFLARE_API_TOKEN' }, entries: [] },
+      config,
       1_000,
+      { account_id: 'acc-1' },
     );
-    expect(options).toEqual({
+    expect(zones).toEqual({
       ok: true,
       options: [
         { value: 'zone123', label: 'example.com (zone123)' },
@@ -337,26 +363,75 @@ describe('cloudflare-dns-failover plugin', () => {
       ],
     });
 
-    // Without the secret the form falls back to free text instead of failing.
-    const withoutToken = await listPluginFieldOptions(
+    // Without the secret, or without a picked account, the form falls back to free text.
+    const noSecret = await listPluginFieldOptions(
       makeEnv(db, null),
       cloudflareDnsFailover,
       'zones',
-      {
-        settings: { api_token_secret_ref: 'CLOUDFLARE_API_TOKEN' },
-        entries: [],
-      },
+      config,
       1_000,
+      { account_id: 'acc-1' },
     );
-    expect(withoutToken).toEqual({ ok: true, options: [] });
+    expect(noSecret).toEqual({ ok: true, options: [] });
+    const noAccount = await listPluginFieldOptions(
+      makeEnv(db),
+      cloudflareDnsFailover,
+      'zones',
+      config,
+      1_000,
+      {},
+    );
+    expect(noAccount).toEqual({ ok: true, options: [] });
 
     const unknownKey = await listPluginFieldOptions(
       makeEnv(db),
       cloudflareDnsFailover,
       'nope',
-      { settings: { api_token_secret_ref: 'CLOUDFLARE_API_TOKEN' }, entries: [] },
+      config,
       1_000,
     );
     expect(unknownKey.ok).toBe(false);
+  });
+
+  it('reports the current records from the monitor menu action', async () => {
+    const db = createDb();
+    const requests = mockCloudflare({ id: 'rec-1', content: '192.0.2.10' });
+
+    const outcome = await runPluginMonitorAction(
+      makeEnv(db),
+      cloudflareDnsFailover,
+      'check',
+      { id: 1, name: 'App', type: 'http', target: 'https://app.example.com', intervalSec: 60 },
+      { status: 'down', lastCheckedAt: 1000, lastChangedAt: 1000, lastError: 'HTTP 500' },
+      { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
+      1_000,
+      'zh-CN',
+    );
+    expect(outcome).toEqual({ ok: true, message: 'app.example.com → 192.0.2.10（备用值）' });
+    expect(requests.map((request) => request.method)).toEqual(['GET']);
+
+    // Unknown action keys and monitors without rules produce readable outcomes.
+    const unknown = await runPluginMonitorAction(
+      makeEnv(db),
+      cloudflareDnsFailover,
+      'nope',
+      { id: 1, name: 'App', type: 'http', target: 'https://app.example.com', intervalSec: 60 },
+      null,
+      { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
+      1_000,
+    );
+    expect(unknown.ok).toBe(false);
+
+    const noRule = await runPluginMonitorAction(
+      makeEnv(db),
+      cloudflareDnsFailover,
+      'check',
+      { id: 2, name: 'Other', type: 'http', target: 'https://other.example.com', intervalSec: 60 },
+      null,
+      { settings: { accounts: [ACCOUNT] }, entries: [ENTRY] },
+      1_000,
+      'en',
+    );
+    expect(noRule).toEqual({ ok: true, message: 'No rule covers this monitor' });
   });
 });

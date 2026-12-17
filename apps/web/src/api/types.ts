@@ -619,7 +619,8 @@ export type AdminPluginConfigFieldType =
   | 'select'
   | 'monitor'
   | 'monitors'
-  | 'secret';
+  | 'secret'
+  | 'rows';
 
 export type AdminPluginSection = 'general' | 'monitorDown' | 'monitorUp' | 'runScheduled';
 
@@ -639,7 +640,11 @@ export interface AdminPluginConfigField {
   options?: Array<{ value: string; label: string }>;
   /** Choices come from the plugin's listOptions hook instead of `options`. */
   optionsFrom?: string;
+  /** Sibling field keys whose current values are sent to listOptions as context. */
+  optionsContext?: string[];
   minItems?: number;
+  /** `rows` only: the fields of one row (each row also carries a stable id). */
+  rowFields?: AdminPluginConfigField[];
 }
 
 export interface AdminPluginOption {
@@ -690,6 +695,7 @@ export interface AdminPlugin {
   hooks: string[];
   settings_fields: AdminPluginConfigField[];
   entry_fields: AdminPluginConfigField[];
+  monitor_actions: Array<{ key: string; label: string; confirm?: string }>;
   secret_names: string[];
   config: AdminPluginConfig;
   last_run_at: number | null;
@@ -702,6 +708,21 @@ export interface AdminPlugin {
     cancelled: number;
     total: number;
   };
+}
+
+export interface AdminPluginMonitorAction {
+  plugin_id: string;
+  plugin_name: string;
+  plugin_locales?: Partial<
+    Record<SupportedLocale, { name: string; actions?: Record<string, { label?: string }> }>
+  >;
+  key: string;
+  label: string;
+  confirm?: string;
+}
+
+export interface AdminPluginMonitorActionsResponse {
+  actions: AdminPluginMonitorAction[];
 }
 
 export interface AdminPluginsResponse {
