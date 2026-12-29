@@ -10,8 +10,8 @@
 import type { OutageAction } from './state-machine';
 
 const OPEN_INCIDENT_SQL = `
-  INSERT INTO incidents (title, status, impact, started_at, outage_id)
-  SELECT m.name, 'investigating', 'major', o.started_at, o.id
+  INSERT INTO incidents (title, status, impact, started_at, outage_id, show_on_status_page)
+  SELECT m.name, 'investigating', 'major', o.started_at, o.id, 0
   FROM outages o
   JOIN monitors m ON m.id = o.monitor_id
   WHERE o.monitor_id = ?1

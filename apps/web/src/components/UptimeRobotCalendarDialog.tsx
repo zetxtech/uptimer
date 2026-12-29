@@ -54,12 +54,17 @@ export function UptimeRobotCalendarDialog({
   const { locale, t } = useI18n();
 
   const calendarMonths = useMemo(() => {
-    const today = Math.floor(Date.now() / 86400) * 86400;
+    const today = Math.floor(Date.now() / 1000 / 86400) * 86400;
     const perMonitor = monitors.map((monitor) => ({
       monitorId: monitor.id,
-      days: new Map(decodeUptimeDayStrip(monitor.uptime_day_strip).map((day) => [day.day_start_at, day])),
+      days: new Map(
+        decodeUptimeDayStrip(monitor.uptime_day_strip).map((day) => [day.day_start_at, day]),
+      ),
     }));
-    const monthMap = new Map<string, { label: string; days: CalendarDay[]; firstWeekday: number }>();
+    const monthMap = new Map<
+      string,
+      { label: string; days: CalendarDay[]; firstWeekday: number }
+    >();
 
     for (let index = 89; index >= 0; index -= 1) {
       const dayStartAt = today - index * 86400;
@@ -140,8 +145,20 @@ export function UptimeRobotCalendarDialog({
           <h2 className="text-xl font-semibold text-ink">{t('status_page.calendar')}</h2>
           <p className="mt-1 text-sm text-ink-3">{t('status_page.calendar_hint')}</p>
         </div>
-        <button type="button" onClick={onClose} className="rounded-lg p-2 text-ink-3 hover:bg-surface-2 hover:text-ink" aria-label={t('common.close')}>
-          <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg p-2 text-ink-3 hover:bg-surface-2 hover:text-ink"
+          aria-label={t('common.close')}
+        >
+          <svg
+            viewBox="0 0 20 20"
+            className="h-5 w-5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            aria-hidden="true"
+          >
             <path strokeLinecap="round" d="m5 5 10 10M15 5 5 15" />
           </svg>
         </button>
@@ -152,23 +169,38 @@ export function UptimeRobotCalendarDialog({
           <section key={month.key} className="min-w-0">
             <h3 className="mb-3 text-sm font-semibold text-ink">{month.label}</h3>
             <div className="mb-2 grid grid-cols-7 gap-1 text-center text-[10px] font-medium text-ink-3">
-              {weekdays.map((weekday, index) => <span key={index}>{weekday}</span>)}
+              {weekdays.map((weekday, index) => (
+                <span key={index}>{weekday}</span>
+              ))}
             </div>
             <div className="grid grid-cols-7 gap-1">
               {Array.from({ length: month.firstWeekday }).map((_, index) => (
-                <span key={"blank-" + month.key + "-" + index} aria-hidden="true" />
+                <span key={'blank-' + month.key + '-' + index} aria-hidden="true" />
               ))}
               {month.days.map((day) => (
                 <button
                   key={day.dayStartAt}
                   type="button"
                   title={formatDate(day.dayStartAt, timeZone, locale)}
-                  aria-label={formatDate(day.dayStartAt, timeZone, locale) + ': ' + t(day.status === 'up' ? 'status.up' : day.status === 'down' ? 'status.down' : 'status.unknown')}
+                  aria-label={
+                    formatDate(day.dayStartAt, timeZone, locale) +
+                    ': ' +
+                    t(
+                      day.status === 'up'
+                        ? 'status.up'
+                        : day.status === 'down'
+                          ? 'status.down'
+                          : 'status.unknown',
+                    )
+                  }
                   disabled={day.monitorId === null}
                   onClick={() => {
                     if (day.monitorId !== null) onSelectDay(day.monitorId, day.dayStartAt);
                   }}
-                  className={"aspect-square min-w-0 rounded-md text-xs font-medium tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-default " + STATUS_CLASS[day.status]}
+                  className={
+                    'aspect-square min-w-0 rounded-md text-xs font-medium tabular-nums transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-default ' +
+                    STATUS_CLASS[day.status]
+                  }
                 >
                   {day.dayNumber}
                 </button>
@@ -179,9 +211,18 @@ export function UptimeRobotCalendarDialog({
       </div>
 
       <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line-soft pt-4 text-xs text-ink-2">
-        <span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-status-up" />{t('status.up')}</span>
-        <span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-status-down" />{t('status.down')}</span>
-        <span className="flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-surface-3" />{t('status.unknown')}</span>
+        <span className="flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-status-up" />
+          {t('status.up')}
+        </span>
+        <span className="flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-status-down" />
+          {t('status.down')}
+        </span>
+        <span className="flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-surface-3" />
+          {t('status.unknown')}
+        </span>
       </div>
     </PublicDialog>
   );

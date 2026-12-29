@@ -55,12 +55,16 @@ export function incidentStatusPageVisibilityPredicate(
   includeHiddenMonitors: boolean,
   alias = 'incidents',
 ): string {
-  return statusPageScopedItemVisibilityPredicate(
-    includeHiddenMonitors,
+  const incidentVisibility = `${alias}.show_on_status_page = 1`;
+  if (includeHiddenMonitors) return incidentVisibility;
+
+  const monitorVisibility = statusPageScopedItemVisibilityPredicate(
+    false,
     alias,
     'incident_monitors',
     'incident_id',
   );
+  return `${incidentVisibility} AND ${monitorVisibility}`;
 }
 
 export function maintenanceWindowStatusPageVisibilityPredicate(

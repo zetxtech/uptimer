@@ -42,10 +42,14 @@ function createApp() {
   };
 
   const env = { DB: db, ADMIN_TOKEN: 'test-admin' } as unknown as Env;
-  const request = (path: string, authenticated = true) =>
+  const request = (path: string, authenticated = true, init: RequestInit = {}) =>
     adminRoutes.fetch(
       new Request(`https://status.example.com${path}`, {
-        headers: authenticated ? { Authorization: 'Bearer test-admin' } : {},
+        ...init,
+        headers: {
+          ...Object.fromEntries(new Headers(init.headers).entries()),
+          ...(authenticated ? { Authorization: 'Bearer test-admin' } : {}),
+        },
       }),
       env,
       { waitUntil: vi.fn() } as unknown as ExecutionContext,
@@ -249,6 +253,7 @@ describe('admin single-resource reads', () => {
         acknowledged_at: null,
         similar_group_id: null,
         outage_id: null,
+        show_on_status_page: true,
         monitor_ids: [1, 2],
         updates: [
           {
@@ -416,6 +421,51 @@ describe('admin single-resource reads', () => {
     const empty = await app.request('/incidents?monitor_id=999&limit=1');
     expect(empty.status).toBe(200);
     expect(await empty.json()).toEqual({ incidents: [], next_offset: null, total_count: 0 });
+  });
+
+  it('filters incidents by source and status-page visibility before pagination', async () => {
+    seedIncidents(app.database, 4);
+    app.database.exec(`
+      UPDATE incidents SET outage_id = id WHERE id IN (1, 2);
+      UPDATE incidents SET show_on_status_page = 0 WHERE id IN (1, 3);
+    `);
+
+    const hiddenAutomatic = await app.request(
+      '/incidents?source=automatic&status_page=hidden&limit=1',
+    );
+    expect(hiddenAutomatic.status).toBe(200);
+    expect(await hiddenAutomatic.json()).toMatchObject({
+      incidents: [{ id: 1, outage_id: 1, show_on_status_page: false }],
+      total_count: 1,
+      next_offset: null,
+    });
+
+    const visibleManual = await app.request('/incidents?source=manual&status_page=visible&limit=1');
+    expect(visibleManual.status).toBe(200);
+    expect(await visibleManual.json()).toMatchObject({
+      incidents: [{ id: 4, outage_id: null, show_on_status_page: true }],
+      total_count: 1,
+      next_offset: null,
+    });
+  });
+
+  it('updates the title and status-page visibility through the incident detail API', async () => {
+    seedIncidents(app.database, 1);
+
+    const update = await app.request('/incidents/1', true, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Public event', show_on_status_page: true }),
+    });
+
+    expect(update.status).toBe(200);
+    expect(await update.json()).toMatchObject({
+      incident: { id: 1, show_on_status_page: true },
+    });
+    const detail = await app.request('/incidents/1');
+    expect(await detail.json()).toMatchObject({
+      incident: { title: 'Public event', show_on_status_page: true },
+    });
   });
 
   it.each([

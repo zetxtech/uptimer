@@ -13,6 +13,7 @@ import {
   fetchAdminSettings,
   fetchIncidentAttachment,
   resolveIncident,
+  updateIncident,
 } from '../api/client';
 import type { IncidentStatus } from '../api/types';
 import { AdminShell } from '../components/AdminShell';
@@ -57,6 +58,8 @@ function IncidentDetail({ incidentId }: { incidentId: number }) {
   const [updateFiles, setUpdateFiles] = useState<File[]>([]);
   const [fileError, setFileError] = useState(false);
   const [downloadError, setDownloadError] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [editingTitle, setEditingTitle] = useState(false);
 
   const settingsQuery = useQuery({ queryKey: ['admin-settings'], queryFn: fetchAdminSettings });
   const incidentQuery = useQuery({
@@ -113,6 +116,19 @@ function IncidentDetail({ incidentId }: { incidentId: number }) {
     },
   });
 
+  const updateIncidentMut = useMutation({
+    mutationFn: (input: { title?: string; show_on_status_page?: boolean }) =>
+      updateIncident(incidentId, input),
+    onSuccess: async () => {
+      setEditingTitle(false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-incidents'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-incidents', 'detail', incidentId] }),
+        queryClient.invalidateQueries({ queryKey: ['homepage'] }),
+      ]);
+    },
+  });
+
   const deleteMut = useMutation({
     mutationFn: () => deleteIncident(incidentId),
     onSuccess: async () => {
@@ -120,12 +136,17 @@ function IncidentDetail({ incidentId }: { incidentId: number }) {
     },
   });
 
-  const isMutating = addUpdateMut.isPending || resolveMut.isPending || deleteMut.isPending;
-  const mutationError = resolveMut.error ?? deleteMut.error;
+  const isMutating =
+    addUpdateMut.isPending ||
+    resolveMut.isPending ||
+    deleteMut.isPending ||
+    updateIncidentMut.isPending;
+  const mutationError = resolveMut.error ?? deleteMut.error ?? updateIncidentMut.error;
   const resetMutationErrors = () => {
     addUpdateMut.reset();
     resolveMut.reset();
     deleteMut.reset();
+    updateIncidentMut.reset();
   };
   const incidentLoadError =
     incidentQuery.isError && !notFound ? (
@@ -238,7 +259,62 @@ function IncidentDetail({ incidentId }: { incidentId: number }) {
               </svg>
             </span>
             <div className="min-w-0">
-              <h1 className="ui-page-title break-words">{incident.title}</h1>
+              {editingTitle ? (
+                <form
+                  className="flex flex-wrap items-center gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const title = titleDraft.trim();
+                    if (!title || title === incident.title) {
+                      setEditingTitle(false);
+                      return;
+                    }
+                    resetMutationErrors();
+                    updateIncidentMut.mutate({ title });
+                  }}
+                >
+                  <input
+                    autoFocus
+                    value={titleDraft}
+                    maxLength={200}
+                    aria-label={t('incident_detail.title')}
+                    disabled={updateIncidentMut.isPending}
+                    onChange={(event) => setTitleDraft(event.target.value)}
+                    className="ui-input min-w-0 flex-1 text-base font-semibold"
+                  />
+                  <Button
+                    size="sm"
+                    type="submit"
+                    disabled={!titleDraft.trim() || updateIncidentMut.isPending}
+                  >
+                    {t('common.save')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    type="button"
+                    disabled={updateIncidentMut.isPending}
+                    onClick={() => setEditingTitle(false)}
+                  >
+                    {t('common.cancel')}
+                  </Button>
+                </form>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="ui-page-title break-words">{incident.title}</h1>
+                  <button
+                    type="button"
+                    aria-label={t('incident_detail.edit_title')}
+                    onClick={() => {
+                      setTitleDraft(incident.title);
+                      setEditingTitle(true);
+                    }}
+                    className="rounded-lg px-2 py-1 text-[13px] text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
+                  >
+                    {t('common.edit')}
+                  </button>
+                </div>
+              )}
               <div className="mt-[2px] flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[14px] text-ink-2">
                 <span className={resolved ? 'text-status-up' : 'text-status-down'}>
                   {incidentStatusLabel(incident.status, t)}
@@ -270,6 +346,20 @@ function IncidentDetail({ incidentId }: { incidentId: number }) {
             {formatError(mutationError)}
           </p>
         ) : null}
+
+        <label className="mt-5 inline-flex min-h-10 cursor-pointer items-center gap-3 text-[14px] text-ink-2">
+          <input
+            type="checkbox"
+            checked={incident.show_on_status_page}
+            disabled={updateIncidentMut.isPending}
+            onChange={(event) => {
+              resetMutationErrors();
+              updateIncidentMut.mutate({ show_on_status_page: event.target.checked });
+            }}
+            className="h-4 w-4 accent-accent"
+          />
+          {t('monitor_form.show_on_status_page')}
+        </label>
 
         <div className="mt-10 flex flex-wrap items-center gap-x-2 gap-y-2 text-[14px] text-ink-2">
           <Link

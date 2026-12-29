@@ -45,7 +45,9 @@ describe('outage/incident lifecycle', () => {
       await d1.batch(incidentStatementsForOutageAction(d1, 'open', 1, 1700000000));
 
       const opened = database
-        .prepare('SELECT title, status, impact, started_at, resolved_at, outage_id FROM incidents')
+        .prepare(
+          'SELECT title, status, impact, started_at, resolved_at, outage_id, show_on_status_page FROM incidents',
+        )
         .all();
       expect(opened).toEqual([
         {
@@ -55,6 +57,7 @@ describe('outage/incident lifecycle', () => {
           started_at: 1700000000,
           resolved_at: null,
           outage_id: 1,
+          show_on_status_page: 0,
         },
       ]);
       expect(

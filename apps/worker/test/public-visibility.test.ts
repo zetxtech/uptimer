@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import { listStatusPageVisibleMonitorIds } from '../src/public/visibility';
+import {
+  incidentStatusPageVisibilityPredicate,
+  listStatusPageVisibleMonitorIds,
+} from '../src/public/visibility';
 import { createFakeD1Database, type FakeD1QueryHandler } from './helpers/fake-d1';
 
 describe('public visibility helpers', () => {
+  it('always applies event visibility, including for administrators', () => {
+    expect(incidentStatusPageVisibilityPredicate(false, 'i')).toContain(
+      'i.show_on_status_page = 1',
+    );
+    expect(incidentStatusPageVisibilityPredicate(true, 'i')).toBe('i.show_on_status_page = 1');
+  });
+
   it('chunks visible monitor lookups before building D1 IN clauses', async () => {
     const bindCalls: unknown[][] = [];
     const ids = Array.from({ length: 450 }, (_, idx) => idx + 1);

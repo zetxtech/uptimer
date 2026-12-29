@@ -498,6 +498,45 @@ describe('public incident feed regression', () => {
     });
   });
 
+  it('filters hidden incidents from anonymous history queries and their pagination', async () => {
+    const queries: Array<{ sql: string; args: unknown[] }> = [];
+    const handlers: FakeD1QueryHandler[] = [
+      {
+        match: (sql) => sql.includes('from incidents') && sql.includes("status = 'resolved'"),
+        all: (args, sql) => {
+          queries.push({ sql, args: [...args] });
+          return [
+            {
+              id: 12,
+              title: 'Visible resolved incident',
+              status: 'resolved',
+              impact: 'minor',
+              message: null,
+              started_at: 90,
+              resolved_at: 100,
+            },
+          ];
+        },
+      },
+      {
+        match: 'from incident_updates',
+        all: () => [],
+      },
+      {
+        match: 'from incident_monitors',
+        all: () => [],
+      },
+    ];
+
+    const page = await requestPublic('/incidents?resolved_only=1&limit=1', handlers);
+
+    expect(page.res.status).toBe(200);
+    expect(queries).toHaveLength(1);
+    expect(queries[0].sql).toContain('incidents.show_on_status_page = 1');
+    expect(queries[0].args).toEqual([50]);
+    expect(page.body).toMatchObject({ incidents: [{ id: 12 }], next_cursor: null });
+  });
+
   it('applies maintenance visibility rules to history cursor lookups for anonymous requests', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_728_600_000_000);
 
@@ -550,7 +589,7 @@ describe('public route cache/auth regression', () => {
         match: (sql) =>
           sql.includes('from incidents') &&
           sql.includes("where status != 'resolved'") &&
-          sql.includes('show_on_status_page = 1'),
+          sql.includes('not exists'),
         all: () => [
           {
             id: 2,
@@ -560,6 +599,7 @@ describe('public route cache/auth regression', () => {
             message: 'Customer-visible',
             started_at: now - 300,
             resolved_at: null,
+            show_on_status_page: 1,
           },
         ],
       },
@@ -567,7 +607,8 @@ describe('public route cache/auth regression', () => {
         match: (sql) =>
           sql.includes('from incidents') &&
           sql.includes("where status != 'resolved'") &&
-          sql.includes('1 = 1'),
+          !sql.includes('not exists') &&
+          sql.includes('show_on_status_page = 1'),
         all: () => [
           {
             id: 1,
@@ -577,6 +618,7 @@ describe('public route cache/auth regression', () => {
             message: 'Internal only',
             started_at: now - 120,
             resolved_at: null,
+            show_on_status_page: 1,
           },
         ],
       },
@@ -627,12 +669,7 @@ describe('public route cache/auth regression', () => {
     expect(admin.res.headers.get('Cache-Control')).toBe('private, no-store');
     expect(admin.res.headers.get('Vary')).toContain('Authorization');
     expect(admin.body).toMatchObject({
-      incidents: [
-        {
-          id: 1,
-          monitor_ids: [22],
-        },
-      ],
+      incidents: [{ id: 1, monitor_ids: [22] }],
     });
 
     const cachedAfterAdmin = store.get('https://status.example.com/incidents?limit=1')?.clone();

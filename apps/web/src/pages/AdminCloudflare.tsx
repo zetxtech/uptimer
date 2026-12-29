@@ -130,6 +130,13 @@ const METRIC_LABEL_KEYS: Record<CloudflareUsageMetricKey, MessageKey> = {
   kv_storage: 'cloudflare_usage.metric.kv_storage',
 };
 
+const METRIC_HELP_KEYS: Partial<Record<CloudflareUsageMetricKey, MessageKey>> = {
+  workers_cpu: 'cloudflare_usage.metric.workers_cpu_help',
+  d1_rows_read: 'cloudflare_usage.metric.d1_rows_read_help',
+  d1_rows_written: 'cloudflare_usage.metric.d1_rows_written_help',
+  do_duration: 'cloudflare_usage.metric.do_duration_help',
+};
+
 const METRIC_GROUPS: Array<{ labelKey: MessageKey; keys: CloudflareUsageMetricKey[] }> = [
   { labelKey: 'cloudflare_usage.group.workers', keys: ['workers_requests', 'workers_cpu'] },
   {
@@ -197,7 +204,11 @@ function UsageTile({
         <div className={cn('h-full rounded-full', tone.bar)} style={{ width: `${width}%` }} />
       </div>
       <p className="text-[11px] text-ink-3">
-        {snapshot ? t('cloudflare_usage.storage_now') : t('cloudflare_usage.today')}
+        {METRIC_HELP_KEYS[metric.key]
+          ? t(METRIC_HELP_KEYS[metric.key]!)
+          : snapshot
+            ? t('cloudflare_usage.storage_now')
+            : t('cloudflare_usage.today')}
       </p>
     </Card>
   );

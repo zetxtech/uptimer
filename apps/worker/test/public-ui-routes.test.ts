@@ -811,9 +811,10 @@ describe('public ui routes', () => {
     });
   });
 
-  it('loads monitor day context without the removed incident outage link', async () => {
+  it('loads only incidents enabled for the status page in monitor day context', async () => {
     const incidentQuery = vi.fn((_args: unknown[], sql: string) => {
       expect(sql).not.toContain('outage_id');
+      expect(sql).toContain('i.show_on_status_page = 1');
       return [];
     });
     const handlers: FakeD1QueryHandler[] = [

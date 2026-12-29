@@ -38,6 +38,7 @@ export interface Incident {
   similar_group_id?: number | null;
   /** Set when the incident mirrors an automatic outage episode; null for operator reports. */
   outage_id?: number | null;
+  show_on_status_page: boolean;
   monitor_ids: number[];
   updates: IncidentUpdate[];
 }
@@ -1126,6 +1127,8 @@ export interface FetchAdminIncidentsOptions {
   offset?: number;
   q?: string;
   status?: IncidentStatus;
+  source?: 'automatic' | 'manual';
+  statusPage?: 'visible' | 'hidden';
   monitorId?: number;
   similarGroupId?: number;
   groupSimilar?: boolean;
@@ -1141,6 +1144,11 @@ export interface CreateIncidentInput {
   message?: string;
   started_at?: number;
   monitor_ids: number[];
+}
+
+export interface UpdateIncidentInput {
+  title?: string;
+  show_on_status_page?: boolean;
 }
 
 export interface CreateIncidentUpdateInput {

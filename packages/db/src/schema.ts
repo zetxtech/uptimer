@@ -233,6 +233,7 @@ export const incidents = sqliteTable(
     resolvedAt: integer('resolved_at'),
     acknowledgedAt: integer('acknowledged_at'),
     similarGroupId: integer('similar_group_id'),
+    showOnStatusPage: integer('show_on_status_page').notNull().default(1),
     // Set for incidents that mirror an automatic outage episode; NULL for operator reports.
     outageId: integer('outage_id'),
   },

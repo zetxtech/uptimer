@@ -612,6 +612,7 @@ export function StatusPage() {
     (selectedIncidentRequest
       ? {
           ...selectedIncidentRequest.incident,
+          show_on_status_page: true,
           monitor_ids: [],
           updates: [],
         }

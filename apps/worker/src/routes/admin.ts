@@ -1906,6 +1906,7 @@ type IncidentRow = {
   acknowledged_at: number | null;
   similar_group_id: number | null;
   outage_id: number | null;
+  show_on_status_page: number;
 };
 
 type IncidentUpdateRow = {
@@ -1975,6 +1976,7 @@ function incidentRowToApi(
     acknowledged_at: row.acknowledged_at,
     similar_group_id: row.similar_group_id,
     outage_id: row.outage_id ?? null,
+    show_on_status_page: row.show_on_status_page === 1,
     monitor_ids: monitorIds,
     updates: updates.map(incidentUpdateRowToApi),
   };
@@ -2169,7 +2171,6 @@ adminRoutes.get('/notification-deliveries', async (c) => {
     .optional()
     .default('all')
     .parse(c.req.query('status'));
-
   const filters = ['1 = 1'];
   const bindings: unknown[] = [];
   if (status !== 'all') {
@@ -2339,6 +2340,11 @@ adminRoutes.get('/incidents', async (c) => {
     .enum(['investigating', 'identified', 'monitoring', 'resolved'])
     .optional()
     .parse(c.req.query('status'));
+  const source = z.enum(['automatic', 'manual']).optional().parse(c.req.query('source'));
+  const statusPageVisibility = z
+    .enum(['visible', 'hidden'])
+    .optional()
+    .parse(c.req.query('status_page'));
   const similarGroupId = z.coerce
     .number()
     .int()
@@ -2370,6 +2376,12 @@ adminRoutes.get('/incidents', async (c) => {
   if (status !== undefined) {
     bindings.push(status);
     filters.push(`status = ?${bindings.length}`);
+  }
+  if (source !== undefined) {
+    filters.push(source === 'automatic' ? 'outage_id IS NOT NULL' : 'outage_id IS NULL');
+  }
+  if (statusPageVisibility !== undefined) {
+    filters.push(`show_on_status_page = ${statusPageVisibility === 'visible' ? 1 : 0}`);
   }
   if (similarGroupId !== undefined) {
     bindings.push(similarGroupId);
@@ -2429,15 +2441,16 @@ adminRoutes.get('/incidents', async (c) => {
     if (groupIds.length === 0) {
       incidentsList = [];
     } else {
-      const placeholders = buildNumberedPlaceholders(groupIds.length);
+      const groupPlaceholders = buildNumberedPlaceholders(groupIds.length, bindings.length + 1);
       const { results: allMembers } = await c.env.DB.prepare(
         `SELECT id, title, status, impact, message, started_at, resolved_at,
-                acknowledged_at, similar_group_id, outage_id
+                acknowledged_at, similar_group_id, outage_id, show_on_status_page
          FROM incidents
-         WHERE COALESCE(similar_group_id, id) IN (${placeholders})
+          WHERE COALESCE(similar_group_id, id) IN (${groupPlaceholders})
+            ${filters.length > 0 ? `AND ${filters.join(' AND ')}` : ''}
          ORDER BY started_at DESC, id DESC`,
       )
-        .bind(...groupIds)
+        .bind(...bindings, ...groupIds)
         .all<IncidentRow>();
       const byGroup = new Map<number, IncidentRow[]>();
       for (const incident of allMembers ?? []) {
@@ -2451,7 +2464,7 @@ adminRoutes.get('/incidents', async (c) => {
   } else {
     const { results: incidentRows } = await c.env.DB.prepare(
       `SELECT id, title, status, impact, message, started_at, resolved_at,
-              acknowledged_at, similar_group_id, outage_id
+              acknowledged_at, similar_group_id, outage_id, show_on_status_page
        FROM incidents ${where}
        ORDER BY ${orderBy}
        LIMIT ?${bindings.length + 1} OFFSET ?${bindings.length + 2}`,
@@ -2486,8 +2499,8 @@ adminRoutes.get('/incidents/:id', async (c) => {
   const id = z.coerce.number().int().positive().parse(c.req.param('id'));
   const row = await c.env.DB.prepare(
     `
-      SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id, outage_id
+       SELECT id, title, status, impact, message, started_at, resolved_at,
+              acknowledged_at, similar_group_id, outage_id, show_on_status_page
       FROM incidents
       WHERE id = ?1
     `,
@@ -2821,10 +2834,10 @@ adminRoutes.post('/incidents', async (c) => {
 
   const row = await c.env.DB.prepare(
     `
-      INSERT INTO incidents (title, status, impact, message, started_at, resolved_at)
-      VALUES (?1, ?2, ?3, ?4, ?5, NULL)
-      RETURNING id, title, status, impact, message, started_at, resolved_at,
-                acknowledged_at, similar_group_id
+       INSERT INTO incidents (title, status, impact, message, started_at, resolved_at, show_on_status_page)
+       VALUES (?1, ?2, ?3, ?4, ?5, NULL, 1)
+       RETURNING id, title, status, impact, message, started_at, resolved_at,
+                 acknowledged_at, similar_group_id, outage_id, show_on_status_page
     `,
   )
     .bind(input.title, input.status, input.impact, input.message ?? null, startedAt)
@@ -2888,8 +2901,8 @@ adminRoutes.post('/incidents/:id/updates', async (c) => {
 
   const existing = await c.env.DB.prepare(
     `
-      SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id, outage_id
+       SELECT id, title, status, impact, message, started_at, resolved_at,
+              acknowledged_at, similar_group_id, outage_id, show_on_status_page
       FROM incidents
       WHERE id = ?1
     `,
@@ -2936,8 +2949,8 @@ adminRoutes.post('/incidents/:id/updates', async (c) => {
 
   const incidentRow = await c.env.DB.prepare(
     `
-      SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id, outage_id
+       SELECT id, title, status, impact, message, started_at, resolved_at,
+              acknowledged_at, similar_group_id, outage_id, show_on_status_page
       FROM incidents
       WHERE id = ?1
     `,
@@ -3018,8 +3031,8 @@ adminRoutes.patch('/incidents/:id/resolve', async (c) => {
 
   const existing = await c.env.DB.prepare(
     `
-      SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id, outage_id
+       SELECT id, title, status, impact, message, started_at, resolved_at,
+              acknowledged_at, similar_group_id, outage_id, show_on_status_page
       FROM incidents
       WHERE id = ?1
     `,
@@ -3068,8 +3081,8 @@ adminRoutes.patch('/incidents/:id/resolve', async (c) => {
 
   const incidentRow = await c.env.DB.prepare(
     `
-      SELECT id, title, status, impact, message, started_at, resolved_at,
-             acknowledged_at, similar_group_id, outage_id
+       SELECT id, title, status, impact, message, started_at, resolved_at,
+              acknowledged_at, similar_group_id, outage_id, show_on_status_page
       FROM incidents
       WHERE id = ?1
     `,
@@ -3211,19 +3224,35 @@ async function requireIncidentOutage(db: D1Database, incidentId: number): Promis
   return row.outage_id;
 }
 
-const incidentRenameSchema = z.object({
-  title: z.string().trim().min(1).max(200),
-});
+const incidentRenameSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    show_on_status_page: z.boolean().optional(),
+  })
+  .refine((value) => value.title !== undefined || value.show_on_status_page !== undefined);
 
 adminRoutes.patch('/incidents/:id', async (c) => {
   const id = z.coerce.number().int().positive().parse(c.req.param('id'));
-  const payload = incidentRenameSchema.parse(await c.req.json());
+  const rawBody = await c.req.json().catch(() => {
+    throw new AppError(400, 'INVALID_ARGUMENT', 'Invalid JSON body');
+  });
+  const payload = incidentRenameSchema.parse(rawBody);
 
   const updated = await c.env.DB.prepare(
-    'UPDATE incidents SET title = ?1 WHERE id = ?2 RETURNING id, title',
+    `
+      UPDATE incidents
+      SET title = COALESCE(?1, title),
+          show_on_status_page = COALESCE(?2, show_on_status_page)
+      WHERE id = ?3
+      RETURNING id, title, show_on_status_page
+    `,
   )
-    .bind(payload.title, id)
-    .first<{ id: number; title: string }>();
+    .bind(
+      payload.title ?? null,
+      payload.show_on_status_page === undefined ? null : Number(payload.show_on_status_page),
+      id,
+    )
+    .first<{ id: number; title: string; show_on_status_page: number }>();
 
   if (!updated) {
     throw new AppError(404, 'NOT_FOUND', 'Incident not found');
@@ -3232,7 +3261,13 @@ adminRoutes.patch('/incidents/:id', async (c) => {
   await bumpHomepageIncidentGuardVersion(c.env.DB);
   queuePublicHomepageSnapshotRefresh(c);
 
-  return c.json({ incident: { id: updated.id, title: updated.title } });
+  return c.json({
+    incident: {
+      id: updated.id,
+      title: updated.title,
+      show_on_status_page: updated.show_on_status_page === 1,
+    },
+  });
 });
 
 adminRoutes.get('/incidents/:id/screenshot', async (c) => {

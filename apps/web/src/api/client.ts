@@ -22,6 +22,7 @@ import type {
   CreateAdminProbeInput,
   CreateMonitorInput,
   CreateIncidentInput,
+  UpdateIncidentInput,
   CreateIncidentUpdateInput,
   CreateNotificationChannelInput,
   CreateMaintenanceWindowInput,
@@ -810,6 +811,8 @@ export async function fetchAdminIncidents(
   if (opts.offset !== undefined && opts.offset > 0) qs.set('offset', String(opts.offset));
   if (opts.q) qs.set('q', opts.q);
   if (opts.status) qs.set('status', opts.status);
+  if (opts.source) qs.set('source', opts.source);
+  if (opts.statusPage) qs.set('status_page', opts.statusPage);
   if (opts.similarGroupId !== undefined) qs.set('similar_group_id', String(opts.similarGroupId));
   if (opts.groupSimilar) qs.set('group_similar', '1');
   if (opts.sort) qs.set('sort', opts.sort);
@@ -844,6 +847,18 @@ export async function createIncident(input: CreateIncidentInput): Promise<{ inci
     body: JSON.stringify(input),
   });
   return handleResponse<{ incident: Incident }>(res);
+}
+
+export async function updateIncident(
+  id: number,
+  input: UpdateIncidentInput,
+): Promise<{ incident: Pick<Incident, 'id' | 'title' | 'show_on_status_page'> }> {
+  const res = await fetch(`${API_BASE}/admin/incidents/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    body: JSON.stringify(input),
+  });
+  return handleResponse<{ incident: Pick<Incident, 'id' | 'title' | 'show_on_status_page'> }>(res);
 }
 
 export async function addIncidentUpdate(

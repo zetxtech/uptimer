@@ -490,6 +490,8 @@ export function AdminDashboard() {
   const [monitorSearch, setMonitorSearch] = useState('');
   const [incidentSearch, setIncidentSearch] = useState('');
   const [incidentStatusFilter, setIncidentStatusFilter] = useState('');
+  const [incidentSourceFilter, setIncidentSourceFilter] = useState('');
+  const [incidentVisibilityFilter, setIncidentVisibilityFilter] = useState('');
   const [incidentPage, setIncidentPage] = useState(0);
   const incidentSearchTerm = useDebouncedValue(incidentSearch.trim(), 350);
   const [showIncidentFilters, setShowIncidentFilters] = useState(false);
@@ -518,10 +520,12 @@ export function AdminDashboard() {
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (!createMenuRef.current?.contains(target)) setShowCreateMenu(false);
-      if (!incidentFiltersRef.current?.contains(target)) setShowIncidentFilters(false);
-      if (!bulkMenuRef.current?.contains(target)) setShowBulkMenu(false);
       const targetElement = target instanceof Element ? target : target.parentElement;
       const clickedSelectOption = targetElement?.closest('.ui-select-popup');
+      if (!incidentFiltersRef.current?.contains(target) && !clickedSelectOption) {
+        setShowIncidentFilters(false);
+      }
+      if (!bulkMenuRef.current?.contains(target)) setShowBulkMenu(false);
       if (!monitorFiltersRef.current?.contains(target) && !clickedSelectOption) {
         setShowMonitorFilters(false);
       }
@@ -543,7 +547,15 @@ export function AdminDashboard() {
   }, [showCreateMenu, showIncidentFilters, showBulkMenu, showMonitorFilters]);
   useEffect(() => {
     setIncidentPage(0);
-  }, [incidentSearchTerm, incidentStatusFilter, incidentSort, incidentSortDir, incidentMonitorId]);
+  }, [
+    incidentSearchTerm,
+    incidentStatusFilter,
+    incidentSourceFilter,
+    incidentVisibilityFilter,
+    incidentSort,
+    incidentSortDir,
+    incidentMonitorId,
+  ]);
   const [draggedGroup, setDraggedGroup] = useState<string | null>(null);
   const [dragOverGroup, setDragOverGroup] = useState<string | null>(null);
   const [serverLocalePatchSupported, setServerLocalePatchSupported] = useState(true);
@@ -592,6 +604,8 @@ export function AdminDashboard() {
       {
         q: incidentSearchTerm || null,
         status: incidentStatusFilter || null,
+        source: incidentSourceFilter || null,
+        statusPage: incidentVisibilityFilter || null,
         monitorId: incidentMonitorId ?? null,
         sort: incidentSort,
         dir: incidentSortDir,
@@ -607,6 +621,10 @@ export function AdminDashboard() {
         dir: incidentSortDir,
         ...(incidentSearchTerm ? { q: incidentSearchTerm } : {}),
         ...(incidentStatusFilter ? { status: incidentStatusFilter as Incident['status'] } : {}),
+        ...(incidentSourceFilter ? { source: incidentSourceFilter as 'automatic' | 'manual' } : {}),
+        ...(incidentVisibilityFilter
+          ? { statusPage: incidentVisibilityFilter as 'visible' | 'hidden' }
+          : {}),
         ...(incidentMonitorId !== undefined ? { monitorId: incidentMonitorId } : {}),
       }),
     placeholderData: (previousData, previousQuery) => {
@@ -3482,7 +3500,10 @@ export function AdminDashboard() {
                             d="M1.664 3h12.667M3.664 8h8.667M5.664 13h4.667"
                           />
                         </svg>
-                        {incidentStatusFilter || incidentMonitorId !== undefined ? (
+                        {incidentStatusFilter ||
+                        incidentSourceFilter ||
+                        incidentVisibilityFilter ||
+                        incidentMonitorId !== undefined ? (
                           <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" />
                         ) : null}
                       </button>
@@ -3508,6 +3529,40 @@ export function AdminDashboard() {
                                   {incidentStatusLabel(status, t)}
                                 </option>
                               ))}
+                            </Select>
+                          </label>
+                          <label className="mt-3 block text-[13px] text-ink-2">
+                            {t('admin_dashboard.incident_source')}
+                            <Select
+                              value={incidentSourceFilter}
+                              onChange={setIncidentSourceFilter}
+                              aria-label={t('admin_dashboard.incident_source')}
+                              className="mt-2"
+                            >
+                              <option value="">{t('admin_dashboard.incident_all_sources')}</option>
+                              <option value="automatic">
+                                {t('admin_dashboard.incident_source_auto')}
+                              </option>
+                              <option value="manual">
+                                {t('admin_dashboard.incident_source_manual')}
+                              </option>
+                            </Select>
+                          </label>
+                          <label className="mt-3 block text-[13px] text-ink-2">
+                            {t('admin_dashboard.incident_status_page_visibility')}
+                            <Select
+                              value={incidentVisibilityFilter}
+                              onChange={setIncidentVisibilityFilter}
+                              aria-label={t('admin_dashboard.incident_status_page_visibility')}
+                              className="mt-2"
+                            >
+                              <option value="">
+                                {t('admin_dashboard.incident_all_visibility')}
+                              </option>
+                              <option value="visible">
+                                {t('admin_dashboard.incident_visible')}
+                              </option>
+                              <option value="hidden">{t('admin_dashboard.incident_hidden')}</option>
                             </Select>
                           </label>
                         </div>
@@ -3575,6 +3630,8 @@ export function AdminDashboard() {
               ) : incidentList.length === 0 &&
                 !incidentSearchTerm &&
                 !incidentStatusFilter &&
+                !incidentSourceFilter &&
+                !incidentVisibilityFilter &&
                 incidentMonitorId === undefined ? (
                 <div className="ui-panel">
                   <EmptyState
@@ -3598,7 +3655,7 @@ export function AdminDashboard() {
                   locale={locale}
                   sort={incidentSort}
                   sortDirection={incidentSortDir}
-                  selectionKey={`${incidentSearchTerm}|${incidentStatusFilter}|${incidentMonitorId ?? ''}|${incidentSort}|${incidentSortDir}|${incidentPage}`}
+                  selectionKey={`${incidentSearchTerm}|${incidentStatusFilter}|${incidentSourceFilter}|${incidentVisibilityFilter}|${incidentMonitorId ?? ''}|${incidentSort}|${incidentSortDir}|${incidentPage}`}
                   onSortChange={setIncidentSort}
                   onSortDirectionChange={setIncidentSortDir}
                   onOpen={(id) => navigate(adminIncidentDetailPath(id))}
